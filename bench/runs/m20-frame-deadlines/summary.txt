@@ -1,0 +1,46 @@
+Nervous M10 checkpoint; working tree: /tmp/nervous/src
+Results: /tmp/nervous/m20-frame-deadlines
+RUN build - /tmp/nervous/m20-frame-deadlines/build.log
+command: mk nervous tests benchmarks
+PASS build
+RUN normal - /tmp/nervous/m20-frame-deadlines/normal.log
+command: rc /tmp/nervous/src/tests/run.rc
+PASS normal
+RUN stress-inline - /tmp/nervous/m20-frame-deadlines/stress-inline.log
+command: rc /tmp/nervous/src/tests/run.rc
+PASS stress-inline
+RUN stress-offload - /tmp/nervous/m20-frame-deadlines/stress-offload.log
+command: rc /tmp/nervous/src/tests/run.rc
+PASS stress-offload
+RUN shards-smoke - /tmp/nervous/m20-frame-deadlines/shards-smoke.log
+command: rc /tmp/nervous/src/bench/shards.rc smoke
+PASS shards-smoke
+RUN small - /tmp/nervous/m20-frame-deadlines/small.log
+command: rc /tmp/nervous/src/bench/run.rc small
+PASS small
+RUN small-table - /tmp/nervous/m20-frame-deadlines/small-table.log
+command: /tmp/nervous/src/bench/benchcmp /tmp/nervous/m20-frame-deadlines/small.log
+PASS small-table
+RUN small-compare - /tmp/nervous/m20-frame-deadlines/small-compare.log
+command: /tmp/nervous/src/bench/benchcmp /tmp/nervous/src/bench/runs/T01-small.txt /tmp/nervous/m20-frame-deadlines/small.log
+PASS small-compare
+RUN multi-1 - /tmp/nervous/m20-frame-deadlines/multi-1.log
+command: rc /tmp/nervous/src/bench/run.rc multi
+PASS multi-1
+RUN multi-1-table - /tmp/nervous/m20-frame-deadlines/multi-1-table.log
+command: /tmp/nervous/src/bench/benchcmp /tmp/nervous/m20-frame-deadlines/multi-1.log
+PASS multi-1-table
+RUN multi-2 - /tmp/nervous/m20-frame-deadlines/multi-2.log
+command: rc /tmp/nervous/src/bench/run.rc multi
+PASS multi-2
+RUN multi-2-table - /tmp/nervous/m20-frame-deadlines/multi-2-table.log
+command: /tmp/nervous/src/bench/benchcmp /tmp/nervous/m20-frame-deadlines/multi-2.log
+PASS multi-2-table
+RUN multi-3 - /tmp/nervous/m20-frame-deadlines/multi-3.log
+command: rc /tmp/nervous/src/bench/run.rc multi
+PASS multi-3
+RUN multi-3-table - /tmp/nervous/m20-frame-deadlines/multi-3-table.log
+command: /tmp/nervous/src/bench/benchcmp /tmp/nervous/m20-frame-deadlines/multi-3.log
+PASS multi-3-table
+PASS automated checkpoint; timings and cost flags still need review.
+Send this results directory for review: /tmp/nervous/m20-frame-deadlines

@@ -246,6 +246,9 @@ fault(NvExec *e, char *s)
 		e->guardfail = -1;
 		return NvGuardfault;
 	}
+	e->faultreason = nvatomlookup(s);
+	if(e->faultreason == NvNil)
+		e->faultreason = nvatomlookup("host_error");
 	snprint(e->fault, sizeof e->fault, "%s", s);
 	e->state = NvFault;
 	return NvFault;
@@ -463,6 +466,18 @@ prepare(NvExec *e, NvInsn *in, char *err, int nerr)
 		why = arithresult(e, in, &v);
 		if(why == nil && (v < NvMinsmall || v > NvMaxsmall))
 			space = 2;
+		break;
+	case Ospawnmonitor:
+		if(e->host == nil || e->host->spawnmonitor == nil)
+			why = "bad_process_context";
+		else
+			space = 6; /* three words each for the ref and result tuple */
+		break;
+	case Omonitor:
+		if(e->host == nil || e->host->monitor == nil)
+			why = "bad_process_context";
+		else
+			space = 3; /* returned ref */
 		break;
 	case Omakeref:
 		if(e->host == nil || e->host->makeref == nil)
@@ -703,12 +718,29 @@ run(NvExec *e, uvlong quantum)
 			hosterr[0] = 0;
 			if(e->host->makeref(e, &v, hosterr, sizeof hosterr) < 0) return fault(e, hosterr[0] ? hosterr : "system_limit");
 			regs[insn->a] = v; setpc(e, pc+1); break;
+		case Odemonitor:
+			if(e->host == nil || e->host->demonitor == nil) return fault(e,"bad_process_context");
+			found = e->host->demonitor(e, regs[insn->b], hosterr, sizeof hosterr);
+			if(found < 0) return fault(e,hosterr[0] ? hosterr : "bad_state");
+			if(boolatom(found != 0, &v) < 0) return fault(e,"bad_constant");
+			regs[insn->a] = v; setpc(e,pc+1); break;
+		case Omonitor:
+			if(e->host == nil || e->host->monitor == nil) return fault(e,"bad_process_context");
+			if(e->host->monitor(e, regs[insn->b], &v, hosterr, sizeof hosterr) < 0)
+				return fault(e, hosterr[0] ? hosterr : "system_limit");
+			regs[insn->a] = v; setpc(e,pc+1); break;
 		case Osend:
 			/* D061: reg[a] is a word copy of reg[c]; no value is copied on this side. */
 			if(e->host == nil || e->host->send == nil) return fault(e,"bad_process_context");
 			hosterr[0] = 0;
 			if(e->host->send(e, regs[insn->b], regs[insn->c], hosterr, sizeof hosterr) < 0) return fault(e, hosterr[0] ? hosterr : "system_limit");
 			regs[insn->a] = regs[insn->c]; setpc(e, pc+1); break;
+		case Ospawnmonitor:
+			if(e->host == nil || e->host->spawnmonitor == nil) return fault(e,"bad_process_context");
+			k = &e->module->konst[insn->b];
+			if(e->host->spawnmonitor(e,k->text,regs[insn->c],&v,hosterr,sizeof hosterr) < 0)
+				return fault(e,hosterr[0] ? hosterr : "system_limit");
+			regs[insn->a] = v; setpc(e,pc+1); break;
 		case Ospawn:
 			if(e->host == nil || e->host->spawn == nil) return fault(e,"bad_process_context");
 			k = &e->module->konst[insn->b]; hosterr[0] = 0;

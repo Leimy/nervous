@@ -1,0 +1,16 @@
+cd /usr/dave/work/nervous || exit cd
+git/fs
+obj=.git/fs/object
+a=9622c4d654edac33561f9c6468003c99a79b6221
+b=66dcddba8734a78d5b0f0b20915dab738058890c
+w=/tmp/nervous
+mkdir $w || exit mkdir
+mkdir $w/results || exit mkdir
+for(v in pre post){
+ h=$a
+ if(~ $v post) h=$b
+ mkdir $w/$v || exit mkdir
+ @{cd $obj/$h/tree && tar c cmd include lib bench examples mkfile} | @{cd $w/$v && tar x}
+ @{cd $w/$v && mk clean && mk nervous} >$w/results/$v.build >[2=1] || exit build
+ echo $v $h >>$w/results/revisions
+}

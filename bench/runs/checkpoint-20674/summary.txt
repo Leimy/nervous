@@ -1,0 +1,47 @@
+Nervous M10 checkpoint; working tree: /usr/dave/work/nervous
+Results: /usr/dave/work/nervous/bench/runs/checkpoint-20674
+RUN build - /usr/dave/work/nervous/bench/runs/checkpoint-20674/build.log
+command: mk nervous tests benchmarks
+PASS build
+RUN normal - /usr/dave/work/nervous/bench/runs/checkpoint-20674/normal.log
+command: rc /usr/dave/work/nervous/tests/run.rc
+PASS normal
+RUN stress-inline - /usr/dave/work/nervous/bench/runs/checkpoint-20674/stress-inline.log
+command: rc /usr/dave/work/nervous/tests/run.rc
+PASS stress-inline
+RUN stress-offload - /usr/dave/work/nervous/bench/runs/checkpoint-20674/stress-offload.log
+command: rc /usr/dave/work/nervous/tests/run.rc
+PASS stress-offload
+RUN shards-smoke - /usr/dave/work/nervous/bench/runs/checkpoint-20674/shards-smoke.log
+command: rc /usr/dave/work/nervous/bench/shards.rc smoke
+PASS shards-smoke
+RUN small - /usr/dave/work/nervous/bench/runs/checkpoint-20674/small.log
+command: rc /usr/dave/work/nervous/bench/run.rc small
+PASS small
+RUN small-table - /usr/dave/work/nervous/bench/runs/checkpoint-20674/small-table.log
+command: /usr/dave/work/nervous/bench/benchcmp /usr/dave/work/nervous/bench/runs/checkpoint-20674/small.log
+PASS small-table
+RUN small-compare - /usr/dave/work/nervous/bench/runs/checkpoint-20674/small-compare.log
+command: /usr/dave/work/nervous/bench/benchcmp /usr/dave/work/nervous/bench/runs/T01-small.txt /usr/dave/work/nervous/bench/runs/checkpoint-20674/small.log
+PASS small-compare
+RUN multi-1 - /usr/dave/work/nervous/bench/runs/checkpoint-20674/multi-1.log
+command: rc /usr/dave/work/nervous/bench/run.rc multi
+PASS multi-1
+RUN multi-1-table - /usr/dave/work/nervous/bench/runs/checkpoint-20674/multi-1-table.log
+command: /usr/dave/work/nervous/bench/benchcmp /usr/dave/work/nervous/bench/runs/checkpoint-20674/multi-1.log
+PASS multi-1-table
+RUN multi-2 - /usr/dave/work/nervous/bench/runs/checkpoint-20674/multi-2.log
+command: rc /usr/dave/work/nervous/bench/run.rc multi
+PASS multi-2
+RUN multi-2-table - /usr/dave/work/nervous/bench/runs/checkpoint-20674/multi-2-table.log
+command: /usr/dave/work/nervous/bench/benchcmp /usr/dave/work/nervous/bench/runs/checkpoint-20674/multi-2.log
+PASS multi-2-table
+RUN multi-3 - /usr/dave/work/nervous/bench/runs/checkpoint-20674/multi-3.log
+command: rc /usr/dave/work/nervous/bench/run.rc multi
+PASS multi-3
+RUN multi-3-table - /usr/dave/work/nervous/bench/runs/checkpoint-20674/multi-3-table.log
+command: /usr/dave/work/nervous/bench/benchcmp /usr/dave/work/nervous/bench/runs/checkpoint-20674/multi-3.log
+PASS multi-3-table
+PASS automated checkpoint; timings and cost flags still need review.
+OPEN: interactive DEL/no-orphans, deterministic wakeup fixtures, T02 and R4.
+Send this results directory for review: /usr/dave/work/nervous/bench/runs/checkpoint-20674

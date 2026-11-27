@@ -1,0 +1,53 @@
+import io;
+import tcp;
+import echo;
+
+fn filebytes(files, path) {
+	${'ok, dev} = io.ioopen(files, path, 'read);
+	${'ok, bytes} = io.ioread(dev, 128);
+	'ok = io.ioclose(dev);
+	bytes
+}
+fn stripnl(<<10:8>>) { <<>> }
+fn stripnl(<<c:8, rest/binary>>) { <<c:8, stripnl(rest)/binary>> }
+fn stripnl(<<>>) { <<>> }
+
+fn client(files, address, byte) {
+	${'ok, dev} = tcp.tcpconnect(files, address);
+	${'ok, 1} = io.iowrite(dev, <<byte:8>>);
+	${'ok, <<byte:8>>} = io.ioread(dev, 1);
+	'ok = io.ioclose(dev)
+}
+
+fn exchange(files, listener, address, byte) {
+	${pid, ref} = spawn_monitor client(files, address, byte);
+	'ok = echo.once(files, listener);
+	receive { ${'down, ref, pid, 'normal, 'none} => 'ok }
+}
+
+fn foreign(files, listener) { ${'error, 'not_owner} = tcp.tcpaccept(files, listener) }
+
+fn blockedaccept(files) {
+	ip = filebytes(files, <<108:8, 111:8, 99:8, 97:8, 108:8, 105:8, 112:8>>);
+	${'ok, listener} = tcp.tcplisten(files, <<ip/binary, 33:8, 48:8>>);
+	${owner, ctl, dir} = listener;
+	ref = mkref;
+	files ! ${'open, self, ref, tcp.tcpincoming(dir), 'rdwr};
+	print('pending);
+	receive { ${ref, _} => exit 'unexpected_connection }
+}
+
+fn main(files) {
+	${'error, 'io_error} = tcp.tcpconnect(files, <<120:8>>);
+	ip = filebytes(files, <<108:8, 111:8, 99:8, 97:8, 108:8, 105:8, 112:8>>);
+	${'ok, listener} = tcp.tcplisten(files, <<ip/binary, 33:8, 48:8>>);
+	${owner, ctl, dir} = listener;
+	address = stripnl(filebytes(files, tcp.tcplocal(dir)));
+	${other, check} = spawn_monitor foreign(files, listener);
+	receive { ${'down, check, other, 'normal, 'none} => 'ok };
+	exchange(files, listener, address, 0);
+	exchange(files, listener, address, 255);
+	'ok = tcp.tcpclose(listener);
+	${'error, 'closed} = tcp.tcpaccept(files, listener);
+	'ok
+}

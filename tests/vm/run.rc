@@ -76,6 +76,9 @@ value test '''no' 8
 fault fail 'fault deliberate'
 fault bad-function 'fault bad_function'
 fault tail-loop 'fault reduction_limit'
+fault ../bytecode/valid/monitor 'fault bad_process_context'
+fault ../bytecode/valid/demonitor 'fault bad_process_context'
+fault ../bytecode/valid/spawn-monitor 'fault bad_process_context'
 fault print-hostless 'fault bad_process_context'
 fault eprint-hostless 'fault bad_process_context'
 

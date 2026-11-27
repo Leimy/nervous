@@ -1,0 +1,23 @@
+ok - supervised TCP server timed -r schedulers 2
+whole-frame expiry: 4 original workers live at 2601 ms
+scheduler: interrupted
+FAIL: supervised TCP service in /tmp/nervous-cli-1402366/supervised-tcp
+ok - supervised TCP server timed -r schedulers 2
+whole-frame expiry: 4 original workers live at 2601 ms
+scheduler: interrupted
+FAIL: supervised TCP service in /tmp/nervous-cli-1406984/supervised-tcp
+Held-worker fixture
+${'unknown, 42, 61}
+${'unknown, 22, 41}
+${'error, 'no_workers}
+Diagnostic run with clock moved to first write (change reverted):
+ok - supervised TCP server timed -r schedulers 4
+whole-frame expiry: 4 original workers live at 2601 ms
+scheduler: interrupted
+FAIL: supervised TCP service in /tmp/nervous-cli-1409560/supervised-tcp
+/tmp/nervous-cli-1402366/supervised-tcp
+abcdhhhqscheduler: interrupted
+/tmp/nervous-cli-1406984/supervised-tcp
+abcdhhhqscheduler: interrupted
+/tmp/nervous-cli-1409560/supervised-tcp
+abcdhhhqscheduler: interrupted

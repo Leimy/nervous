@@ -1,0 +1,31 @@
+import io;
+import tcp;
+import worker_pool;
+
+fn prime(n,d) {
+    if d*d > n { 1 } else if n % d == 0 { 0 } else { prime(n,d+1) }
+}
+fn count(lo,hi,n) {
+    if lo > hi { n } else { count(lo+1,hi,n+prime(lo,2)) }
+}
+fn compute() {
+    receive { ${caller,ref,lo,hi} => {
+        n = count(lo,hi,0);
+        caller ! ${ref,n};
+        eprint(${'computed,lo,hi,n});
+        compute()
+    } }
+}
+
+fn worker(input,output,files) {
+    ${'ok,address} = tcp.readaddress(input);
+    pid = spawn compute();
+    worker_pool.serve(files,output,address,pid)
+}
+
+fn main(input,files,limit,chunk,ns) {
+    match worker_pool.read_endpoints(input) {
+        ${'ok,peers} => worker_pool.count_many(files,peers,limit,chunk,ns);
+        err => err
+    }
+}

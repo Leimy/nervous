@@ -83,6 +83,9 @@ enum {
 	Obinbinget,		/* a=dst b=size-reg c=fail-target */
 	Obinremget,		/* a=dst: extract remaining bytes (always succeeds) */
 	Obinend,		/* a=fail-target: require complete consumption */
+	Omonitor,	/* a=destination ref, b=target pid */
+	Ospawnmonitor,	/* dst, function constant, argument register */
+	Odemonitor,	/* destination, ref register */
 	Nopcode,
 };
 

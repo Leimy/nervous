@@ -1,0 +1,18 @@
+#!/bin/rc
+rfork e
+script=$0
+if(! ~ $script /*) script=`{pwd}^/^$script
+here=`{basename -d $script}
+root=$here/../..
+work=/tmp/nervous-del-$pid
+mkdir $work || exit mkdir
+cd $work || exit cd
+fn failed {
+	echo 'DEL regression failed; evidence in' $work >[1=2]
+	exit del
+}
+cp $root/nervous nervous && cp $here/del.nv del.nv || failed
+nervous_gcstress=0 $here/delprobe >probe.log >[2=1] || failed
+grep -s '^scheduler: interrupted$' program.log || failed
+cd /tmp && rm -r $work || exit cleanup
+echo ok - DEL interrupts four schedulers with GC offload and leaves no process group members

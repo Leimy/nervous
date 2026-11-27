@@ -1,13 +1,9 @@
 # Milestone 10 - Multicore Runtime
 
-## Current pause
-
-User stopped after the reviewed checkpoint-779643. T02 is functionally
-accepted; performance follow-up remains open. No active task assignment;
-obtain user go-ahead before continuing. Start with `../RESUME.md` and
-`../bench/T02-results.md`, not the historical design/landing journal below.
-The sections from "Coordinator design review" onward preserve original plans
-and round-by-round history; their pending-run text is not current task state.
+## Accepted
+The [R4 review](R4-multicore-review.md) closes the M10 correctness gate.
+The first sharded-lock implementation is retained. Full T04 is a
+conditional performance follow-up. Earlier checkpoint notes below are historical.
 
 ## Dependency gates
 

@@ -1,0 +1,63 @@
+#!/bin/rc
+rfork e
+root=$1
+work=$2/services
+mkdir $work && cd $work || exit setup
+cp $root/tests/port/driver . || exit driver
+bin=$root/nervous
+src=$root/tests/port/services.nv
+$bin -f $src >formatted.nv && $bin -f formatted.nv >again.nv && cmp formatted.nv again.nv || exit format
+$bin -L $root/lib -c formatted.nv >services.nvb || exit compile
+for(bad in '"\q"' '"\x0"' '"unfinished'){
+	echo 'fn main() {' $bad '}' >bad.nv
+	if($bin -c bad.nv >out >[2]err) exit accepted-invalid-string
+	grep -s 'string' err || exit string-diagnostic
+}
+for(n in 1 2 4){
+	for(mode in -r -X){
+		echo -n >accepted
+		if(~ $mode -r) result=`{$bin -p $n -P -L $root/lib -r $src main}
+		if not result=`{$bin -p $n -P -X services.nvb main}
+		if(! ~ $status '' || ! ~ $"result '''ok') exit driver-service
+		if(! ~ `{cat accepted} xx) exit replayed-request
+		echo ok - strings, unsolicited events, supervised recovery and exact journal $mode schedulers $n
+	}
+}
+fn ready {
+	for(i in 1 2 3 4 5){
+		if(! test -s driver.pid) sleep 1
+	}
+	test -s driver.pid
+}
+for(n in 1 2 4){
+	echo -n >accepted
+	result=`{$bin -p $n -P -X services.nvb timed} || exit deadline
+	if(! ~ $"result '''ok') exit deadline-result
+	if(! ~ `{cat accepted} bb) exit timed-request-count
+	child=`{cat driver.pid}
+	if(test -e /proc/$child) exit expired-driver-survived
+	rm driver.pid || exit deadline-readiness
+	echo ok - event service deadlines, recovery and exhausted restart budget, schedulers $n
+	result=`{$bin -p $n -D -P -X services.nvb supervised_events} || exit supervised-events
+	if(! ~ $"result '''ok') exit event-result
+	rm release || exit event-release
+	echo ok - event during blocked call and fresh event identity after restart, schedulers $n
+	result=`{$bin -p $n -P -X services.nvb polite} || exit polite-close
+	if(! ~ $"result '''ok') exit polite-result
+	result=`{{ ready && echo -n '!' } | $bin -p $n -I -P -X services.nvb interrupt_call}
+	if(! ~ $"result '''ok') exit pending-close
+	child=`{cat driver.pid}
+	if(test -e /proc/$child) exit driver-survived
+	rm driver.pid || exit readiness
+	echo ok - cooperative close and cancellation of a recorded blocked call, schedulers $n
+}
+$bin -p 2 -P -X services.nvb pending_events >out >[2]err &
+vm=$apid
+if(! ready){ echo -n interrupt >/proc/$vm/note; wait $vm; exit driver-readiness }
+child=`{cat driver.pid}
+echo -n interrupt >/proc/$vm/notepg || exit interrupt
+wait $vm
+if(test -e /proc/$child) exit event-driver-survived
+grep -s interrupted err || exit expected-interrupt
+echo ok - DEL during concurrent event and packet reads reaped the driver
+exit ''

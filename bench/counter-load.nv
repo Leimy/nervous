@@ -1,0 +1,140 @@
+import io;
+import tcp;
+import node;
+
+// Each journal record is the big-endian request ID. One writer keeps the
+// append offset; the replacement counter reconstructs its count from disk.
+fn writer(files,path,parent){
+    ${'ok,fd}=io.ioopen(files,path,'create);
+    parent ! ${'open,self}; writes(fd)
+}
+fn writes(fd){
+    receive {${p,r,id} => {'ok=io.iowriteall(fd,<<id:32>>); p ! ${r,'ok}; writes(fd)}}
+}
+fn replay(fd,n){
+    match io.ioread(fd,4){'eof => n; ${'ok,<<_:32>>} => replay(fd,n+1)}
+}
+fn child(files,path,writer,owner,g){
+    ${'ok,fd}=io.ioopen(files,path,'read);
+    n=replay(fd,0); 'ok=io.ioclose(fd); owner ! ${'ready,self}; serve(writer,g,n)
+}
+fn serve(writer,g,n){
+    receive {
+        ${'remote,p,${0,id}} => {p ! ${id,g,n}; serve(writer,g,n)};
+        ${'remote,p,${op,id}} when op==1 or op==2 => {
+            r=mkref; writer ! ${self,r,id}; receive {${r,'ok} => 'ok};
+            if op==2 {1/0} else {p ! ${id,g,n+1}; serve(writer,g,n+1)}
+        }
+    }
+}
+fn publish(h,name,p,0){exit 'registration_stuck}
+fn publish(h,name,p,n){
+    match node.publish(h,name,p){
+        'ok => 'ok;
+        ${'error,'in_use} => receive {'stop => exit 'stop; after 1000000 => publish(h,name,p,n-1)}
+    }
+}
+fn generation(cfg,g){
+    ${files,path,name,h,w,parent}=cfg;
+    ${c,r}=spawn_monitor child(files,path,w,self,g);
+    receive {${'ready,c} => 'ok; ${'down,r,c,k,d} => exit ${k,d}};
+    publish(h,name,c,100);
+    if g==0 {parent ! ${'published,self}} else {'ok};
+    receive {${'down,r,c,'fault,'divide_by_zero} when g==0 => generation(cfg,1)}
+}
+fn supervise(files,path,name,h,parent){
+    w=spawn writer(files,path,self); receive {${'open,w} => 'ok};
+    generation(${files,path,name,h,w,parent},0)
+}
+fn server(input,output,files){
+    ${'ok,addr}=tcp.readaddress(input);
+    h=node.start(files,"service@bench",addr,'none);
+    a=spawn supervise(files,"a.jnl","a",h,self);
+    b=spawn supervise(files,"b.jnl","b",h,self);
+    receive {${'published,a} => 'ok}; receive {${'published,b} => 'ok};
+    ${_,_,_,_,bound,_}=h; io.iowriteall(output,bound)
+}
+
+// All timestamps use the client's clock; packets contain no timestamps.
+fn clock(files){${'ok,c}=io.ioopen(files,"/dev/bintime",'read); c}
+fn now(c){${'ok,<<t:64>>}=io.ioread(c,8); t}
+fn lookup(s,name,0){exit 'missing_counter}
+fn lookup(s,name,n){
+    match node.lookup(s,name,self){
+        ${'ok,p,w} => ${p,w};
+        ${'error,${'remote_down,'noproc}} => receive {'stop => exit 'stop; after 1000000 => lookup(s,name,n-1)}
+    }
+}
+fn probe(s,name){
+    ${p,w}=lookup(s,name,200); p ! ${0,0-1};
+    receive {
+        ${'remote,p,${-1,1,value}} => ${p,w,value};
+        ${'down,w,p,_,_} => probe(s,name);
+        after 5000000000 => exit 'no_recovery
+    }
+}
+fn runlane(cfg,p,w){
+    ${s,name,c,parent}=cfg;
+    receive {
+        'finish => parent ! ${'finished,self};
+        ${id,op,due,issued} => {
+            sent=now(c); p ! ${op,id};
+            receive {
+                ${'remote,p,${id,g,value}} when op!=2 => {
+                    done=now(c); print(${'sample,id,op,due,issued,sent,done,g,value});
+                    runlane(cfg,p,w)
+                };
+                ${'down,w,p,'exit,${'remote_down,'fault}} when op==2 => {
+                    down=now(c); ${fresh,fw,value}=probe(s,name); done=now(c);
+                    print(${'crash,id,op,due,issued,sent,down,done,value});
+                    runlane(cfg,fresh,fw)
+                };
+                after 10000000000 => exit 'request_timeout
+            }
+        }
+    }
+}
+fn lane(files,s,name,parent){
+    c=clock(files); ${p,w}=lookup(s,name,100);
+    parent ! ${'ready,self}; runlane(${s,name,c,parent},p,w)
+}
+fn pace(c,due){
+    t=now(c);
+    if t>=due {t} else {
+        receive {'stop => exit 'stop; after due-t => pace(c,due)}
+    }
+}
+fn offer(cfg,i){
+    ${a,b,start,step,clients,total,crash,c}=cfg;
+    if i==total {a ! 'finish; if clients==2 {b ! 'finish} else {'ok}} else {
+        due=start+i*step; issued=pace(c,due);
+        seq=i/clients; op=if crash==1 and i==total/2 {2} else {if seq%2==0 {1} else {0}};
+        p=if clients==1 or i%2==0 {a} else {b};
+        p ! ${i,op,due,issued}; offer(cfg,i+1)
+    }
+}
+fn bind(files){
+    ${'ok,d}=io.ioopen(files,"local.bind",'read); ${'ok,b}=io.ioread(d,128); io.ioclose(d); b
+}
+fn waitlane(p,w){
+    receive {${'finished,p} => 'ok; ${'down,w,p,k,d} => exit ${'lane_failed,k,d}}
+}
+fn drive(files,s,clients,split,crash,rate,total){
+    ${a,aw}=spawn_monitor lane(files,s,"a",self);
+    pair=if clients==2 {
+        name=if split==1 {"b"} else {"a"};
+        spawn_monitor lane(files,s,name,self)
+    } else {${a,aw}};
+    ${b,bw}=pair;
+    receive {${'ready,a} => 'ok}; if clients==2 {receive {${'ready,b} => 'ok}} else {'ok};
+    c=clock(files); step=1000000000/rate; start=now(c)+20000000;
+    offer(${a,b,start,step,clients,total,crash,c},0);
+    waitlane(a,aw); if clients==2 {waitlane(b,bw)} else {'ok};
+    eprint('load_ok)
+}
+fn client(input,output,files,clients,split,crash,rate,total){
+    ${'ok,addr}=tcp.readaddress(input);
+    h=node.start(files,"load@bench",bind(files),'none);
+    ${'ok,s,_}=node.connect(h,"service@bench",addr);
+    drive(files,s,clients,split,crash,rate,total)
+}

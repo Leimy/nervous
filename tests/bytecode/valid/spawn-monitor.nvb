@@ -1,0 +1,9 @@
+module
+const func child
+func main 2
+0: spawn_monitor 1 0 0
+1: return 1
+end
+func child 1
+0: exit 0
+end

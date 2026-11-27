@@ -12,7 +12,7 @@ The implemented subset contains:
 - binaries, written `<<...>>` (milestone 09, D076-D079; see "Binaries" below);
 - opaque PIDs and Refs (D038).
 
-Lists, maps, floats, closures, `@` whole-value binding, distribution, links, monitors, and catch semantics are deferred.
+Lists, maps, floats, closures, `@` whole-value binding, distribution, links, and catch semantics are deferred.
 
 ## Variables and scope
 
@@ -34,7 +34,7 @@ A direct failed match exits the current process abnormally.
 
 ## Functions
 
-The initial implementation has statically named functions only. Source-level function identity is its name. Every function receives one semantic argument tuple, so clauses of different tuple arities may coexist. A conventional call `f(a, b)` supplies `${a, b}`; the compiler may avoid materializing that tuple when unobservable. A module component will be added when the module system is designed. There are no anonymous functions or closures in the early subset.
+The initial implementation has statically named functions only. An unqualified function name resolves within its source unit or to an intrinsic. A direct import exposes exported functions under the module name (D098). Every function receives one semantic argument tuple, so clauses of different tuple arities may coexist. A conventional call `f(a, b)` supplies `${a, b}`; the compiler may avoid materializing that tuple when unobservable. There are no anonymous functions or closures in the early subset.
 
 A function is written as one or more adjacent declarations `fn name(pattern, ...) { ... }`; each declaration is one clause and the clauses are tried in source order (D058). A non-adjacent redeclaration is a duplicate-function error. `fn main() { ... }` is an ordinary clause with an empty head, so it faults `function_clause` when called with arguments.
 
@@ -82,6 +82,10 @@ A host runtime may narrow the duration ceiling with `NvLimits.maxduration`
 fault `bad_timeout`, including literals otherwise accepted by the compiler.
 Zero and `'infinity` remain legal at every configured ceiling.
 
+## Quoted strings
+
+Double quotes enclose a binary literal in current source. Raw text contributes its source bytes, so UTF-8 text has the corresponding UTF-8 bytes. Supported escapes are `\n`, `\r`, `\t`, `\"`, `\\` and `\xHH` (two hexadecimal digits). Raw line breaks, raw NUL and unknown escapes are source errors. Strings compare and match exactly as binaries. Binary construction and pattern limits apply. Paths and argv retain their separate native NUL restriction. [D101](decisions.md)
+
 ## Binaries
 
 A binary is an immutable, self-contained byte string (D076). It is never a view into another binary. Equality compares bytes exactly, and a binary prints as `<<b0, b1, ...>>`. The aggregate `<< segment, ... >>` has three segment forms:
@@ -98,16 +102,52 @@ Matching proceeds left to right with no backtracking, and its bindings are trans
 
 ## Host output
 
-`print(value)` and `eprint(value)` write a term to host stdout and stderr respectively, rendered exactly as `nvvalueprint` already renders it elsewhere (so an atom keeps its leading quote, e.g. `'hello_world`). Both are reserved intrinsics and are the only names a program may not define as functions; the process forms are keywords instead (D058). Each blocks the calling process until the write completes and returns the atom `'ok` on success; a write failure faults the process with `io_error`. Both count as one ordinary reduction (D030) and never change process lifecycle state.
+`print(value)` and `eprint(value)` write a term to host stdout and stderr respectively, rendered exactly as `nvvalueprint` already renders it elsewhere (so an atom keeps its leading quote, e.g. `'hello_world`). Both are reserved intrinsics; the process forms are keywords instead (D058). Each blocks the calling process until the write completes and returns the atom `'ok` on success; a write failure faults the process with `io_error`. Both count as one ordinary reduction (D030) and never change process lifecycle state.
 
 Ordering (D057 as restated by D086): output from one process appears in that process's program order. Output from different processes appears in dispatch order when both are dispatched by the same scheduler, and in no defined order across schedulers. A line -- the rendered value and its newline -- is never interleaved with another process's line, on any scheduler. With one scheduler (the default) every process shares that scheduler, so the guarantee is exactly D057's total dispatch order. There is no message or buffering guarantee beyond this. See D053 through D057 for the full rationale, including why this is not and will never be a general FFI.
 
+## Local process monitors
+
+`${pid, ref} = spawn_monitor worker(args...)` creates a child and registers its parent as watcher before the child can run. Even an immediate return, fault or explicit exit produces the corresponding outcome below. Arguments are evaluated left to right as for `spawn`. Failed creation or registration faults the parent and leaves no child running (D093).
+
+`monitor(pid)` is a reserved one-argument intrinsic. It returns a fresh Ref. While the watcher lives, each successful call delivers one message of the form `${'down, ref, pid, kind, detail}`. Ordinary selective receive can match the bound ref and PID.
+
+| Target outcome | Kind | Detail |
+|---|---|---|
+| Returned normally | `'normal` | `'none` |
+| Faulted | `'fault` | Original fault atom |
+| Explicit exit | `'exit` | Original exit term |
+| Explicit exit whose payload could not be copied | `'exit_limited` | `'system_limit` |
+| Already dead at registration | `'noproc` | `'none` |
+
+Registering reserves ten mailbox words. The registration can fault with `mailbox_full` when its notification cannot fit, or `bad_pid` for a non-PID argument. A watcher that exits relinquishes its watches. A reused PID slot identifies a different target. See D092 for ordering and resource behavior.
+
+`demonitor(ref)` cancels one of the calling process’s own pending watches. It returns `'true` on removal and immediately restores the ten reserved mailbox words. If target exit has already delivered the notice, it returns `'false` and leaves that notice available to receive. Unknown, foreign and previously cancelled Refs also return `'false`. A non-Ref faults `bad_argument`. The intrinsic applies to both forms of monitor creation (D094).
+
 ## Failure
 
-Expected errors are ordinary values. In the early VM, runtime faults cause abnormal process exit with a bounded symbolic reason rendered as `fault <reason>`; the implementation stores that reason as a diagnostic string corresponding to the D029 reason atom. Explicit `exit reason` carries an arbitrary term. Converting all VM faults into first-class reason terms is required before links, monitors, or catch semantics can observe them.
+Expected errors are ordinary values. A runtime fault terminates its process with an atom reason (D029, D091). A bytecode failure carrying a module atom preserves that exact atom. The reason survives the originating process and its heap. The CLI renders its bounded diagnostic as `fault <reason>`. Explicit `exit reason` carries an arbitrary term. Child faults remain isolated. A local monitor can observe the fault reason. Links and catch remain future language features.
 
 Resource exhaustion must be detected and reported rather than causing memory corruption. Source expression nesting is limited to 256 and excessive nesting is an ordinary parse error. The runtime limits process count, mailbox and message words, non-tail call frames, term depth, and each process's heap words (`maxheap`: live heap, adopted fragments, and frame-stack capacity; D066). Exhausting call depth or the heap budget faults the offending process with `system_limit`. An over-depth or over-budget send reports `mailbox_full`. Equality and printing past the term-depth ceiling fault `system_limit` (D061). The portable provisional term-depth ceiling is 256, and a runtime may configure a smaller send ceiling.
 
 ## Machine boundary
 
 Source semantics do not depend on pointer layout, host C structs, scheduler ownership, or Plan 9 file descriptors. Bytecode and terms must preserve that separation even when the first implementation uses convenient in-memory representations.
+
+With `-I`, a scheduled entry receives the inherited stdin device PID before its ordinary arguments. Reads use Ref-correlated mailbox replies and can complete after a receive timeout. The request format, bounds, errors and lifetime are specified in [D095](decisions.md).
+
+With `-O`, the stdout PID follows the optional stdin PID. A binary write returns the host byte count by message. A short count leaves the remaining suffix to the client. See [D096](decisions.md).
+
+With `-D`, the entry receives a file-service PID after the optional stream PIDs. Opened handles are local PIDs owned by the opener. A timed-out receive leaves its operation pending. The file and TCP interfaces, capacity limits and close behavior are specified in [D097](decisions.md).
+
+With `-P`, the entry receives the port-service PID after any stdin, stdout and file-service PIDs and before ordinary arguments. An actor calls `port.open_port(ports, path, args)` with a binary path and a tuple of binary arguments. On success it receives `${'ok, driver, ref}`. It can share the driver PID for packet calls. The opening actor receives one `${'port_exit, ref, status}` while it lives, even on immediate exit. The empty status binary indicates success. A nonempty binary carries the native failure text. See [D100](decisions.md#d100---actor-opened-drivers-and-exit-delivery).
+
+For source modules, place `import name;` before the first function, mark public functions with `export fn`, and qualify external calls as `name.function(args)`. See [D098 and D099](decisions.md) for compile-time linking and framed port messages.
+
+With `-P`, an actor may also request an event-enabled port. Its optional fd 3 carries independently framed events. One armed event read produces one correlated result. The source library supplies stable supervised service PIDs, bounded replacement and per-generation event credits. [Driver service contracts](../milestones/17-driver-services.md)
+
+A supervised driver may use a per-dispatch receive deadline. On expiry its supervisor cancels the generation and sends a timeout error to the caller. Timing out an ordinary receive in the caller alone leaves the native operation outstanding. [D104](decisions.md#d104---optional-deadline-for-a-dispatched-driver-request)
+
+## File-handle rewind
+
+`io.iorewind(handle)` sends a correlated rewind request to an owned file handle. The native worker seeks to offset zero and replies with `'ok` or an I/O error. The file service checks ownership and serializes the request with other operations on the handle. M26 uses this operation between writing a connection-server query and reading its answer.

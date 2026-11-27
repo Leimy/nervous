@@ -1,0 +1,49 @@
+M25 shared node sessions and M26 per-host mapper
+client limb arm64
+server
+zombie amd64
+Single kernel TCP conversation before the flood and after actor replacement
+/net/tcp/6
+/net/tcp/6
+'channel_isolated
+'pair_ready
+'counter_progress
+'counter_down
+'logger_ok
+'cut_ready
+'client_ok
+scheduler: interrupted
+two services shared one established connection; the logger survived the counter exit
+Two gated simultaneous dials, plus a second local caller joining each dial
+simultaneous pending dials converged; both peers used the surviving a-to-b transport
+Direct LAN mapper registration and recovery
+${'resolving, <<106, 111, 98, 115, 64, 49, 57, 50, 46, 49, 54, 56, 46, 49, 46, 54>>}
+'foreign_registration_denied
+'connected
+'mapper_independent
+'rediscovered
+'name_free
+'new_incarnation
+scheduler: interrupted
+Host-name resolution through /net/cs and default port
+192.168.64.245!7510
+${'resolving, <<106, 111, 98, 115, 64, 108, 105, 109, 98>>}
+'connected
+'mapper_independent
+'rediscovered
+'name_free
+'new_incarnation
+scheduler: interrupted
+All three focused suites passed in normal, inline-GC stress and offloaded-GC stress modes.
+Normal and inline aggregates passed. An initial offload aggregate stopped in the supervised TCP service.
+scheduler: sched 0: 1 collector(s) never completed
+The full offload rerun passed.
+normal
+all nervous regression suites passed
+inline
+all nervous regression suites passed
+offload
+all nervous regression suites passed
+Cross-host bytecode SHA1
+fabc8d32169f24e812766a9bf215712d3546971b	tested-lan-node-pair/program.nvb
+94e1df684e36474b181a09c5721ee01d618fd9a2	tested-lan-node-map/program.nvb

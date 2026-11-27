@@ -264,8 +264,8 @@ fmtexpr(Biobuf *b, Expr *e, int ind, int outer)
 	case Emkref:
 		Bprint(b, "mkref");
 		break;
-	case Espawn:
-		Bprint(b, "spawn %s(", e->text);
+	case Espawn: case Espawnmonitor:
+		Bprint(b, "%s %s(", e->kind == Espawn ? "spawn" : "spawn_monitor", e->text);
 		fmtitems(b, e->list, ind);
 		Bputc(b, ')');
 		break;
@@ -285,6 +285,10 @@ fmtexpr(Biobuf *b, Expr *e, int ind, int outer)
 		fmtexpr(b, e->right, ind, p+1);
 		break;
 	case Ebinagg:
+		if(e->text != nil){
+			Bprint(b,"%s",e->text);
+			break;
+		}
 		Bprint(b, "<<");
 		fmtbinsegs(b, e->list, ind);
 		Bprint(b, ">>");
@@ -305,7 +309,7 @@ fmtfn(Biobuf *b, Fn *f)
 
 	for(c = f->clauses; c != nil; c = c->next){
 		commentsbefore(b, c->span.line, 0);
-		Bprint(b, "fn %s(", f->name);
+		Bprint(b, "%sfn %s(", f->exported && c==f->clauses ? "export " : "", f->name);
 		fmtitems(b, c->patterns, 0);
 		Bprint(b, ")");
 		if(c->guard != nil){
@@ -332,7 +336,14 @@ formatprogram(Biobuf *b, Program *p)
 {
 	Fn *f;
 
+	Import *im;
+
 	comments = p->comments;
+	for(im=p->imports; im!=nil; im=im->next){
+		commentsbefore(b,im->span.line,0);
+		Bprint(b,"import %s;\n",im->name);
+	}
+	if(p->imports!=nil) Bputc(b,'\n');
 	for(f = p->fns; f != nil; f = f->next){
 		fmtfn(b, f);
 		if(f->next != nil)

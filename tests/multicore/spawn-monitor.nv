@@ -1,0 +1,21 @@
+// The children have no handshake with the parent.
+fn gone(n) { exit ${'immediate, n} }
+fn broken() { 1 / 0 }
+fn finished() { 42 }
+
+fn outcome(pid, ref) {
+	receive {
+		${'down, ref, pid, kind, detail} => ${kind, detail};
+		after 2000000000 => 'missing
+	}
+}
+
+fn main() {
+	${pid, ref} = spawn_monitor gone(42);
+	${bad, bref} = spawn_monitor broken();
+	${done, dref} = spawn_monitor finished();
+	${'normal, 'none} = outcome(done, dref);
+	${'fault, 'divide_by_zero} = outcome(bad, bref);
+	${'exit, ${'immediate, 42}} = outcome(pid, ref);
+	receive { _ => 'duplicate; after 0 => 'ok }
+}

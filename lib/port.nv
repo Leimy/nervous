@@ -1,0 +1,153 @@
+// A single actor owns both stream endpoints and serializes packet exchanges.
+// Count by probing prefixes so an oversized caller payload has bounded cost.
+fn length(bytes, low, high) {
+	if low == high { low } else {
+		mid = (low + high + 1) / 2;
+		match bytes {
+			<<_:mid/binary, _/binary>> => length(bytes, mid, high);
+			_ => length(bytes, low, mid-1)
+		}
+	}
+}
+
+fn result(ref, watches) {
+	${owner, input, output} = watches;
+	receive {
+		${ref, value} => value;
+		${'down, owner, _, _, _} => ${'error, 'owner_exit};
+		${'down, input, _, _, _} => ${'error, 'closed};
+		${'down, output, _, _, _} => ${'error, 'closed}
+	}
+}
+
+fn exact(dev, 0, acc, watches) { ${'ok, acc} }
+fn exact(dev, left, acc, watches) {
+	ref = mkref;
+	dev ! ${'read, self, ref, left};
+	match result(ref, watches) {
+		${'ok, bytes} => exact(dev, left-length(bytes, 0, left), <<acc/binary, bytes/binary>>, watches);
+		'eof => ${'error, 'truncated};
+		err => err
+	}
+}
+
+fn sendall(dev, bytes, watches) {
+	ref = mkref;
+	dev ! ${'write, self, ref, bytes};
+	match result(ref, watches) {
+		${'ok, 0} => ${'error, 'short_write};
+		${'ok, n} => match bytes {
+			<<_:n/binary>> => 'ok;
+			<<_:n/binary, rest/binary>> => sendall(dev, rest, watches)
+		};
+		err => err
+	}
+}
+
+fn exchange(input, output, bytes, n, watches) {
+	match sendall(output, <<n:16, bytes/binary>>, watches) {
+		'ok => match exact(input, 2, <<>>, watches) {
+			${'ok, <<size:16>>} when size <= 4094 => exact(input, size, <<>>, watches);
+			${'ok, _} => ${'error, 'too_large};
+			err => err
+		};
+		err => err
+	}
+}
+
+fn packet(stream, bytes, watches) {
+	ref = mkref;
+	stream ! ${'packet, self, ref, bytes};
+	result(ref, watches)
+}
+
+fn loop(input, output, watches, managed) {
+	${ownerwatch, inwatch, outwatch} = watches;
+	receive {
+		${'packet, caller, ref, bytes} when is_binary(bytes) => {
+			n = packet_size(bytes);
+			if n > 4094 {
+				caller ! ${ref, ${'error, 'too_large}};
+				loop(input, output, watches, managed)
+			} else {
+				answer = if managed == 'true { packet(input, bytes, watches) }
+					else { exchange(input, output, bytes, n, watches) };
+				caller ! ${ref, answer};
+				match answer {
+					${'ok, _} => loop(input, output, watches, managed);
+					_ => answer
+				}
+			}
+		};
+		'close => 'ok;
+		${'down, ownerwatch, _, _, _} => 'ok;
+		${'down, inwatch, _, _, _} => 'ok;
+		${'down, outwatch, _, _, _} => 'ok
+	}
+}
+
+fn serve(input, output, owner, managed) {
+	inwatch = monitor(input);
+	outwatch = if input == output { inwatch } else { monitor(output) };
+	watches = ${monitor(owner), inwatch, outwatch};
+	answer = loop(input, output, watches, managed);
+	input ! 'close;
+	if input == output { 'ok } else { output ! 'close };
+	answer
+}
+
+export fn start(input, output) { spawn serve(input, output, self, 'false) }
+
+export fn call(driver, bytes) when is_binary(bytes) {
+	ref = mkref;
+	watch = monitor(driver);
+	driver ! ${'packet, self, ref, bytes};
+	receive {
+		${ref, value} => {
+			if demonitor(watch) == 'false {
+				receive { ${'down, watch, driver, _, _} => 'ok }
+			} else { 'ok };
+			value
+		};
+		${'down, watch, driver, _, _} => ${'error, 'closed}
+	}
+}
+
+// Start a native driver with a byte path and a tuple of byte arguments.
+// The opening actor receives ${'port_exit, ref, native_status}.
+fn opened(${'ok, stream}, ref) {
+	proxy = spawn serve(stream, stream, self, 'true);
+	${'ok, proxy, ref}
+}
+fn opened(${'ok, stream, events}, ref) {
+	proxy = spawn serve(stream, stream, self, 'true);
+	next_event(events, ref);
+	${'ok, proxy, ref, events}
+}
+
+fn open(ports, op, path, args) {
+	ref = mkref;
+	watch = monitor(ports);
+	ports ! ${op, self, ref, path, args};
+	receive {
+		${ref, handles} => {
+			if demonitor(watch) == 'false {
+				receive { ${'down, watch, ports, _, _} => 'ok }
+			} else { 'ok };
+			opened(handles, ref)
+		};
+		${'down, watch, ports, _, _} => ${'error, 'closed}
+	}
+}
+
+export fn open_port(ports, path, args) { open(ports, 'open_port, path, args) }
+export fn open_events(ports, path, args) { open(ports, 'open_events, path, args) }
+
+// Arm one more event. The driver receives no request on stdin.
+export fn next_event(events, ref) {
+	events ! ${'next_event, self, ref};
+	'ok
+}
+
+// Returns 4095 for a payload above the 4094-byte protocol limit.
+export fn packet_size(bytes) when is_binary(bytes) { length(bytes, 0, 4095) }

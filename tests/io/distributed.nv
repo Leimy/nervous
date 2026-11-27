@@ -1,0 +1,106 @@
+import dist;
+import dist_wire;
+import io;
+import tcp;
+
+fn state(n) {
+    receive {
+        ${'remote,peer,${"add",k}} => { peer ! ${'ok,n+k}; state(n+k) };
+        ${'remote,peer,"get"} => { peer ! ${'ok,n}; state(n) };
+        ${'remote,peer,"finish"} => exit 'finished
+    }
+}
+fn server(input,output,files) {
+    ${'ok,addr}=tcp.readaddress(input);
+    target=spawn state(0);
+    dist.serve(files,addr,output,target)
+}
+fn answer(p,n) {
+    receive { ${'remote,p,${'ok,n}} => 'ok; after 10000000000 => exit 'missing_answer }
+}
+fn gate(files) {
+    match io.ioopen(files,"restarted",'read) {
+        ${'ok,dev} => io.ioclose(dev);
+        _ => receive { 'cancel => exit 'cancel; after 50000000 => gate(files) }
+    }
+}
+fn fifth(files,addr,id,sink,key) {
+    sink ! ${key,'dialing};
+    ${'ok,p,_,id}=dist.connect(files,addr,id,sink);
+    sink ! ${key,p}
+}
+fn capacity(files,addr,id,first) {
+    ${'ok,b,_,id}=dist.connect(files,addr,id,self);
+    ${'ok,c,_,id}=dist.connect(files,addr,id,self);
+    ${'ok,d,_,id}=dist.connect(files,addr,id,self);
+    key=mkref;
+    spawn fifth(files,addr,id,self,key);
+    receive { ${key,'dialing} => 'ok };
+    receive { ${key,_} => exit 'capacity_bypassed; after 100000000 => 'ok };
+    dist.disconnect(d);
+    e=receive { ${key,p} => p; after 10000000000 => exit 'capacity_leaked };
+    e ! "get";
+    answer(e,0);
+    dist.disconnect(b);
+    dist.disconnect(c);
+    dist.disconnect(e);
+    dist.disconnect(first)
+}
+fn client(input,files) {
+    ${'ok,addr}=tcp.readaddress(input);
+    ${'ok,p,m,id}=dist.connect(files,addr,'discover,self);
+    p ! ${"add",37};
+    answer(p,37);
+    eprint('cut_ready);
+    receive { ${'down,m,p,'exit,'noconnection} => 'ok; after 20000000000 => exit 'missing_disconnect };
+    eprint('noconnection);
+    ${'ok,q,n,id}=dist.connect(files,addr,id,self);
+    q ! "get";
+    answer(q,37);
+    eprint(${'reconnected,37});
+    q ! "finish";
+    receive { ${'down,n,q,'exit,${'remote_down,'exit}} => 'ok; after 10000000000 => exit 'missing_down };
+    eprint(${'remote_down,'exit});
+    ${'ok,retired,r,id}=dist.connect(files,addr,id,self);
+    receive {
+        ${'down,r,retired,'exit,${'remote_down,'noproc}} => 'ok;
+        after 10000000000 => exit 'missing_noproc
+    };
+    eprint(${'remote_down,'noproc});
+    eprint('restart_ready);
+    gate(files);
+    ${'error,'stale_pid}=dist.connect(files,addr,id,self);
+    eprint('stale_pid);
+    p ! ${"add",999};
+    ${'ok,fresh,f,other}=dist.connect(files,addr,'discover,self);
+    if id==other { exit 'reused_identity } else {
+        fresh ! "get";
+        answer(fresh,0);
+        eprint(${'replacement,0});
+        capacity(files,addr,other,fresh);
+        receive { ${'down,f,fresh,'exit,'noconnection} => 'ok; after 10000000000 => exit 'missing_close }
+    }
+}
+fn codec() {
+    v=${-17,${'true,"abc"},${}};
+    v=dist_wire.decode(dist_wire.encode(v));
+    expect(spawn_monitor invalid(<<9:8>>),'bad_frame);
+    expect(spawn_monitor invalid(<<3:8,4:8>>),'bad_frame);
+    expect(spawn_monitor invalid(<<255:8>>),'bad_frame);
+    expect(spawn_monitor unsupported(),'unsupported_message);
+    expect(spawn_monitor deep(32,0),'message_too_deep);
+    expect(spawn_monitor large("xy"),'message_too_large);
+    'ok
+}
+fn expect(task,reason) {
+    ${p,w}=task;
+    receive {
+        ${'down,w,p,'exit,reason} => 'ok;
+        ${'down,w,p,_,other} => exit ${"unexpected outcome",other}
+    }
+}
+fn invalid(bytes) { dist_wire.decode(bytes) }
+fn unsupported() { dist_wire.encode(self) }
+fn deep(0,v) { dist_wire.encode(v) }
+fn deep(n,v) { deep(n-1,${v}) }
+fn large(b) { match b { <<_:4096/binary,_/binary>> => dist_wire.encode(b); _ => large(<<b/binary,b/binary>>) } }

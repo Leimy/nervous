@@ -77,6 +77,20 @@ ident(char *s)
 }
 
 static int
+funcname(char *s)
+{
+	char *dot;
+	int ok;
+
+	dot = strchr(s,'.');
+	if(dot==nil) return ident(s);
+	*dot = 0;
+	ok = ident(s) && ident(dot+1);
+	*dot = '.';
+	return ok;
+}
+
+static int
 parseuint(char *s, int *vp)
 {
 	uvlong v;
@@ -190,12 +204,12 @@ noperand(int op)
 	case Obinalloc: case Obinremget: case Obinend:
 		return 1;
 	case Oloadk: case Omove: case Otailcall: case Orecvbegin: case Orecvnext:
-	case Oprint: case Oeprint: case Obintestbinary: return 2;
+	case Odemonitor: case Omonitor: case Oprint: case Oeprint: case Obintestbinary: return 2;
 	case Otuple: case Ocall: case Otestatom: case Otestint:
 	case Otesteq: case Otestarity: case Ogetelem:
 	case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
-	case Osend: case Ospawn: case Oistype:
+	case Osend: case Ospawn: case Ospawnmonitor: case Oistype:
 	case Obinappend: case Obinintget: case Obinbinget: return 3;
 	case Obinappint: case Obinappbin: return 4;
 	}
@@ -254,7 +268,7 @@ nvread(Biobuf *b, char *name, char *err, int nerr)
 				return readerr(&r, m, "bad integer constant");
 			}
 		}else if(strcmp(v[1], "atom") == 0 || strcmp(v[1], "func") == 0){
-			if(!ident(v[2])){
+			if(!(strcmp(v[1],"func")==0 ? funcname(v[2]) : ident(v[2]))){
 				free(s);
 				return readerr(&r, m, "bad constant name");
 			}
@@ -276,7 +290,7 @@ nvread(Biobuf *b, char *name, char *err, int nerr)
 		free(s);
 	}
 	for(;;){
-		if(n != 3 || strcmp(v[0], "func") != 0 || !ident(v[1]) || parseuint(v[2], &x) < 0){
+		if(n != 3 || strcmp(v[0], "func") != 0 || !funcname(v[1]) || parseuint(v[2], &x) < 0){
 			free(s);
 			return readerr(&r, m, "bad function declaration");
 		}

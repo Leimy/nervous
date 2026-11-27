@@ -20,7 +20,7 @@ Gate complete. All 14 findings (R1-F01 through R1-F14) are closed; full table in
 
 ## R2 - Concurrency and lifecycle
 
-Gate complete. Findings R2-F01 through R2-F23 (14 pre-gate, 6 from the formal gate, 3 post-gate defects found by `examples/sieve.nv` and `examples/ring.nv` at scale) are closed except R2-F16, which is `deferred` to milestone 10 with an owner (`NvLimits.maxduration`, see `questions.md`). Full table in `review-findings-archive.md`. Defects found in R2's area from here on take fresh IDs under R3 once that gate opens, or a `post-R2` prefix if found before it does.
+Gate complete. Findings R2-F01 through R2-F23 (14 pre-gate, 6 from the formal gate, 3 post-gate defects found by `examples/sieve.nv` and `examples/ring.nv` at scale) are closed. M10-T02 closed the last deferred finding, R2-F16, by enforcing the runtime duration limit and testing its boundary. Full table in `review-findings-archive.md`. Defects found in R2's area from here on take fresh IDs under R3 once that gate opens, or a `post-R2` prefix if found before it does.
 
 ## Post-R2 safety preflight
 
@@ -32,7 +32,7 @@ This is a bounded defect fix before M08-T04, not a reopening or completion of R3
 
 ## R3 - Memory and representation
 
-Gate complete. Six findings (R3-F01 through R3-F06), all closed; three audit legs (A1-A3) logged below. Left in place rather than archived until milestone 10 has been through its own review, since R4 leans directly on the D074/D080 properties these findings established.
+Gate complete. Six findings (R3-F01 through R3-F06), all closed; three audit legs (A1-A3) logged below. The completed R4 review used the D074/D080 properties recorded here. See the R4 section below for its evidence.
 
 | ID | Severity | State | Owner | Finding | Required evidence |
 |---|---|---|---|---|---|
@@ -55,4 +55,4 @@ Read-only audit legs, each run as a bounded Sonnet sub-agent task with mandatory
 
 ## R4 - Multicore
 
-No findings recorded yet. Populate during R4 rather than relying on memory.
+Gate complete. The [R4 record](../milestones/R4-multicore-review.md) documents child note-handler lifetime, queue ownership assertions, deterministic shutdown coverage and the retained guest evidence.

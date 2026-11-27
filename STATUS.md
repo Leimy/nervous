@@ -1,18 +1,23 @@
 # Nervous Project Status
 
+M28 demonstrates local one-for-one supervision with a remote observer. [Experiment and regression](milestones/28-local-supervision.md)
+
+M27 adds atomic lookup and monitoring of a remote actor. A watch survives an individual channel failure and stays bound to the original actor across service replacement. [Process monitor API and regression](milestones/27-process-monitors.md)
+
+M25 and M26 share one bidirectional connection between a pair of named nodes. A per-host mapper locates the node, and its registry resolves service names to monitored actor proxies. [Node sessions](milestones/25-node-sessions.md) · [Starting and using the mapper](milestones/26-node-mapper.md)
+
+M24 adds explicitly connected remote actors. The arm64/amd64 regression distinguishes loss of contact from actor exit and rejects an old identity after a same-address restart. [Milestone](milestones/24-distributed-messaging.md)
+
+M23 is installed. All 13 worker-pool cases passed in normal, inline-GC stress and offloaded-GC stress modes. Direct LAN recovery passed across arm64 and amd64. Full checkpoint acceptance remains open on the M20 TCP frame-expiry observation. [Results and diagnostics](milestones/23-configurable-pool.md#verification)
+
 Operational source of truth. Settled design is in `docs/decisions.md`; benchmark evidence is in `bench/README.md`; regression coverage is in `tests/memory/README.md`. Older milestone history lives in `STATUS-archive.md` and the review archives.
 
-## Pause / fast restart
+## M10 accepted
+The [R4 record](milestones/R4-multicore-review.md) documents the ownership
+and shutdown review, guest evidence and performance limitations. The
+current sharded implementation is the accepted M10 baseline.
 
-USER STOPPING POINT: checkpoint-779643 reviewed; T02 functionally accepted,
-performance investigation recommended but NOT authorized or started. No
-active assignments or sub-agents; all write sets released. No runtime/test
-change since that run. Commit/push state unconfirmed; coordinator commits
-nothing. Read **RESUME.md**, then **bench/T02-results.md**, to rehydrate cheaply.
-The long historical sections below are NOT a task queue or current authority
-for requests to rerun/commit/implement already completed work.
-
-## Checkpoint and authorization
+## Historical checkpoint-779643 record
 
 M10-T02 FUNCTIONAL CHECKPOINT ACCEPTED: user-run checkpoint-779643 reviewed.
 Build, all three full regression modes (including every new T02 test) and all
@@ -635,21 +640,33 @@ Milestone 08 (Memory) and CLI-T01 are complete and accepted; their full narrativ
 
 00-07 and R1-R2 are complete; their historical rows are archived.
 
-| Milestone | State | Dependencies | Remaining scope |
+| Milestone | State | Dependencies | Outcome and evidence |
 |---|---|---|---|
 | 08 Memory | **complete** | R2, 05, 06 | none -- all tasks (T04a/b/p/e/c/r/d) accepted |
 | 09 Binaries | **complete** | 04, 08 | none -- T01-T05 done; T05 results in `bench/README.md` |
 | R3 Memory review | **complete** | 08, 09 | none -- six findings fixed with regressions; D080 |
-| 10 Multicore | **paused, in progress** | R3, 05, 06, 08, 09 | T00a/T00b/T01 and T02 functionally accepted; T04a first slice retained; measurement captures reviewed. Open: performance follow-up, deterministic idle-window fixture, interrupt/no-orphans, exit-traffic fragment accounting, full T04 and R4 |
-| R4 Multicore review | not-started | 10 | Mandatory multicore acceptance review |
+| 10 Multicore | complete | R3, 05, 06, 08, 09 | Wider mailbox lock split deferred pending throughput evidence |
+| R4 Multicore review | complete | 10 | Acceptance recorded in milestones/R4-multicore-review.md |
+| 11 First-class fault reasons | complete | R4, D029 | D091 and guest acceptance recorded in milestones/11-fault-reasons.md |
+| 12 Local process monitors | complete | M11 | D092 and guest acceptance recorded in milestones/12-local-monitors.md |
+| 13 Atomic spawn and monitor | complete | M12 | D093 and guest acceptance recorded in milestones/13-atomic-spawn-monitor.md |
+| 14 Monitor cancellation | complete | M12, M13 | D094 and guest acceptance in milestones/14-monitor-cancellation.md |
+| 15 Message-based host I/O | complete | M09–M14 | D095–D097 and the guest checkpoint in `bench/runs/m15-final/` |
+| 16 Source modules | complete | M15 | Static imports, exported functions, linked bytecode and external C drivers. [Module checkpoint](bench/runs/m16-final/summary.txt) and [actor-opened port checkpoint](bench/runs/open-port-verified/summary.txt) |
+| 17 Driver services and strings | complete | M16 | D101–D103. [Guest checkpoint](bench/runs/m17-driver-services/summary.txt) |
+| 18 Supervised TCP service | complete | M15–M17 | [Acceptance and wire protocol](milestones/18-supervised-tcp.md) |
+| 19 Supervised driver deadlines | complete | M17–M18 | D104 and [guest acceptance](milestones/19-driver-deadlines.md) |
+| 20 TCP frame deadlines | complete | M18–M19 | [Guest acceptance](milestones/20-frame-deadlines.md) |
+| 21 TCP worker pool | complete | M15, M20 | [Guest acceptance](milestones/21-worker-pool.md) |
+| 22 Persistent worker connections | complete | M21 | [Guest acceptance and LAN comparison](milestones/22-persistent-connections.md) |
+| 23 Configurable worker pool | implemented, full checkpoint open | M22 | [Guest and LAN acceptance](milestones/23-configurable-pool.md) |
+| 24 Explicit distributed messaging | implemented, focused regressions passed | M15, M22 | [Mixed-architecture disconnect and restart](milestones/24-distributed-messaging.md) |
+| 25 Shared node sessions | implemented and tested | M24 | [Bidirectional traffic and simultaneous dials](milestones/25-node-sessions.md) |
+| 26 Per-host node mapper | implemented and tested | M25 | [Discovery, duplicate registration and restart](milestones/26-node-mapper.md) |
 
 ## Task ledger
 
-No active task assignment. The next proposed performance investigation needs
-user authorization and an identified pre-T02 control before implementation.
-The milestone-08 task ledger is archived in `STATUS-archive.md`. M08-T04q
-remains optional/deferred. The following M09 ledger is historical: M09 and R3
-are complete; its original waiting-for-run text is not a current obligation.
+The numbered milestone ledger runs through M26. The M23 checkpoint recorded an outstanding M20 frame-expiry failure. The [M16 record](milestones/16-modules.md) covers launcher-started and actor-opened drivers. D100 records exit delivery to the opener and driver cleanup.
 
 ## M09-Tasks (historical, completed)
 
@@ -683,7 +700,7 @@ The original plan follows. Design settled in D076-D079 (representation, grammar/
 
 Notes on the write sets. The three pattern files do different things and are split to keep T01/T02 disjoint: `lib/patcompile.c` is the AST-to-`NvPattern` conversion (`nvpatternfromexpr`, T02), `lib/patbc.c` is the pattern-to-bytecode lowering (`nvpatterncode`, T02), and `lib/pattern.c` is the runtime matcher (`nvpatternmatch`, T01) that both the pattern harness and the source path use, where a `Pbin` pattern matches a `Bbin` term. The one genuinely shared surface, `include/nvpat.h` (the `Pbin` kind and `NvBinseg` struct), is settled centrally in `milestones/09-binaries.md`'s "Settled interfaces" section before either task starts, so T01 owns it and T02 builds to it without editing it -- this is the coordinator-settles-the-interface rule from COORDINATION.md's parallelism policy, not an exception. If a task finds it needs a file outside its set, it reports a blocker, it does not expand scope. `include/nvproc.h` is in no M09 set (no `NvLimits` field is added: D078/D079 deliberately reuse the heap word budget rather than a new binary byte limit, so there is no `.gcoffload`-style field to thread through the construction sites). The `mkfile` change in T05 follows the T04r precedent (new build target only, no behavior change to existing targets).
 
-## Recommended next sequence
+## Historical checkpoint-779643 — Recommended next sequence
 
 Paused by the user; nothing starts automatically. On resumption, read
 RESUME.md and bench/T02-results.md. Confirm source-control state and preserve
@@ -708,17 +725,19 @@ Source inspection found arithmetic results and call-target resolution computed d
 
 ## Current implementation map
 
+- Source modules and native services. `cmd/nervous/modules.c` resolves imports and exports. `lib/io.nv`, `lib/tcp.nv` and `lib/port.nv` expose message-based services. `lib/sched.c` routes completions and `lib/port.c` launches and waits for native drivers.
+
 - Representation/accounting: `include/nvvm.h`, `lib/value.c`. Tagged words, interned atoms, immutable sharing, independent fragments. Managed execution heaps are contiguous; host/startup construction still uses non-moving chunks.
 - Collector: `lib/gc.c`. Cheney copy; address classification includes adopted fragments and excludes stable external fragments. Source headers can be restored on failed trials; roots commit only after all fallible work. Small rollback scratch uses the C stack; the heap descriptor is reused only on successful commit.
 - Roots/reservations: `include/nvexec.h`, `lib/exec.c`. Active registers only, retained stack capacity charged, small root-view scratch on the C stack, NvCollect request/retry and guard-aware failure. Standalone servicing in `lib/vm.c` preserves the reduction budget.
 - Processes: `include/nvproc.h`, `lib/process.c`. Segmented process table (D082: 1024-slot chunks, stable `NvProcess*`), fragment mailboxes, non-consuming recvneed before take, lowest-free hint. Retired slots can outnumber the configured live-process limit; FIFO links use indices. One run queue per scheduler (`NvRunq`, owned by the runtime, indexed by `NvProcess.owner`); `nvprocspawnon`, `nvprocsteal`, `nvprocwakefrom`/`nvprocsendfrom` with the runtime `wakehook`, and the `oncpu`/`pendingwake` wake deferral with `nvprocoffcpu` (M10-T01).
 - Scheduler: `include/nvsched.h`, `lib/sched.c`. `NvScheduler` is the shared machine (runtime, module, host table, clock, io, root, `QLock lock`/`iolock`, idle mask, stop state, `sched[]`); `NvSched` is one scheduler proc's state (run queue, `sem`, GC bookkeeping, D088 counters). `nvschedstep` is the N=1 facade over `step(s, sc)`; `nvmachinerun` rforks `sched[1..N-1]` and runs `schedproc` (step / idle / stopmachine) in every proc. M10-T04a local shard protects dispatch/yield/receive/GC; machine gate + all shards protects structural/cross-owner operations. Runtime locks are released across `nvexecrun`, blocking waits, `rfork` and inline collection; not taken at N=1 unless forced (`locking`). See docs/sharding.md for the map and same-build global control. Wake-to-home, `trysteal` at `NvStealmin = 2`, `kickidle`, `idle()` with own-queue re-check, `machineidle` termination, `gcdrain` per proc. Inline demand/idle collection, explicit storage snapshots and opt-in profiling, plus (M08-T04c, D074) off-process collection: a heap owner state and `Lock`, `rfork(RFPROC|RFMEM|RFNOWAIT)` collector procs restricted to a bare `NvExec*`/semaphore argument list, a locked completion fold, never-spin/never-false-idle scheduler waiting on a malloc'd completion semaphore bounded by the nearest deadline, a capped idle-sweep launch burst, and a bounded teardown drain. Default dispatch still has neither snapshot scans nor profiling clock reads on the no-collector path.
 - Binaries (M09, D076-D079): `Bbin` terms in `include/nvvm.h`/`lib/value.c` (`nvbin`, `nvbinapp`); runtime matching in `lib/pattern.c`; nine `bin*` opcodes in `lib/exec.c`, verified in `lib/verify.c`; frontend in `lib/lex.c`, `lib/parse.c`, `lib/patcompile.c`, `lib/patbc.c`, `lib/compile.c`, `lib/format.c`.
-- CLI: `-H` word budget, `-G` stress, `-o words` off-process threshold (M08-T04d), `-w visits` traversal ceiling (D080), `-p schedulers` (M10-T01; `runscheduled` mallocs the machine and both Biobufs and runs `nvmachinerun` for every N), `-s` statistics with one `sched N:` row per scheduler. `nervous_gcstress=1`/`nervous_gcoffload=words` set the matching CLI defaults; `-o`/`$nervous_gcoffload` apply only to `-r`/`-X` (the standalone `-x`/`-t` executor has no scheduler). Default is 0 (never off-process, D075, measurement-confirmed) -- unaffected by every test/benchmark's own independent `NvLimits.gcoffload = 0` construction.
+- CLI: `-H` word budget, `-G` stress, `-o words` off-process threshold (M08-T04d), `-w visits` traversal ceiling (D080), `-p schedulers` (M10-T01; `runscheduled` mallocs the machine and both Biobufs and runs `nvmachinerun` for every N), `-s` statistics with one `sched N:` row per scheduler. `nervous_gcstress=1`/`nervous_gcoffload=words` set the matching CLI defaults; `-o`/`$nervous_gcoffload` apply only to `-r`/`-X` (the standalone `-x`/`-t` executor has no scheduler). Default is 0 (never off-process, D075, measurement-confirmed). Native fixtures set their own collector limits.
 - Deadlines: `lib/process.c` timerreserve/timerfix/timerrm/timerset maintain the owner heap and reverse indices; nvprocnextdeadline/nvprocfiredeadlines are used by `lib/sched.c` firedeadlines/step/idlestep/idle. Scalar deadline/slot/generation keys, no exec pointers. NvMemstats.timerbytes accounts retained timer capacity.
 - Tests: memory gctest (seven groups), autotest (eight), offloadtest (nine, including T02 collecting-owner expiry); process ptest/schedtest cover timer heap/limits, busy expiry and real scheduler procs at N=1/2/4. All included by tests/run.rc and reviewed in checkpoint-779643. Build-only `mk benchmarks` includes perftest, largelive, latency, benchcmp and scale.
 
-## Remaining cautions
+## Historical checkpoint-779643 — Remaining cautions
 
 - `gcoffload` default (0, D075) and the idle-sweep cap (`NvGcsweepcap=8`, still unmeasured/provisional) are recorded; adaptive sizing and heap shrinking remain unimplemented. D069 defers shrinking; `docs/questions.md` records the remaining open policy questions (what would reopen the `gcoffload` default, the persistent-collector-pool idea).
 - Collector cost includes classification/freeing of adopted fragments and scratch/trial work, not just copying live words. Transient old/new/scratch space is not the retained-data maxheap budget.
@@ -728,7 +747,7 @@ Source inspection found arithmetic results and call-target resolution computed d
 - Message-bound shapes have been remeasured under the retained split in checkpoint-20674 and checkpoint-779643 and remain slower at N>1. CPU/GC scales, but post-T02 absolute timings rose across all tested shapes. Controlled attribution remains open; see bench/T02-results.md.
 - post-R2-F01 is closed with D071 evidence; R2-F16 is closed with accepted D084/T02. R3 is complete. R4 is the outstanding mandatory gate; REVIEW-impressions.md is not declared wholly resolved.
 
-## Resumption checklist
+## Historical checkpoint-779643 — Resumption checklist
 
 1. Read RESUME.md and bench/T02-results.md only first. No raw-log reread or
    historical design reload is needed merely to summarize this checkpoint.

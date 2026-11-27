@@ -9,6 +9,8 @@
 #include "../../include/nvproc.h"
 #include "../../include/nvsched.h"
 
+#include "modules.h"
+
 static char *version = "nervous frontend 4";
 
 /*
@@ -36,7 +38,7 @@ interrupt(void *ureg, char *note)
 static void
 usage(void)
 {
-	fprint(2, "usage: nervous [-sG] [-H heapwords] [-o words] [-w visits] [-p schedulers] [-a file | -A v2file | -b bytecode | -c source | -f file | -F v2file | -r source entry [args...] | -x bytecode entry [args...] | -t bytecode entry [args...] | -X bytecode entry [args...]]\n");
+	fprint(2, "usage: nervous [-sGIODP] [-L directory] [-H heapwords] [-o words] [-w visits] [-p schedulers] [-a file | -A v2file | -b bytecode | -c source | -f file | -F v2file | -r source entry [args...] | -x bytecode entry [args...] | -t bytecode entry [args...] | -X bytecode entry [args...]]\n");
 	exits("usage");
 }
 
@@ -115,8 +117,8 @@ printstats(NvScheduler *s, vlong start, uintptr brk0)
 		printsched(s->sched[i]);
 }
 
-static char *
-readall(char *name, long *np)
+char *
+nvreadsource(char *name, long *np)
 {
 	int fd;
 	Dir *d;
@@ -183,15 +185,15 @@ parseint(char *s, vlong *out)
  * tuple out (nvexecinit / spawn), or at exit.
  */
 static int
-makeargs(NvHeap *h, int argc, char **argv, NvTerm *args, char *err, int nerr)
+makeargs(NvHeap *h, int argc, char **argv, int adddevice, NvTerm *args, char *err, int nerr)
 {
 	NvTerm *av;
 	vlong v;
 	int i;
 
 	av = nil;
-	if(argc != 0){
-		av = mallocz(argc*sizeof *av, 1);
+	if(argc != 0 || adddevice){
+		av = mallocz((argc+adddevice)*sizeof *av, 1);
 		if(av == nil){
 			snprint(err, nerr, "out of memory");
 			return -1;
@@ -217,6 +219,11 @@ makeargs(NvHeap *h, int argc, char **argv, NvTerm *args, char *err, int nerr)
 			free(av);
 			return -1;
 		}
+	}
+	if(adddevice){
+		memmove(av+adddevice,av,argc*sizeof *av);
+		memset(av,0,adddevice*sizeof *av); /* filled with the native PID before copying into the root */
+		argc += adddevice;
 	}
 	*args = nvtuple(h, av, argc);
 	free(av);
@@ -251,11 +258,11 @@ printroot(Biobuf *b, NvFrag *f)
  * never returns.
  */
 static void
-runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress, uvlong gcoffload, uvlong worklimit, int nsched, int stats)
+runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress, uvlong gcoffload, uvlong worklimit, int nsched, int stats, int input, int output, int files, int ports)
 {
 	Biobuf *bout, *berr;
 	NvHeap h;
-	NvTerm args, rootpid;
+	NvTerm args, rootpid, device;
 	NvLimits limits;
 	NvScheduler *sched;
 	NvIO io;
@@ -282,10 +289,10 @@ runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress,
 		sysfatal("out of memory");
 	Binit(bout, 1, OWRITE);
 	nvheapinit(&h, 0);
-	if(makeargs(&h, argc-1, argv+1, &args, err, sizeof err) < 0){
+	if(makeargs(&h,argc-1,argv+1,input+output+files+ports,&args,err,sizeof err)<0){
 		nvheapfree(&h);
 		Bterm(bout);
-		fprint(2, "%s\n", err);
+		fprint(2,"%s\n",err);
 		nvmodulefree(m);
 		exits("argument");
 	}
@@ -318,7 +325,26 @@ runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress,
 	nvschedsetio(sched, &io);
 	/* D080: -w visits; 0 (default) is no ceiling. Must precede the root spawn. */
 	nvschedsetworklimit(sched, worklimit);
-	rc = nvschedspawnroot(sched, entry, args, &rootpid, err, sizeof err);
+	device = NvNil;
+	rc = input ? nvschedinput(sched,0,&device,err,sizeof err) : 0;
+	if(rc == 0 && input)
+		nvtupleelems(args)[0] = device;
+	if(rc==0 && output){
+		rc = nvschedoutput(sched,1,&device,err,sizeof err);
+		if(rc==0)
+			nvtupleelems(args)[input] = device;
+	}
+	if(rc==0 && files){
+		rc = nvschedfiles(sched,&device,err,sizeof err);
+		if(rc==0)
+			nvtupleelems(args)[input+output] = device;
+	}
+	if(rc==0 && ports){
+		rc = nvschedports(sched,&device,err,sizeof err);
+		if(rc==0) nvtupleelems(args)[input+output+files] = device;
+	}
+	if(rc == 0)
+		rc = nvschedspawnroot(sched, entry, args, &rootpid, err, sizeof err);
 	nvheapfree(&h);
 	if(rc < 0){
 		Bterm(bout);
@@ -329,6 +355,7 @@ runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress,
 		exits("run");
 	}
 	/* D087: N=1 runs the same loop on this proc alone; -p N forks the rest. */
+	nvmachineprepare(sched);
 	machine = sched;
 	atnotify(interrupt, 1);
 	state = nvmachinerun(sched, err, sizeof err);
@@ -367,8 +394,8 @@ runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress,
 		nvmodulefree(m);
 		exits("deadlock");
 	}
-	printroot(bout, sched->rootvalue);
-	Bputc(bout, '\n');
+	printroot(output ? berr : bout, sched->rootvalue);
+	Bputc(output ? berr : bout, '\n');
 	Bterm(bout);
 	Bterm(berr);
 	nvschedfree(sched);
@@ -381,6 +408,7 @@ void
 main(int argc, char **argv)
 {
 	char *file, *src, *stressenv, *offloadenv, *parg;
+	char *libdir = nil;
 	int mode, gcstress;
 	vlong heaplimit, gcoffload, worklimit, nsched;
 	long n;
@@ -392,11 +420,12 @@ main(int argc, char **argv)
 	NvTerm args;
 	NvFrag *result;
 	char err[256], *entry;
-	int fd, rc, stats;
+	int fd, rc, stats, input, output, files, ports;
 
 	file = nil;
 	mode = 0;
 	stats = 0;
+	input = output = files = ports = 0;
 	heaplimit = 0;
 	gcstress = 0;
 	gcoffload = 0;
@@ -433,8 +462,13 @@ main(int argc, char **argv)
 		free(offloadenv);
 	}
 	ARGBEGIN{
+	case 'L': libdir = EARGF(usage()); break;
 	case 's': stats = 1; break;
 	case 'G': gcstress = 1; break;
+	case 'P': ports = 1; break;
+	case 'D': files = 1; break;
+	case 'O': output = 1; break;
+	case 'I': input = 1; break;
 	case 'H':
 		if(parseint(EARGF(usage()), &heaplimit) < 0 || heaplimit < 0)
 			usage();
@@ -468,6 +502,8 @@ main(int argc, char **argv)
 	case 'X': mode = 'X'; file = EARGF(usage()); break;
 	default: usage();
 	}ARGEND
+	if(libdir!=nil && mode!='r' && mode!='c') usage();
+	if((input || output || files || ports) && mode != 'r' && mode != 'X') usage();
 	if(file == nil){
 		if(argc != 0) usage();
 		print("%s\n", version);
@@ -495,7 +531,7 @@ main(int argc, char **argv)
 			exits("verify");
 		}
 		if(mode == 'X')
-			runscheduled(m, argc, argv, heaplimit, gcstress, gcoffload, worklimit, (int)nsched, stats);
+			runscheduled(m, argc, argv, heaplimit, gcstress, gcoffload, worklimit, (int)nsched, stats, input, output, files, ports);
 		Binit(&bout, 1, OWRITE);
 		if(mode == 'b'){
 			nvdisasm(&bout, m);
@@ -507,7 +543,7 @@ main(int argc, char **argv)
 		argc--;
 		argv++;
 		nvheapinit(&h, 0);
-		if(makeargs(&h, argc, argv, &args, err, sizeof err) < 0){
+		if(makeargs(&h, argc, argv, 0, &args, err, sizeof err) < 0){
 			nvheapfree(&h);
 			Bterm(&bout);
 			fprint(2, "%s\n", err);
@@ -531,7 +567,7 @@ main(int argc, char **argv)
 		nvmodulefree(m);
 		exits(nil);
 	}
-	src = readall(file, &n);
+	src = nvreadsource(file, &n);
 	if(mode == 'A' || mode == 'F')
 		pr = parseprogramcompat(&p, file, src, n);
 	else
@@ -543,6 +579,7 @@ main(int argc, char **argv)
 	}
 	Binit(&bout, 1, OWRITE);
 	if(mode == 'c' || mode == 'r'){
+		nvlinksource(pr,file,libdir);
 		m = nvcompile(pr, err, sizeof err);
 		if(m == nil){
 			Bterm(&bout);
@@ -560,7 +597,7 @@ main(int argc, char **argv)
 			 * control never returns here to reach the shared tail below.
 			 */
 			programfree(pr);
-			runscheduled(m, argc, argv, heaplimit, gcstress, gcoffload, worklimit, (int)nsched, stats);
+			runscheduled(m, argc, argv, heaplimit, gcstress, gcoffload, worklimit, (int)nsched, stats, input, output, files, ports);
 		}
 	}else if(mode == 'a' || mode == 'A')
 		programprint(&bout, pr);

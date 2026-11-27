@@ -73,6 +73,51 @@ echo ok - token ring message passing
 
 tmp=/tmp/nervous-cli-$pid
 mkdir $tmp || exit mkdir
+$bin -c $testroot/io/read.nv >$tmp/read.nvb && $testroot/io/readtest $tmp/read.nvb || {
+	echo FAIL: message I/O fixture, bytecode in $tmp/read.nvb >[1=2]
+	exit message-io
+}
+
+$bin -c $testroot/io/stdin.nv >$tmp/stdin.nvb && $testroot/io/inputprobe $bin $testroot/io/stdin.nv $tmp/stdin.nvb || exit stdin-io
+
+$bin -c $testroot/io/stdout.nv >$tmp/stdout.nvb && $testroot/io/outputprobe $bin $testroot/io/stdout.nv $tmp/stdout.nvb || exit stdout-io
+
+rc $testroot/io/files.rc $root $tmp || {
+	echo FAIL: file/network fixture in $tmp/files >[1=2]
+	exit file-io
+}
+
+rc $testroot/modules/run.rc $root $tmp || {
+	echo FAIL: module and port fixture in $tmp/modules >[1=2]
+	exit modules
+}
+
+rc $testroot/port/open.rc $root $tmp || {
+	echo FAIL: open_port fixture in $tmp/open-port >[1=2]
+	exit open-port
+}
+
+rc $testroot/port/services.rc $root $tmp || {
+	echo FAIL: driver services in $tmp/services >[1=2]
+	exit driver-services
+}
+
+@{cd $root && rc tests/io/node-pair.rc $tmp/node-pair} || exit node-pair
+@{cd $root && rc tests/io/supervision.rc $tmp/supervision} || exit supervision
+@{cd $root && rc tests/io/node-race.rc $tmp/node-race} || exit node-race
+@{cd $root && rc tests/io/node-map.rc $tmp/node-map} || exit node-map
+@{cd $root && rc tests/io/distributed.rc $tmp/distributed} || exit distributed
+
+rc $testroot/io/supervised-tcp.rc $root $tmp || {
+	echo FAIL: supervised TCP service in $tmp/supervised-tcp >[1=2]
+	exit supervised-tcp
+}
+
+rc $testroot/io/worker-pool.rc $root $tmp || {
+	echo FAIL: TCP worker pool in $tmp/worker-pool >[1=2]
+	exit worker-pool
+}
+
 # orphan: the root faults with a child still blocked; the root fault must be
 # reported first and the idle scheduler second, not masked as plain deadlock.
 for(name in fault exit deadlock orphan){
@@ -187,6 +232,21 @@ rm -rf $tmp
 # as a distinct failure value within seconds, not as a hang.  See
 # tests/multicore/README.md for what each one does and does not prove.
 for(p in 1 2 4){
+	out=`{$bin -p $p -r $testroot/multicore/monitor.nv main} || exit monitor
+	if(! ~ $"out '''ok'){
+		echo FAIL: monitor -p $p returned $"out >[1=2]
+		exit monitor
+	}
+	out=`{$bin -p $p -r $testroot/multicore/demonitor.nv main} || exit demonitor
+	if(! ~ $"out '''ok'){
+		echo FAIL: demonitor -p $p returned $"out >[1=2]
+		exit demonitor
+	}
+	out=`{$bin -p $p -r $testroot/multicore/spawn-monitor.nv main} || exit spawn-monitor
+	if(! ~ $"out '''ok'){
+		echo FAIL: spawn-monitor -p $p returned $"out >[1=2]
+		exit spawn-monitor
+	}
 	out=`{$bin -p $p -r $testroot/multicore/order.nv main} || exit multicore
 	if(! ~ $"out '''ok'){
 		echo FAIL: multicore order -p $p returned $"out >[1=2]
@@ -203,7 +263,12 @@ for(p in 1 2 4){
 		exit multicore
 	}
 }
+$testroot/multicore/stoptest || exit shutdown
+rc $testroot/multicore/del.rc || exit del
+$testroot/multicore/exitstormtest $testroot/multicore/exitstorm.nv || exit exitstorm-accounting
 echo ok - multicore: per-sender order, PID stability across steals, and exit under a send storm at -p 1/2/4
+
+@{cd $root && rc tests/process/fault-baseline.rc} || exit fault-baseline
 
 echo all nervous regression suites passed
 exit ''

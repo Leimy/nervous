@@ -23,7 +23,7 @@
 #   E  the same fixtures under GC stress (-G) and forced off-process
 #      collection (-o) at -p 2/4
 #   F  cpubound.nv root value, then bench/run.rc multi saved to
-#      bench/runs/T01-multi.txt (overwrites; move it aside to keep a copy)
+#      a fresh bench/runs/multicore-$pid.txt
 #   G  no orphaned nervous procs left behind
 
 rfork e
@@ -215,10 +215,11 @@ expect cpubound-root 5600000 $"out
 rows $tmp.err
 if(! test -d $root/bench/runs)
 	mkdir $root/bench/runs
-echo '-- F rc bench/run.rc multi  (saved to bench/runs/T01-multi.txt)'
-rc $root/bench/run.rc multi >[2]$root/bench/runs/T01-multi.txt
+capture=$root/bench/runs/multicore-$pid.txt
+echo '-- F rc bench/run.rc multi saved to' $capture
+rc $root/bench/run.rc multi >[2]$capture || exit benchmark
 echo '-- F benchmark wall times and per-scheduler rows'
-grep '^(==|stats: wall|stats: sched)' $root/bench/runs/T01-multi.txt
+grep '^(==|stats: wall|stats: sched)' $capture
 # (benchcmp keys include "-p N", so the multi capture never pairs with the
 # small set: the first run compared 0 shapes.  Compare the wall column of the
 # benchmark lines above by eye, or benchcmp two multi captures later.)

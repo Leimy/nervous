@@ -16,6 +16,8 @@ struct NvMemstats {
 	uvlong stackused;
 	uvlong adoptedbytes;
 	uvlong mailboxbytes;
+	uvlong inputbytes, outputbytes, filebytes, portbytes; /* endpoint and private completion until publication */
+	uvlong monitorbytes; /* registrations and their reserved fragments */
 	uvlong reportbytes;  /* rootvalue/lastexit fragments */
 	uvlong totalbytes;
 	uvlong nexec;
@@ -139,6 +141,8 @@ struct NvSched {
 	 * D084's heap lives in the runtime-owned runq (like the FIFO).
 	 */
 	long *sem;
+	/* Test hold point after publishing idle and unlocking, before the wait. */
+	void (*beforewait)(NvScheduler *, NvSched *);
 	uvlong wakeat;
 	int wakeatvalid;
 	uvlong collections;
@@ -227,7 +231,42 @@ struct NvSched {
  * Per-proc state lives in sched[i] (see NvSched above); nvschedinit
  * allocates sched[0..nsched-1] and nvschedfree releases them.
  */
+enum {
+	NvFilemax = 16, NvPortmax = 8, NvPortargs = 32,
+	NvIomax = 4096, NvReadmax = NvIomax,
+	NvPortTruncated = -2, NvPortOversize = -3, NvPortEof = -4,
+};
+typedef struct NvPort NvPort;
+struct NvPort {
+	NvTerm owner;
+	NvFrag *notice;
+	Along child, cancel, exited;
+	int joinfd, argc;
+	char args[NvIomax], status[ERRMAX];
+};
+
+int nvportreadframe(int, uchar *);
+int nvportpacket(int, uchar *, int);
+int nvportargs(NvPort *, NvTerm, NvTerm);
+int nvportlaunch(NvPort *, int, int, long *);
+void nvportcancel(NvPort *);
+void nvportjoin(NvPort *);
+
+typedef struct NvDevice NvDevice;
+struct NvDevice {
+	NvTerm pid, client, owner;
+	NvPort *port;
+	NvFrag *reply;           /* private fragment, charged to client */
+	int fd, ctl, joinfd;
+	long requestsem;
+	Along ready;
+	int kind, op, mode, helperpid, count, transferred;
+	uchar bytes[NvIomax];
+};
+
 struct NvScheduler {
+	NvDevice *devices[4+NvFilemax+2*NvPortmax];
+	int ndevice, nlivedevice;
 	NvRuntime runtime;
 	NvModule *module;
 	NvExecHost host;	/* D065: one table shared by every process's NvExec */
@@ -274,7 +313,8 @@ struct NvScheduler {
 	 */
 	uvlong idlemask;
 	int nidle;
-	int stopping;
+	Along stopping;		/* first reason wins by CAS; drain errors override */
+	int needsreset;		/* run caller only, never read by the note handler */
 	long *finished;
 	char stoperr[128];
 	uvlong maxtermwork;	/* D080: per-traversal visit ceiling for spawned processes; 0 = none */
@@ -282,12 +322,14 @@ struct NvScheduler {
 	uvlong faulted;
 	uvlong exited;
 	NvFrag *lastexit;
+	NvTerm lastfaultreason; /* D091: immediate atom, NvNil until fault */
 	char lastfault[128];
 	ulong rootslot;
 	ulong rootgeneration;
 	int rootvalid;
 	int rootstate;
 	NvFrag *rootvalue;
+	NvTerm rootfaultreason; /* D091: immediate atom, NvNil until fault */
 	char rootfault[128];
 };
 
@@ -319,6 +361,10 @@ void nvschedsetlocking(NvScheduler *, int on);
  * loop would have produced. nvmachineinterrupt, callable from a note
  * handler, makes a running machine stop with NvSchedError "interrupted".
  */
+/* Prepare a quiescent machine before exposing it to an interrupt handler.
+ * A fresh scheduler is already prepared. For reuse without a handler,
+ * nvmachinerun prepares it automatically. */
+void nvmachineprepare(NvScheduler *);
 int nvmachinerun(NvScheduler *, char *, int);
 void nvmachineinterrupt(NvScheduler *);
 /*
@@ -335,6 +381,11 @@ void nvschedsetclock(NvScheduler *, NvClock *);
  * default here.
  */
 void nvschedsetio(NvScheduler *, NvIO *);
+/* Before root spawn, duplicate fd and return the corresponding device PID. */
+int nvschedinput(NvScheduler *, int fd, NvTerm *device, char *, int);
+int nvschedports(NvScheduler *, NvTerm *service, char *, int);
+int nvschedfiles(NvScheduler *, NvTerm *service, char *, int);
+int nvschedoutput(NvScheduler *, int fd, NvTerm *device, char *, int);
 /*
  * D080: install the per-traversal work ceiling (node visits one
  * equality, print, or boundary copy may make) for processes spawned

@@ -1,0 +1,243 @@
+import io;
+import tcp;
+import port;
+
+// Version 1. Operation 1 counts primes in an inclusive range; the lower
+// endpoint also identifies the chunk within this run. All fields are big endian.
+fn exact(dev, 0, bytes) { bytes }
+fn exact(dev, left, bytes) {
+    match io.ioread(dev, left) {
+        ${'ok, part} =>
+            exact(dev, left-port.packet_size(part), <<bytes/binary, part/binary>>);
+        _ => 'closed
+    }
+}
+
+fn dial(ctl, 'connected) { 'ok }
+fn dial(ctl, address) { tcp.tcpdial(ctl,address) }
+
+fn request(ctl, dev, address, lo, hi) {
+    'ok = dial(ctl,address);
+    'ok = io.iowriteall(dev, <<1:8, 1:8, lo:32, hi:32>>);
+    match exact(dev, 10, "") {
+        <<1:8, 2:8, lo:32, n:32>> when n <= hi-lo+1 => exit ${'count,n};
+        _ => exit 'unknown
+    }
+}
+
+// The lane owns both handles. A job's single deadline includes its first
+// dial, its write and the whole reply. Retirement closes any outstanding I/O.
+fn lane(files, parent, address, ns, lo, hi) {
+    owner = monitor(parent);
+    ${'ok,ctl,dev} = tcp.tcpprepare(files);
+    job(ctl,dev,parent,owner,address,ns,lo,hi)
+}
+fn job(ctl, dev, parent, owner, address, ns, lo, hi) {
+    ${pid,watch} = spawn_monitor request(ctl,dev,address,lo,hi);
+    answer = receive {
+        ${'down,watch,pid,'exit,result} => result;
+        ${'down,watch,pid,_,_} => 'unknown;
+        ${'down,owner,parent,_,_} => 'abort;
+        after ns => 'abort
+    };
+    match answer {
+        ${'count,n} => {
+            parent ! ${'count,self,lo,n};
+            receive {
+                ${'job,start,end} => job(ctl,dev,parent,owner,'connected,ns,start,end);
+                ${'down,owner,parent,_,_} => 'ok;
+                'stop => 'ok
+            }
+        };
+        'abort => {
+            ctl ! 'close;
+            dev ! 'close;
+            receive { ${'down,watch,pid,_,_} => 'unknown }
+        };
+        _ => 'unknown
+    }
+}
+
+fn start(files,ns,${'new,address},lo,hi) {
+    ${pid,watch} = spawn_monitor lane(files,self,address,ns,lo,hi);
+    ${'busy,pid,watch,lo,hi}
+}
+fn start(files,ns,${'ready,pid,watch},lo,hi) {
+    pid ! ${'job,lo,hi};
+    ${'busy,pid,watch,lo,hi}
+}
+
+// A list is 'none or ${head,tail}. Busy entries identify the exact range
+// owned by a monitored lane. Retries are a list as several lanes can fail
+// before any survivor becomes available.
+fn take(pid, 'none) { ${'none,'none} }
+fn take(pid, ${${'busy,pid,w,lo,hi},tail}) { ${${'busy,pid,w,lo,hi},tail} }
+fn take(pid, ${${'ready,pid,w},tail}) { ${${'ready,pid,w},tail} }
+fn take(pid, ${head,tail}) {
+    ${found,rest} = take(pid,tail);
+    ${found,${head,rest}}
+}
+
+fn stopall('none) { 'ok }
+fn stopall(${${'ready,pid,watch},rest}) {
+    pid ! 'stop;
+    receive { ${'down,watch,pid,_,_} => stopall(rest) }
+}
+fn stopall(${${'new,_},rest}) { stopall(rest) }
+
+fn schedule(files,cfg,${slot,free},busy,next,${${lo,hi},retries},total) {
+    ${_,_,ns} = cfg;
+    active = start(files,ns,slot,lo,hi);
+    schedule(files,cfg,free,${active,busy},next,retries,total)
+}
+fn schedule(files,${limit,step,ns},${slot,free},busy,next,'none,total) when next <= limit {
+    hi = if next+step-1 > limit { limit } else { next+step-1 };
+    active = start(files,ns,slot,next,hi);
+    schedule(files,${limit,step,ns},free,${active,busy},hi+1,'none,total)
+}
+fn schedule(files,${limit,_,_},free,'none,next,retries,total) {
+    stopall(free);
+    if next > limit and retries == 'none { ${'ok,total} }
+    else { ${'error,'no_workers} }
+}
+fn schedule(files,cfg,free,busy,next,retries,total) {
+    receive {
+        ${'count,pid,lo,value} => {
+            ${${'busy,pid,watch,lo,_},rest} = take(pid,busy);
+            schedule(files,cfg,${${'ready,pid,watch},free},rest,next,retries,total+value)
+        };
+        ${'down,watch,pid,_,_} => match take(pid,busy) {
+            ${${'busy,pid,watch,lo,hi},rest} => {
+                eprint(${'unknown,lo,hi});
+                schedule(files,cfg,free,rest,next,${${lo,hi},retries},total)
+            };
+            _ => {
+                ${${'ready,pid,watch},rest} = take(pid,free);
+                schedule(files,cfg,rest,busy,next,retries,total)
+            }
+        }
+    }
+}
+
+// Each connection uses two handles from the 16-handle native file service.
+fn contains(addr,'none) { 'false }
+fn contains(addr,${addr,_}) { 'true }
+fn contains(addr,${_,rest}) { contains(addr,rest) }
+
+fn slots('none,n,seen) { 'none }
+fn slots(${addr,tail},n,seen) when is_binary(addr) and n < 8 {
+    if port.packet_size(addr)==0 { 'invalid }
+    else if contains(addr,seen) { slots(tail,n+1,seen) }
+    else { match slots(tail,n+1,${addr,seen}) {
+        'invalid => 'invalid;
+        rest => ${${'new,addr},rest}
+    } }
+}
+fn slots(_,_,_) { 'invalid }
+
+fn coordinator(files,endpoints,limit,step,ns) {
+    match slots(endpoints,0,'none) {
+        'invalid => exit ${'error,'bad_endpoints};
+        free => exit schedule(files,${limit,step,ns},free,'none,2,'none,0)
+    }
+}
+
+export fn count_many(files,endpoints,limit,step,ns)
+    when is_int(limit) and limit >= 0 and limit <= 4294967295 and
+         is_int(step) and step > 0 and step <= 4294967295 and
+         is_int(ns) and ns >= 0 and ns <= 1000000000000000000 {
+    ${pid, watch} = spawn_monitor coordinator(files,endpoints,limit,step,ns);
+    receive {
+        ${'down, watch, pid, 'exit, value} => value;
+        ${'down, watch, pid, _, _} => ${'error, 'coordinator_exit}
+    }
+}
+fn add('none,rest) { rest }
+fn add(addr,rest) { ${addr,rest} }
+
+export fn count(files,a,b,limit,step,ns) {
+    count_many(files,add(a,add(b,'none)),limit,step,ns)
+}
+
+// Read past I/O boundaries without assuming that a read ends on a token.
+fn reverse('none,acc) { acc }
+fn reverse(${addr,rest},acc) { reverse(rest,${addr,acc}) }
+
+export fn read_endpoints(input) { readmore(input,"",'none,0) }
+fn readmore(input,token,rev,n) {
+    match io.ioread(input,128) {
+        'eof => if token == "" { ${'ok,reverse(rev,'none)} }
+                else { ${'ok,reverse(${token,rev},'none)} };
+        ${'ok,bytes} => scan(input,bytes,token,rev,n);
+        err => err
+    }
+}
+fn scan(input,<<>>,token,rev,n) { readmore(input,token,rev,n) }
+fn scan(input,<<c:8,rest/binary>>,token,rev,n) when c==32 or c==9 or c==10 or c==13 {
+    if token == "" { scan(input,rest,"",rev,n) }
+    else { scan(input,rest,"",${token,rev},n+1) }
+}
+fn scan(input,<<c:8,rest/binary>>,token,rev,n) {
+    if n==8 or port.packet_size(token)>=127 { ${'error,'bad_endpoints} }
+    else { scan(input,rest,<<token/binary,c:8>>,rev,n) }
+}
+
+fn session(dev, compute) {
+    match exact(dev, 10, "") {
+        <<1:8, 1:8, lo:32, hi:32>> when lo >= 2 and lo <= hi => {
+            ref = mkref;
+            compute ! ${self, ref, lo, hi};
+            n = receive { ${ref, value} => value };
+            match io.iowriteall(dev, <<1:8, 2:8, lo:32, n:32>>) {
+                'ok => session(dev, compute);
+                err => err
+            }
+        };
+        _ => 'closed
+    }
+}
+fn handler(files,path,compute,listener,token) {
+    ${'ok,dev} = io.ioopen(files,path,'rdwr);
+    listener ! ${'opened,token};
+    eprint('connection);
+    session(dev,compute);
+    io.ioclose(dev)
+}
+
+fn offer(files, listener, compute, count) {
+	match tcp.tcpaccept_offer(files, listener) {
+		${'ok, incoming, path} => {
+			token = mkref;
+			${pid, watch} = spawn_monitor handler(files, path, compute, self, token);
+			active = receive {
+				${'opened, token} => count+1;
+				${'down, watch, pid, _, _} => count
+			};
+			io.ioclose(incoming);
+			acceptloop(files, listener, compute, active)
+		};
+		err => err
+	}
+}
+
+// Four sessions leave room in the file-service pool for the control file,
+// an incoming conversation, and a handler opening its data file.
+fn acceptloop(files, listener, compute, 4) {
+	receive { ${'down, _, _, _, _} => acceptloop(files, listener, compute, 3) }
+}
+fn acceptloop(files, listener, compute, count) {
+	receive {
+		${'down, _, _, _, _} => acceptloop(files, listener, compute, count-1);
+		after 0 => offer(files, listener, compute, count)
+	}
+}
+
+export fn serve(files, output, address, compute) {
+    ${'ok, listener} = tcp.tcplisten(files,address);
+    ${_, _, dir} = listener;
+    ${'ok, fd} = io.ioopen(files,tcp.tcplocal(dir),'read);
+    ${'ok, bound} = io.ioread(fd,128);
+    io.ioclose(fd);
+    'ok = io.iowriteall(output,bound);
+    acceptloop(files,listener,compute,0)
+}

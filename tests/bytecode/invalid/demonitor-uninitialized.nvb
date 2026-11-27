@@ -1,0 +1,5 @@
+module
+func main 2
+0: demonitor 0 1
+1: return 0
+end

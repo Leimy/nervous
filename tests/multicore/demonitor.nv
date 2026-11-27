@@ -1,0 +1,37 @@
+fn worker() {
+	receive { 'stop => exit 'finished }
+}
+
+fn down(pid, ref) {
+	receive {
+		${'down, ref, pid, 'exit, 'finished} => 'ok;
+		after 2000000000 => 'missing
+	}
+}
+
+fn main() {
+	test(32)
+}
+
+fn test(0) {
+	receive { _ => 'unexpected; after 0 => 'ok }
+}
+
+fn test(n) {
+	${p, barrier} = spawn_monitor worker();
+	a = monitor(p);
+	b = monitor(p);
+	'true = demonitor(a);
+	p ! 'stop;
+	won = demonitor(b);
+	'ok = down(p, barrier);
+	'false = demonitor(barrier);
+	'false = demonitor(b);
+	check(won, p, b);
+	test(n - 1)
+}
+
+fn check('false, p, b) { 'ok = down(p, b) }
+fn check('true, p, b) {
+	receive { ${'down, b, p, _, _} => exit 'cancelled_notice; after 0 => 'ok }
+}

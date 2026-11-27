@@ -5,6 +5,7 @@ typedef struct NvProcess NvProcess;
 typedef struct NvRunq NvRunq;
 typedef struct NvDeadline NvDeadline;
 typedef struct NvRuntime NvRuntime;
+typedef struct NvMonitor NvMonitor;
 typedef struct NvExec NvExec;
 
 /*
@@ -77,7 +78,7 @@ struct NvProcess {
 	NvFrag *scanprev;
 	NvFrag *scan;
 	int scanning;
-	uvlong mailboxwords;
+	uvlong mailboxwords; /* queued words plus prepaid monitor notices */
 	/*
 	 * D050/D084: the receive retains its absolute deadline across wakes
 	 * and scans. Only a waiting slot with no pending wake is indexed in
@@ -177,8 +178,16 @@ enum {
 };
 #define nvprocat(r, slot)	((r)->chunk[(slot)>>NvProcshift] + ((slot)&(NvProcchunk-1)))
 
+struct NvMonitor {
+	NvMonitor *next;
+	NvTerm watcher;
+	NvTerm target;
+	NvFrag *notice; /* private, prepaid in the watcher's mailboxwords */
+};
+
 struct NvRuntime {
 	NvLimits limits;
+	NvMonitor *monitors; /* pending notifications, protected by all shards */
 	NvProcess **chunk;	/* D082: nchunk chunk pointers, each NvProcchunk slots */
 	ulong nchunk;
 	ulong nslot;		/* initialized slots, including exited/retired */
@@ -240,6 +249,12 @@ int nvprocoffcpu(NvRuntime *, NvTerm pid);
 int nvprocyield(NvRuntime *, NvTerm pid, char *, int);
 int nvprocwait(NvRuntime *, NvTerm pid, char *, int);
 int nvprocexit(NvRuntime *, NvTerm pid);
+int nvprocexitreason(NvRuntime *, NvTerm pid, int state, NvTerm detail);
+int nvprocdemonitor(NvRuntime *, NvTerm watcher, NvTerm ref, char *, int);
+int nvprocreserve(NvRuntime *, NvTerm, NvTerm, NvFrag **, char *, int);
+void nvprocrelease(NvRuntime *, NvTerm, NvFrag *);
+void nvprocdeliver(NvRuntime *, int, NvTerm, NvFrag *);
+int nvprocmonitor(NvRuntime *, NvTerm watcher, NvTerm target, NvHeap *, NvTerm *ref, char *, int);
 /*
  * D059: run-queue access for the scheduler. nvprocrunhead reports the
  * slot that has been runnable longest on scheduler `sched`'s queue

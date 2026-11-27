@@ -7,6 +7,8 @@
 #include "../include/nvpat.h"
 #include "../include/nvproc.h"
 
+static void monitorexit(NvRuntime *, NvTerm, int, NvTerm);
+
 static NvProcess *
 lookup(NvRuntime *r, NvTerm pid)
 {
@@ -110,6 +112,34 @@ runqof(NvRuntime *r, NvProcess *p)
  * segmented table no longer moves slots on growth (a pointer would now
  * survive growth too, but the index representation is unchanged).
  */
+/* Called only under this queue's protection in the instrumented fixtures.
+ * Never inspect other owners under a local shard. A repeated slot is a
+ * cycle in this intrusive list and exceeds the recorded length. */
+#ifdef NVCHECKQUEUE
+static void
+checkqueue(NvRuntime *r, NvRunq *q)
+{
+	NvProcess *p;
+	ulong slot, prev, n;
+
+	n = 0;
+	prev = NvNoslot;
+	for(slot = q->head; slot != NvNoslot; slot = p->runnext){
+		if(slot >= r->nslot || ++n > q->nrunnable)
+			sysfatal("run queue has invalid slot or duplicate entry");
+		p = nvprocat(r, slot);
+		if(p->owner < 0 || p->owner >= r->nrunq || r->runq[p->owner] != q ||
+		   p->state != Prrunnable || p->oncpu || p->runprev != prev)
+			sysfatal("run queue ownership, state or link mismatch");
+		prev = slot;
+	}
+	if(n != q->nrunnable || prev != q->tail)
+		sysfatal("run queue length or tail mismatch");
+}
+#else
+#define checkqueue(r, q)
+#endif
+
 static void
 runenq(NvRuntime *r, ulong slot)
 {
@@ -127,6 +157,7 @@ runenq(NvRuntime *r, ulong slot)
 	q->tail = slot;
 	q->nrunnable++;
 	q->enqueues++;
+	checkqueue(r, q);
 }
 
 static void
@@ -148,6 +179,7 @@ runrm(NvRuntime *r, ulong slot)
 	p->runnext = NvNoslot;
 	p->runprev = NvNoslot;
 	q->nrunnable--;
+	checkqueue(r, q);
 }
 
 int
@@ -458,6 +490,14 @@ nvruntimefree(NvRuntime *r)
 
 	if(r == nil)
 		return;
+	while(r->monitors != nil){
+		NvMonitor *m;
+
+		m = r->monitors;
+		r->monitors = m->next;
+		nvfragfree(m->notice);
+		free(m);
+	}
 	for(i = 0; i < r->nslot; i++){
 		execfree(nvprocat(r, i));
 		mailboxfree(nvprocat(r, i));
@@ -625,11 +665,19 @@ nvprocwait(NvRuntime *r, NvTerm pid, char *err, int nerr)
 int
 nvprocexit(NvRuntime *r, NvTerm pid)
 {
+	return nvprocexitreason(r, pid, NvDone, NvNil);
+}
+
+int
+nvprocexitreason(NvRuntime *r, NvTerm pid, int state, NvTerm detail)
+{
 	NvProcess *p;
 
 	p = lookup(r, pid);
 	if(p == nil)
 		return 0;
+	if(r->monitors != nil)
+		monitorexit(r, pid, state, detail);
 	timerrm(r, p);
 	/* D059: a process that dies before its first (or next) dispatch is still queued. */
 	if(p->state == Prrunnable)
@@ -712,6 +760,204 @@ toodeep(NvTerm t, int depth, int maxdepth)
 	return 0;
 }
 
+static void
+appendmail(NvRuntime *r, int from, NvTerm pid, NvProcess *p, NvFrag *f)
+{
+	f->next = nil;
+	if(p->tail != nil)
+		p->tail->next = f;
+	else
+		p->head = f;
+	p->tail = f;
+	p->mailboxwords += nvfragwords(f);
+	if(p->state == Prwaiting)
+		nvprocwakefrom(r, from, nvpidslot(pid));
+}
+
+static uvlong
+mailbudget(NvRuntime *r, NvProcess *p)
+{
+	uvlong available;
+
+	if(p->mailboxwords >= r->limits.maxmailbox)
+		return 0;
+	available = r->limits.maxmailbox - p->mailboxwords;
+	return available < r->limits.maxmessage ? available : r->limits.maxmessage;
+}
+
+/* Prepaid host completion: the full allocation counts against both budgets.
+ * The caller owns it until delivery or process teardown. */
+int
+nvprocreserve(NvRuntime *r, NvTerm pid, NvTerm template, NvFrag **out, char *err, int nerr)
+{
+	NvProcess *p;
+	NvFrag *f;
+	int rc;
+
+	p = lookup(r,pid);
+	if(p == nil || toodeep(template,1,r->limits.maxtermdepth)){
+		snprint(err,nerr,"mailbox_full");
+		return -1;
+	}
+	rc = nvfragcopy(template,mailbudget(r,p),&f);
+	if(rc < 0){
+		snprint(err,nerr,rc == NvTermlimit ? "mailbox_full" : "system_limit");
+		return -1;
+	}
+	p->mailboxwords += nvfragwords(f);
+	*out = f;
+	return 0;
+}
+
+/* Roll back a prepaid but unpublished host message. */
+void
+nvprocrelease(NvRuntime *r, NvTerm pid, NvFrag *f)
+{
+	NvProcess *p;
+
+	if(f==nil) return;
+	p = lookup(r,pid);
+	if(p!=nil) p->mailboxwords -= nvfragwords(f);
+	nvfragfree(f);
+}
+
+void
+nvprocdeliver(NvRuntime *r, int from, NvTerm pid, NvFrag *f)
+{
+	NvProcess *p;
+
+	p = lookup(r,pid);
+	if(p == nil){
+		nvfragfree(f);
+		return;
+	}
+	p->mailboxwords -= nvfragwords(f);
+	appendmail(r,from,pid,p,f);
+}
+
+/* Build one ordinary fragment, including a private copy of the ref.
+ * The small stack tuple exists only during nvfragcopy. */
+int
+nvprocmonitor(NvRuntime *r, NvTerm watcher, NvTerm target, NvHeap *heap, NvTerm *ref, char *err, int nerr)
+{
+	NvTerm tuple[6], token;
+	NvProcess *p;
+	NvMonitor *m;
+	NvFrag *f;
+	int rc;
+
+	p = lookup(r, watcher);
+	if(p == nil || nvtermkind(target) != Vpid){
+		snprint(err,nerr,"bad_pid");
+		return -1;
+	}
+	if(nvprocref(r, heap, &token, err, nerr) < 0)
+		return -1;
+	tuple[0] = NvHdr(Btuple,5);
+	tuple[1] = nvatomlookup("down");
+	tuple[2] = token;
+	tuple[3] = target;
+	tuple[4] = nvatomlookup("noproc");
+	tuple[5] = nvatomlookup("none");
+	rc = nvfragcopy((NvTerm)(uintptr)tuple, mailbudget(r,p), &f);
+	if(rc < 0 || r->limits.maxtermdepth < 2){
+		if(rc == 0) nvfragfree(f);
+		snprint(err,nerr,rc == NvTermerror ? "system_limit" : "mailbox_full");
+		return -1;
+	}
+	if(lookup(r,target) == nil){
+		appendmail(r, p->owner, watcher, p, f);
+	}else{
+		m = malloc(sizeof *m);
+		if(m == nil){
+			nvfragfree(f);
+			snprint(err,nerr,"system_limit");
+			return -1;
+		}
+		m->watcher = watcher;
+		m->target = target;
+		m->notice = f;
+		m->next = r->monitors;
+		r->monitors = m;
+		p->mailboxwords += nvfragwords(f);
+	}
+	*ref = token;
+	return 0;
+}
+
+/* Under the same structural lock as monitorexit. Only pending records
+ * are examined; a notice already in the FIFO belongs to receive. */
+int
+nvprocdemonitor(NvRuntime *r, NvTerm watcher, NvTerm ref, char *err, int nerr)
+{
+	NvMonitor **link, *m;
+	NvProcess *p;
+
+	p = lookup(r, watcher);
+	if(p == nil || nvtermkind(ref) != Vref){
+		snprint(err,nerr,p == nil ? "bad_pid" : "bad_argument");
+		return -1;
+	}
+	for(link = &r->monitors; (m = *link) != nil; link = &m->next){
+		if(m->watcher != watcher || !nvtermequal(nvtupleelem(m->notice->root,1),ref))
+			continue;
+		*link = m->next;
+		p->mailboxwords -= nvfragwords(m->notice);
+		nvfragfree(m->notice);
+		free(m);
+		return 1;
+	}
+	return 0;
+}
+
+/* Registration, retirement and enqueue are serialized with ordinary
+ * sends. The reserved fragment always fits, even after a later send. */
+static void
+monitorexit(NvRuntime *r, NvTerm pid, int state, NvTerm detail)
+{
+	NvMonitor **link, *m;
+	NvProcess *p;
+	NvFrag *f, *copy;
+	NvTerm *fields;
+	int from;
+
+	from = nvprocat(r,nvpidslot(pid))->owner;
+	link = &r->monitors;
+	while((m = *link) != nil){
+		if(m->watcher != pid && m->target != pid){
+			link = &m->next;
+			continue;
+		}
+		*link = m->next;
+		p = nvprocat(r,nvpidslot(m->watcher));
+		f = m->notice;
+		p->mailboxwords -= nvfragwords(f);
+		if(m->watcher == pid){
+			nvfragfree(f);
+		}else{
+			fields = nvtupleelems(f->root);
+			fields[3] = nvatomlookup(state == NvFault ? "fault" : state == NvExit ? "exit" : "normal");
+			if(state != NvDone)
+				fields[4] = detail;
+			if(state == NvExit && NvBoxed(detail)){
+				/* Only a private template may temporarily borrow detail. */
+				copy = nil;
+				if(nvfragcopy(f->root, mailbudget(r,p), &copy) == 0 &&
+				   !toodeep(copy->root,1,r->limits.maxtermdepth)){
+					nvfragfree(f);
+					f = copy;
+				}else{
+					if(copy != nil) nvfragfree(copy);
+					fields[3] = nvatomlookup("exit_limited");
+					fields[4] = nvatomlookup("system_limit");
+				}
+			}
+			appendmail(r, from, m->watcher, p, f);
+		}
+		free(m);
+	}
+}
+
 /*
  * D064 message boundary. value == NvNil is rejected before nvfragcopy is
  * even called: nvfragcopy reports that case as NvTermerror, which is
@@ -743,9 +989,7 @@ nvprocsendfrom(NvRuntime *r, int from, NvTerm pid, NvTerm value, char *err, int 
 		snprint(err, nerr, "mailbox_full");
 		return -1;
 	}
-	budget = p->mailboxwords >= r->limits.maxmailbox ? 0 : r->limits.maxmailbox-p->mailboxwords;
-	if(r->limits.maxmessage < budget)
-		budget = r->limits.maxmessage;
+	budget = mailbudget(r,p);
 	rc = nvfragcopy(value, budget, &f);
 	if(rc == NvTermlimit){
 		snprint(err, nerr, "mailbox_full");
@@ -760,16 +1004,8 @@ nvprocsendfrom(NvRuntime *r, int from, NvTerm pid, NvTerm value, char *err, int 
 		snprint(err, nerr, "mailbox_full");
 		return -1;
 	}
-	f->next = nil;
-	if(p->tail != nil)
-		p->tail->next = f;
-	else
-		p->head = f;
-	p->tail = f;
-	p->mailboxwords += nvfragwords(f);
+	appendmail(r, from, pid, p, f);
 	r->nsent++;
-	if(p->state == Prwaiting)
-		nvprocwakefrom(r, from, nvpidslot(pid));
 	return 1;
 }
 

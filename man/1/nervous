@@ -4,7 +4,11 @@ nervous \- compile and run Nervous, a concurrent language and register virtual m
 .SH SYNOPSIS
 .B nervous
 [
-.B \-sG
+.B \-sGIODP
+]
+[
+.B \-L
+.I directory
 ]
 [
 .B \-H
@@ -75,7 +79,7 @@ is an experimental Erlang-like concurrent language and a portable
 Exactly one mode flag selects what
 .I nervous
 does; with no mode flag and no arguments it prints its version string
-and exits.  Every mode reads a single named file; only
+and exits. Each mode takes one input file. Source compilation also reads imported modules. Only
 .BR \-r ,
 .BR \-x ,
 .BR \-t
@@ -91,6 +95,91 @@ error.
 .PP
 The common flags, meaningful whenever a program actually executes
 (\fB\-r\fR, \fB\-x\fR, \fB\-t\fR, \fB\-X\fR), are:
+.TP
+.B \-I
+Under
+.B \-r
+or
+.BR \-X ,
+prepend an inherited stdin device PID to the entry arguments.
+Send ${'read, self, ref, count} with a fresh Ref and a count from 1 to 4096.
+Receive ${ref, result}, where result is ${'ok, binary}, 'eof, or
+${'error, reason}. One read can be outstanding. Sending 'close
+retires the endpoint and completes a pending read with reason 'closed.
+.TP
+.B \-O
+Under
+.B \-r
+or
+.BR \-X ,
+supply a stdout device PID after the optional stdin PID and before ordinary entry arguments.
+Send ${'write, self, ref, binary} with 1 to 4096 bytes.
+A reply of ${ref, ${'ok, count}} reports the byte count from one host write.
+On a short write the caller may submit the remaining bytes.
+Host write failures return ${ref, ${'error, 'io_error}}.
+One write may be outstanding. Sending 'close retires the endpoint.
+The CLI sends its final root value to standard error with this flag.
+Explicit print calls still write to standard output.
+.TP
+.B \-D
+Under
+.B \-r
+or
+.BR \-X ,
+supply a file-service PID after any stdin and stdout PIDs and before ordinary arguments.
+Send ${'open, self, ref, path, mode} with a binary path and mode
+'read, 'write, 'rdwr or 'create. Create opens for reading and writing
+and truncates an existing file. Success returns ${ref, ${'ok, handle}}.
+Send read and write messages to the handle. The opener closes it with
+${'close, self, ref} and receives ${ref, 'ok}.
+Opener exit retires its handles. Sixteen opens or live handles can
+occupy the file service at a time.
+.PP
+Use import io; or import tcp; and qualify calls with the module name.
+.TP
+.B \-P
+Under
+.B \-r
+or
+.BR \-X ,
+supply a port-service PID after any stdin, stdout and file-service PIDs
+and before ordinary entry arguments.
+Import port and call port.open_port(ports, path, args).
+Use a nonempty binary executable path and a tuple of up to 31 binary
+arguments. The kernel receives this argument vector directly.
+The result is ${'ok, driver, ref}. Use port.call(driver, bytes) for
+framed request/reply I/O. Send 'close to the driver PID to signal EOF
+after the current exchange. The opening actor receives
+${'port_exit, ref, status}, including for an immediate exit or exec failure.
+An empty binary status means success. Otherwise status holds the native
+wait text. Up to eight ports can occupy this service at once.
+.PP
+port.open_events(ports, path, args) also supplies the driver with fd 3
+for asynchronous event frames and returns ${'ok, driver, ref, events}.
+The first event read starts automatically.
+Receive ${'port_event, ref, result}. After a successful frame call
+port.next_event(events, ref) to arm the next read.
+A clean stream end returns 'eof. The event channel and packet calls
+can progress concurrently.
+.PP
+Import port_service and call port_service.start(ports, path, args, restarts)
+for a stable service PID. Use port_service.start_events for an event-enabled
+service. Clients call port.call with that PID. The supervisor reports a
+failed call and starts a replacement for a later call within its budget.
+Both service constructors accept an optional fifth argument giving the reply
+timeout in nanoseconds for each dispatched request. Omitting it selects
+'infinity. On expiry the service retires the generation and answers
+${'error, 'timeout}. A queued request gets its own duration at dispatch.
+Use double-quoted binary literals in source for paths and arguments.
+.TP
+.BI \-L " directory"
+With
+.B \-c
+or
+.BR \-r ,
+resolve imports from this directory. The default is the root source file's
+directory. Import declarations precede functions. Mark public functions
+with export fn. Saved bytecode includes all transitive dependencies.
 .TP
 .B \-s
 After the run, print scheduler statistics to standard error: wall
@@ -302,8 +391,9 @@ process spawning, message passing, timers and host
 .BR print / eprint
 output all available, and step the scheduler until the root process
 and every process it can still affect have settled. Prints the
-root's final value (or, on an uncaught exit, that exit reason) to
-standard output.
+root's final value to standard output, or to standard error with
+.BR \-O .
+An uncaught exit reason goes to standard error.
 .TP
 .BI \-x " bytecode entry " "[ args ... ]"
 Read and verify
@@ -358,6 +448,9 @@ without repeating lexing, parsing or code generation, while still
 supporting programs that spawn processes and pass messages (unlike
 .BR \-x / \-t ).
 .SH ARGUMENTS
+In scheduled modes, enabled service PIDs precede the command-line arguments
+in the order stdin, stdout, files, ports, regardless of flag order.
+.PP
 For
 .BR \-r ,
 .BR \-x ,
@@ -464,6 +557,7 @@ and
 .B docs/decisions.md
 in the Nervous source tree.
 .br
+.IR nvport (1),
 .IR mk (1),
 .IR rc (1)
 .SH BUGS
@@ -471,7 +565,7 @@ The
 .B \-x
 and
 .B \-t
-modes cannot run any program that spawns a process, sends or
+modes cannot run any program that monitors or spawns a process, sends or
 receives a message, or calls
 .B print
 or

@@ -1,0 +1,21 @@
+/usr/dave/work/nervous/lib/worker_pool.nv:81,88 - src/lib/worker_pool.nv:81,91
+      schedule(files,cfg,'dead,other,next,${lo, hi},total)
+  }
+  
++ fn endpoint('none) { 'dead }
++ fn endpoint(address) { ${'free,address} }
++ 
+  fn coordinator(files, a, b, limit, step, ns) {
+-     exit schedule(files,${limit,step,ns},${'free,a},${'free,b},2,'none,0)
++     exit schedule(files,${limit,step,ns},endpoint(a),endpoint(b),2,'none,0)
+  }
+  
+  export fn count(files, a, b, limit, step, ns)
+/usr/dave/work/nervous/examples/prime_pool.nv:23,28 - src/examples/prime_pool.nv:23,29
+      worker_pool.serve(files,output,address,pid)
+  }
+  
++ fn addresses(<<>>, a) { ${a,'none} }
+  fn addresses(<<32:8, b/binary>>, a) { ${a,b} }
+  fn addresses(<<c:8, rest/binary>>, a) { addresses(rest, <<a/binary,c:8>>) }
+  

@@ -1,0 +1,79 @@
+#!/bin/rc
+# Run from built project root. Supply a fresh absolute workdir and optional CPU host.
+rfork e
+if(! ~ $#* 1 2 || ! ~ $1 /*) exit usage
+root=`{pwd}
+work=$1
+remote=/tmp/nervous-dist-peer-$pid
+host=()
+if(~ $#* 2) host=$2
+mkdir $work && cd $work || exit existing-work
+bin=$root/nervous
+$bin -L $root/lib -c $root/tests/io/distributed.nv >program.nvb || exit compile
+v=`{$bin -X program.nvb codec} && ~ $"v '''ok' || exit codec
+fn peer {
+    @{cd / && rcpu -h $host -c rc /mnt/term^$work/peer.rc $1 $remote $work} </dev/null
+}
+if(~ $#host 1){
+    @{cd $root && tar czf $work/native.tgz mkfile include/*.h cmd/nervous/*.c cmd/nervous/*.h lib/*.c} &&
+        cp $root/tests/io/dist-peer.rc peer.rc && peer build >peer-build.log || exit peer-build
+    ip=$host
+}
+if not ip=`{awk '$3=="4u"{print $1;exit}' /net/ipselftab}
+echo -n $ip^'!0' >bind
+fn startserver {
+    echo -n >addr
+    if(~ $#host 1){peer start >peer.log >[2=1] &}
+    if not {$bin -I -O -D -L $root/lib -r $root/tests/io/distributed.nv server <bind >addr >[2]server.log &}
+    server=$apid
+}
+fn stopserver {
+    if(~ $#host 1) peer stop
+    if not if(test -e /proc/$server) echo -n interrupt >/proc/$server/note
+    wait $server
+}
+fn fail {
+    if(! ~ $#client 0 && test -e /proc/$client) echo -n interrupt >/proc/$client/note
+    stopserver
+    echo failure $1 in $work >[1=2]
+    exit distributed
+}
+fn ready {
+    left=40
+    while(! test -s $1 || ! grep -s $2 $1){
+        if(~ $left 0) fail $1
+        left=`{echo $left - 1 | hoc}
+        sleep 0.25
+    }
+}
+client=()
+startserver
+ready addr '!'
+address=`{cat addr}
+echo -n $address >bind
+$bin -I -D -X program.nvb client <bind >result >[2]client.log &
+client=$apid
+ready client.log cut_ready
+# This fixture owns the fresh listener. Break its one established client TCP
+# conversation while both Nervous VMs and the exported counter remain alive.
+matches=()
+for(f in /net/tcp/*/remote){
+    if(~ `{cat $f} $address && grep -s Established `{basename -d $f}^/status)
+        matches=($matches `{basename -d $f})
+}
+~ $#matches 1 || fail ambiguous-connection
+echo -n hangup >$matches(1)^/ctl || fail hangup
+ready client.log restart_ready
+stopserver
+startserver
+ready addr '!'
+~ `{cat addr} $address || fail changed-address
+echo ready >restarted
+ready result '^''ok$'
+wait $client
+client=()
+stopserver
+if(~ $#host 1) peer clean || exit cleanup
+test -s result || exit result
+echo 'counter survived disconnect, target exit was reported, stale PID rejected on same-address VM restart'
+exit ''

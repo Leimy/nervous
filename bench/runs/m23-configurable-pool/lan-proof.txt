@@ -1,0 +1,34 @@
+ok - normal three workers on two hosts, 50 exact chunks, 168 primes
+ok - loss three workers on two hosts, 50 exact chunks, 168 primes
+zombie amd64
+aaf286734e06860bba2075d29416b5c378f4ff6f	prime.nvb
+32a3dd7477a5e7f2a19caef83e50d69eafaa8b4c	held.nvb
+normal
+${'ok, 168}
+     50 lan-final/normal/actual
+a connections and computed ranges
+1
+25
+b connections and computed ranges
+1
+24
+remote connections and computed ranges
+1
+1
+loss
+${'ok, 168}
+     50 lan-final/loss/actual
+a connections and computed ranges
+1
+26
+b connections and computed ranges
+1
+24
+remote connections and computed ranges
+1
+0
+${'unknown, 2, 21}
+'connection
+${'accepted, 2, 21}
+scheduler: interrupted
+lan-final/loss/a.log:${'computed, 2, 21, 8}

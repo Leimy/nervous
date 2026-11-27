@@ -116,7 +116,7 @@ The milestone 02 format is canonical line-oriented text intended for fixtures an
 
 Equality is structural and type-sensitive. Integers compare by value, atoms by interned identity/name, and tuples by equal arity followed by recursive left-to-right element equality. Values of different kinds are unequal. Cycles are impossible in the milestone 03 value subset.
 
-## D029 - Initial VM faults
+## D029 - Initial VM faults (term representation settled by D091)
 
 Runtime faults are deterministic symbolic reasons rendered as `fault <reason>`. Reasons include instruction failures such as `bad_function`, `bad_tuple`, `bad_element`, `bad_constant`, `badarith`, `divide_by_zero`, and `overflow`; pattern or explicit-failure atoms; host/context failures such as `bad_process_context` and `bad_state`; and controlled resource reasons such as `out_of_memory`, `system_limit`, `mailbox_full`, and `reduction_limit`. This list is descriptive rather than a closed language-level reason type until first-class fault terms are introduced. A verified program must fault rather than corrupt memory or abort the host process.
 
@@ -767,3 +767,91 @@ Settles the lock D070 named for atom interning by removing every reason to take 
 Consequence for D070: under `RFMEM` the atom table and the fixed-atom cache are read-only to every scheduler proc, so no lock is needed on the interpreter side, and D062's "the table is fully populated at module load" is now literally enforced rather than merely usual. `nvatom` calls made outside the machine -- host code building terms, tests, the CLI's argument parser -- are the caller's responsibility to serialize against a running machine, as D070 already said; the simplest discipline is to make them before `nvmachinerun` or after it returns.
 
 Found by the M10 Finding-7 audit: `fixedatom` interned on first use from `Olt`..`Oge`, `Oistype`, `Oprint`, `Orecvbegin`; under two schedulers the first comparison on each would have raced on the cache write and the table insert. The fault-instead-of-intern choice for `loadk`/`testatom` is deliberate: the fallback was already unreachable for a module that went through `nvexecinit`, and a silent shared-table write from a supposedly dead path is exactly the kind of thing R4 should never have to audit for.
+
+## D091 - Fault reasons are immediate atoms
+
+A terminal interpreter fault carries the Nervous atom named by its reason. A verified fail instruction carries its module constant, including the entire name. Copying this word is sufficient to retain it across collection, process reaping, scheduler teardown and subsequent executions. The scheduler retains the most recent process fault and the root fault independently. Guard rejection produces no terminal reason. Explicit exit continues to carry an arbitrary term in an owned fragment.
+
+Built-in fault atoms have immutable names and reserved indices above the dynamic atom index range. They require no allocation, initialization or space in the dynamic atom budget. Interning a built-in name returns the same word as reporting that fault. A host callback can supply an interned reason name. Unregistered host diagnostic text maps to the fixed atom host_error and remains available in the bounded diagnostic buffer. Host configuration errors and machine stop causes remain outside the process-fault interface.
+
+## D092 - One-shot local monitors
+
+`monitor(pid)` returns a fresh Ref and arranges one ordinary FIFO message `${'down, ref, pid, kind, detail}` while the watcher survives. Registration linearizes with target retirement. A stale generation immediately yields `noproc/none`; normal return yields `normal/none`; a fault yields `fault/<D091 atom>`; explicit exit yields `exit/<term>`. Kind and fixed detail names are atoms. New messages follow previously enqueued messages. Ordering between distinct registrations for the same target is unspecified.
+
+A watcher prepays ten mailbox words per registration, including the copied Ref. Insufficient message size, depth or mailbox capacity faults the caller with `mailbox_full`. A non-PID faults `bad_pid`; registration allocation failure reports `system_limit`. A boxed explicit-exit payload that cannot be copied within the available resources yields `exit_limited/system_limit`. A successful registration can therefore report death even when its watcher has no remaining mailbox capacity. Reserved protocol atoms have the same allocation-free representation as D091 built-ins.
+
+Watcher retirement cancels its registrations. Machine teardown discards outstanding notices. Monitoring observes local completion without propagating failure. There is no separate cancellation operation or atomic spawn-and-monitor operation in this milestone.
+
+## D093 - Atomic monitored spawn
+
+`spawn_monitor worker(args...)` evaluates arguments as for ordinary spawn and returns `${pid, ref}`. The new child becomes dispatchable to other schedulers with a one-shot monitor already installed for its parent. Even a child that exits on its first instruction produces the D092 outcome for that ref while its parent survives. The stale-PID case applies only to separate registration. D092's explicit-exit payload fallback and ten-word mailbox reservation still apply.
+
+A failed operation faults the parent and leaves no executable child, pending watch or notification from that attempt. The gate spans both allocation of the child and registration; rollback occurs inside the same critical section. The result tuple and Ref require six words of interpreter reservation before any host effect. The source spelling is contextual before a function name, preserving ordinary identifiers and calls named `spawn_monitor`.
+
+## D094 - Cancel a pending monitor
+
+`demonitor(ref)` returns `'true` exactly when it removes a pending registration owned by the caller. At that point the registration and notice are freed and the reserved mailbox capacity is reusable. The scheduler orders this operation with target retirement under the same structural lock. If retirement wins, the notice already belongs to the watcher's FIFO and cancellation returns `'false`. A delivered, cancelled, unknown or foreign Ref also yields `'false`. Only a non-Ref faults `bad_argument`. The operation preserves all queued messages, including ordinary messages shaped like notifications. The source name is reserved for this one-argument intrinsic.
+
+## D095 - Inherited input endpoint
+
+With `-I`, the first scheduled entry argument is a local device PID. Send `${'read, self, ref, count}` with a Ref and an integer count of 1–4096. A successful request reserves room for its largest possible reply against the requester's mailbox and message limits. A capacity failure faults the sender with `mailbox_full` before any bytes are consumed. A malformed request faults with `bad_argument`. A second read while one is pending faults its sender with `io_busy`.
+
+The reply is `${ref, result}`. The result is `${'ok, binary}` for a positive short or full read, `'eof` for zero bytes, or `${'error, 'io_error}` for a host read error. A receive timeout leaves the read pending. Sending `'close` retires the endpoint and completes a pending read with `${'error, 'closed}`. A requester's exit while its read is pending also retires the endpoint. Remaining sends to the retired PID follow ordinary stale-PID semantics.
+
+A dedicated Plan 9 helper reads into bounded storage and signals scheduler zero. Only the scheduler constructs and publishes VM replies. A pending read keeps the machine live. Retirement interrupts the helper and the machine waits for its descriptor group to close before releasing shared storage. The endpoint consumes one process slot. CLI runs opt in separately for each invocation.
+
+## D096 - Inherited output endpoint
+
+Under `-r` or `-X`, `-O` gives the entry function a stdout device PID. If both devices are requested, arguments are stdin PID, stdout PID, then the ordinary entry arguments regardless of flag order. With `-O` the CLI prints the root's final value to stderr so a redirected stdout can carry exact binary data. Explicit `print` still writes text to stdout.
+
+Send `${'write, self, ref, binary}` with 1–4096 bytes. The scheduler reserves the correlated reply and copies the payload before releasing the helper. Each accepted request issues one host write. A reply of `${ref, ${'ok, count}}` gives the actual count returned, including a short write. The client decides whether to submit the remaining suffix. A host error returns `${ref, ${'error, 'io_error}}`.
+
+Each device has its own helper, bounded buffer and single outstanding request. Output shares D095's busy, close, timeout and requester-exit rules. If close wins before publication, the requester receives the closed error. Bytes already accepted by a device can remain visible even when a request ends in close or error.
+
+## D097 - Opened handles and TCP
+
+`-D` enables a file service in scheduled source and saved-bytecode execution. The entry arguments are the optional stdin, stdout and file-service PIDs, in that order, followed by the CLI arguments. An open request is `${'open, self, ref, path, mode}`. The path contains 1–4095 non-NUL bytes and resolves in the guest process namespace. Read, write and read/write open existing files. Create opens read/write, creates with permission 0666, and truncates an existing file.
+
+Each accepted open reserves its reply before issuing the host syscall. The result is `${'ok, handle}` or `${'error, 'io_error}`, wrapped with the supplied Ref. The opener owns the new handle until close or owner exit. Other actors holding its PID can read and write. A foreign close faults with `not_owner`. Read and write retain D095–D096's bounds, short counts and errors. A correlated `${'close, self, ref}` on an idle file handle completes with `${ref, 'ok}` on host success. The owner's bare `'close` retires the handle immediately and cancels outstanding work. Already transferred bytes can remain visible. Requester exit during an outstanding operation also retires its handle.
+
+One operation per handle may be outstanding. A competing request faults its sender with `io_busy`. A receive timeout leaves the host operation pending. The service has sixteen recyclable slots. An opening handle or a cancelled helper still shutting down occupies a slot. Exhaustion faults the new caller with `system_limit`. Every successful reopen gets a fresh PID generation. The source library monitors devices so calls using a retired PID return `${'error, 'closed}`. Ordinary raw sends retain their stale-PID behavior.
+
+Each slot starts a helper on first use. That helper opens, reads, writes and closes its own descriptor in its private descriptor group. It can serve another generation after orderly close. Cancellation kills the helper. The slot can be reused after the old process exits and its descriptor group is joined. Machine shutdown stops and joins all helpers, including idle workers from earlier generations.
+
+TCP is a source-library protocol over these same operations. The library opens clone, control, listen and data files, issues complete control writes, and returns independent connected handles. The announcing actor serializes accept and close on a listener. Addresses use numeric host and port bytes in the 9front TCP namespace.
+
+M18 adds `tcp.tcpaccept_offer` for a listener that hands a conversation to another actor. The listener holds the accepted control handle until the handler opens the data path or exits. Each actor closes the handle it opened. [Handoff protocol](../milestones/18-supervised-tcp.md)
+
+## D098 - Static source imports
+
+`import name;` precedes function declarations. Each import loads `name.nv` from the root source directory or from the single directory selected by `-L`. An imported file may import other files in the same directory. Duplicate direct imports and cycles are errors. The CLI bounds import nesting to 32.
+
+`export fn` makes a function callable by importing source files. Calls, spawn and monitored spawn may use `module.function`. Each source file must directly import the modules it names. Unqualified calls resolve locally or to existing intrinsics. A function with multiple adjacent clauses can mark its first clause for export. The CLI checks qualified references before compilation, gives linked functions qualified names and emits their code once. Export visibility governs source references. Saved bytecode contains all linked callable code and runs without a source tree.
+
+## D099 - External pipe driver
+
+`nvport driver [args ...] -- nervous [args ...]` connects one external process to the VM's inherited stdin/stdout endpoints. The `port` module gives clients a single local PID. Its actor serializes calls and observes its owner and stream endpoints. Both directions use a two-byte big-endian payload length and 0–4094 payload bytes. Empty packets, short writes and partial reads are supported. Incomplete frames terminate the exchange. The launcher collects both process statuses.
+
+## D100 - Actor-opened drivers and exit delivery
+
+The CLI grants a port-service PID with `-P`. The service accepts a binary executable path and a tuple of at most 31 binary arguments. It passes these directly to exec. The total space for the path, arguments and their terminators is 4096 bytes. Embedded NULs fault the caller with `bad_argument`. Eight ports can occupy the service concurrently. Exhaustion faults the caller with `system_limit`.
+
+Before launch, the service reserves mailbox space for the open reply and one native status message addressed to the opening PID generation. A supervisor waits for the direct driver and wakes the scheduler. The opener receives `${'port_exit, ref, status}` once, independently of any packet call. An accepted launch whose exec fails reports that failure through the same message. Receiving an exit leaves a complete pending frame available to its caller.
+
+Sending `'close` to the proxy closes the stream after its current exchange. A cooperative driver sees EOF and exits. Owner exit cancels the direct driver and releases the reservation. VM teardown cancels and joins outstanding drivers and helpers. The runtime tracks the executable it starts. A driver that launches children manages their lifetime.
+
+## D101 - Quoted strings are binary literals
+
+Current source accepts double-quoted byte strings in expression and pattern positions. UTF-8 text contributes its source bytes. Use `\\`, `\"`, `\n`, `\r`, `\t` or `\xHH` to encode escapes. The formatter preserves the spelling. The compiler emits existing binary bytecode and the matcher tests exact contents and length. Term identity, printing, limits and guard restrictions follow the binary rules.
+
+## D102 - A separately flow-controlled driver event channel
+
+An event-enabled actor-opened driver inherits fd 3 for framed events as well as stdin/stdout for request/reply traffic. The caller opts in with `port.open_events`. The first read is armed automatically. The opener rearms after each successful frame. The result is prepaid against its mailbox, and at most one read per event endpoint is outstanding. Concurrent reads fault with `io_busy`. Event endpoints have eight slots, separate from the eight native port slots. A reader can drain buffered events after native exit or explicitly close the endpoint. Direct status and event messages have independent arrival order.
+
+## D103 - Bounded driver replacement behind a stable PID
+
+The `port_service` library owns a sequence of monitored driver generations and serves one request at a time. The restart count is a lifetime budget for replacements. Recovery is demand driven. A request submitted to a failed generation completes with an error and is never replayed. Once replacements are exhausted, subsequent calls get `restart_limit`. The supervisor monitors its creator, and each generation owns its direct driver. Event-enabled generations forward events independently of packet progress, with generation-specific credit. [Service API and close semantics](../milestones/17-driver-services.md)
+
+## D104 - Optional deadline for a dispatched driver request
+
+A fifth argument to `port_service.start` or `start_events` selects a per-dispatch timeout. The four-argument forms use `'infinity`. Finite durations use the receive-timeout domain of 0–10¹⁸ nanoseconds and the scheduler’s configured duration ceiling. The supervisor starts its wait after sending the request to a generation. It uses ordinary receive precedence, including a nonblocking scan for zero. On expiry it aborts the generation, waits for its DOWN, consumes any racing correlated reply and returns `${'error, 'timeout}` once. Queued callers retain their own deadlines and the existing lifetime replacement budget applies. [M19 contract and evidence](../milestones/19-driver-deadlines.md)

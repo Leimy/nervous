@@ -171,15 +171,21 @@ compilebin(Builder *b, NvPattern *p, int src)
 {
 	NvBinseg *s;
 	NvPatReg *size;
-	int i, r, sr, k;
+	int i, r, sr, k, literal;
 
+	literal = -1;
 	if(emit(b, Obintestbinary, src, b->failpc, 0) < 0)
 		return -1;
 	for(i = 0; i < p->nseg; i++){
 		s = &p->seg[i];
 		switch(s->kind){
 		case Bsegint:
-			r = newreg(b);
+			/* Literal segment values are dead after the equality test. */
+			if(s->flags & Bsegtest){
+				if(literal<0) literal = newreg(b);
+				r = literal;
+			}else
+				r = newreg(b);
 			if(r < 0 || emit(b, Obinintget, r, b->failpc, (s->width<<2) | (s->flags & (Bsegsigned|Bseglittle))) < 0)
 				return -1;
 			if(s->flags & Bsegtest){

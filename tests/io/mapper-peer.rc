@@ -1,0 +1,24 @@
+#!/bin/rc
+rfork e
+op=$1
+work=$2
+shared=/mnt/term^$3
+role=$4
+switch($op){
+case build
+    mkdir $work && cd $work && cp $shared/native.tgz . && tar xzf native.tgz &&
+        mk nervous >build.log >[2=1] && cp $shared/program.nvb . || exit build
+    echo $sysname $objtype
+case start
+    cd $work && echo $pid >$role^.pid || exit setup
+    exec ./nervous -I -O -D -X program.nvb $role <$shared/$role^.bind >$shared/$role^.addr >[2]$shared/$role^.log
+case stop
+    cd $work || exit setup
+    p=`{cat $role^.pid}
+    if(test -e /proc/$p && grep -s $role^.log /proc/$p/fd) echo -n interrupt >/proc/$p/note
+case clean
+    cd $work && test -f build.log && test -f program.nvb && cd / && rm -r $work || exit cleanup
+case *
+    exit usage
+}
+exit ''

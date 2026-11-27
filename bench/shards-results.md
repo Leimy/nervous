@@ -1,5 +1,7 @@
 # M10-T04a first sharded-lock results
 
+M10 closeout: the [R4 record](../milestones/R4-multicore-review.md) links the accepted guest results. The matched pre/post T02 comparison did not reproduce the broad N=1 slowdown. Earlier measurements and their recommendations below describe their individual checkpoints.
+
 Follow-up: `checkpoint-results.md` records the later one-command checkpoint,
 including directly inspected full regression logs and three post-split
 ring/sieve/CPU captures. It supersedes this first-run note's pending suite-log

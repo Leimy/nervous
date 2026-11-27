@@ -15,3 +15,13 @@
 /tests/memory/autotest
 /bench/perftest
 /bench/scale
+/tests/multicore/exitstormtest
+/tests/multicore/delprobe
+/tests/multicore/stoptest
+/tests/io/readtest
+/tests/io/inputprobe
+/tests/io/outputprobe
+/nvport
+/tests/port/driver
+
+/tests/io/tcpprobe

@@ -1,0 +1,70 @@
+import port;
+// Preserve portable scalar exit details. Keep unavailable details distinct
+// from an actor that actually exited with the atom 'none.
+fn detail(x) when is_int(x) { ${1,x} }
+fn detail(x) when is_binary(x) {
+    if port.packet_size(x)<=3000 {${1,x}} else {${0,'none}}
+}
+fn detail('true){${1,'true}}
+fn detail('false){${1,'false}}
+fn detail('ok){${1,'ok}}
+fn detail('error){${1,'error}}
+fn detail('none){${1,'none}}
+fn detail(_){${0,'none}}
+
+export fn observe(wire,id,target,session,key) {
+    sw=monitor(session);
+    w=monitor(target);
+    receive {
+        ${'down,w,target,'noproc,_} => wire ! ${"absent",id};
+        after 0 => {
+            wire ! ${"watched",id};
+            receive {
+                ${'down,w,target,k,d} => wire ! ${"died",id,${kind(k),detail(d)}};
+                ${key,'closed} => 'ok;
+                ${'down,sw,session,_,_} => 'ok
+            }
+        }
+    };
+    exit 'watch_finished
+}
+fn kind('normal){0}
+fn kind('exit){1}
+fn kind('fault){2}
+fn kind('exit_limited){3}
+fn outcome(0){'normal}
+fn outcome(1){'exit}
+fn outcome(2){'fault}
+fn outcome(3){'exit_limited}
+fn reason(${1,x}){${'value,x}}
+fn reason(${0,'none}){'unavailable}
+fn live(session,id,sw,owner,ow,k) {
+    receive {
+        ${k,'died,${n,d}} => exit ${'remote_down,outcome(n),reason(d)};
+        ${'down,sw,session,_,_} => exit 'noconnection;
+        ${'down,ow,owner,_,_} => exit 'owner_down;
+        ${k,'closed} => exit 'watch_failed;
+        ${'unwatch,owner} => exit 'cancelled;
+        ${'binding,p,r} => {p ! ${r,session,id}; live(session,id,sw,owner,ow,k)}
+    }
+}
+fn requesting(session,name,owner,r) {
+    sw=monitor(session); ow=monitor(owner); k=mkref;
+    session ! ${'watch,self,k,name};
+    receive {
+        ${k,'watched,id} => {owner ! ${r,'ready}; live(session,id,sw,owner,ow,k)};
+        ${k,'closed} => exit 'watch_failed;
+        ${k,'absent} => exit 'noproc;
+        ${k,'busy} => exit 'busy;
+        ${'down,ow,owner,_,_} => exit 'owner_down;
+        ${'down,sw,session,_,_} => exit 'noconnection
+    }
+}
+export fn lookup(s,name) {
+    r=mkref; ${p,w}=spawn_monitor requesting(s,name,self,r);
+    receive {
+        ${r,'ready} => ${'ok,p,w};
+        ${'down,w,p,'exit,d} => ${'error,d};
+        ${'down,w,p,_,_} => ${'error,'watch_failed}
+    }
+}

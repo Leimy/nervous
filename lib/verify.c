@@ -105,7 +105,7 @@ verifyinsn(NvModule *m, NvFunc *f, int pc, NvInsn *i, char *err, int nerr)
 	case Osend:
 		if(!regok(f,i->a) || !regok(f,i->b) || !regok(f,i->c)) return bad(err,nerr,f,pc,"bad send register");
 		break;
-	case Ospawn:
+	case Ospawn: case Ospawnmonitor:
 		if(!regok(f,i->a) || !constok(m,i->b,Kfunc) || !regok(f,i->c)) return bad(err,nerr,f,pc,"bad spawn operand");
 		break;
 	case Orecvbegin: case Orecvnext:
@@ -124,6 +124,9 @@ verifyinsn(NvModule *m, NvFunc *f, int pc, NvInsn *i, char *err, int nerr)
 		break;
 	case Oexit:
 		if(!regok(f,i->a)) return bad(err,nerr,f,pc,"bad exit register");
+		break;
+	case Odemonitor: case Omonitor:
+		if(!regok(f,i->a) || !regok(f,i->b)) return bad(err,nerr,f,pc,i->op==Odemonitor?"bad demonitor register":"bad monitor register");
 		break;
 	case Oprint: case Oeprint:
 		if(!regok(f,i->a) || !regok(f,i->b))
@@ -347,7 +350,7 @@ checkreads(NvFunc *f, int pc, NvInsn *i, ulong *s, char *err, int nerr)
 		if(readreg(f, pc, s, i->a, err, nerr) < 0)
 			return -1;
 		return readreg(f, pc, s, i->b, err, nerr);
-	case Ogetelem: case Oistype:
+	case Odemonitor: case Omonitor: case Ogetelem: case Oistype:
 		return readreg(f, pc, s, i->b, err, nerr);
 	case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
@@ -355,7 +358,7 @@ checkreads(NvFunc *f, int pc, NvInsn *i, ulong *s, char *err, int nerr)
 		if(readreg(f, pc, s, i->b, err, nerr) < 0)
 			return -1;
 		return readreg(f, pc, s, i->c, err, nerr);
-	case Ospawn:
+	case Ospawn: case Ospawnmonitor:
 		return readreg(f, pc, s, i->c, err, nerr);
 	case Orecvdeadline:
 		return readreg(f, pc, s, i->a, err, nerr);
@@ -385,7 +388,7 @@ transfer(NvInsn *i, ulong *s)
 	case Oloadk: case Omove: case Otuple: case Ocall: case Ogetelem:
 	case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
-	case Oself: case Omakeref: case Osend: case Ospawn: case Oprint: case Oeprint:
+	case Odemonitor: case Omonitor: case Oself: case Omakeref: case Osend: case Ospawn: case Ospawnmonitor: case Oprint: case Oeprint:
 	case Oistype:
 	case Obinalloc: case Obinappint: case Obinappbin: case Obinappend:
 	case Obinintget: case Obinbinget: case Obinremget:

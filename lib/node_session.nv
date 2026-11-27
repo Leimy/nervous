@@ -1,0 +1,229 @@
+import node_table;
+import dist_wire;
+import node_watch;
+import dist;
+import port;
+
+// Each route may put one unacknowledged data frame on the common transport.
+// Keep later sends in its own bounded mailbox. A busy route re-enters the
+// transport FIFO behind the other ready routes after receiving its credit.
+// Only this forwarder sends control traffic to the application-facing
+// mailbox. A full proxy mailbox can fault the forwarder. The proxy has
+// prepaid its monitor notice, and the shared session stays usable.
+fn forward(p){forwardloop(p,monitor(p))}
+fn forwardloop(p,w) {
+    receive {
+        ${'down,w,p,_,_} => 'ok;
+        msg => {p ! msg; forwardloop(p,w)}
+    }
+}
+fn kind('normal){0}
+fn kind('exit){1}
+fn kind('fault){2}
+fn kind('noproc){3}
+fn kind(_){4}
+fn outcome(0){'normal}
+fn outcome(1){'exit}
+fn outcome(2){'fault}
+fn outcome(3){'noproc}
+fn outcome(4){'exit_limited}
+fn dispatch(ctx,msg) {
+    ${wire,id,target,_,_,_,_,_}=ctx;
+    if port.packet_size(msg)>4000 {exit 'message_too_large} else {
+        target ! ${'remote,self,dist_wire.decode(msg)}
+    };
+    wire ! ${"ack",id}
+}
+fn waiting(ctx) {
+    ${wire,id,target,tw,session,sw,k,fw}=ctx;
+    receive {
+        ${k,'ack} => ready(ctx);
+        ${k,'data,b} => {dispatch(ctx,b); waiting(ctx)};
+        ${k,'closed} => exit 'channel_closed;
+        ${k,'end,n} => exit ${'remote_down,outcome(n)};
+        ${'down,sw,session,_,_} => exit 'noconnection;
+        ${'down,fw,_,_,_} => exit 'mailbox_full;
+        ${'down,tw,target,why,_} => exit ${'target_down,kind(why)}
+    }
+}
+fn ready(ctx) {
+    ${wire,id,target,tw,session,sw,k,fw}=ctx;
+    receive {
+        ${k,'data,b} => {dispatch(ctx,b); ready(ctx)};
+        ${k,'closed} => exit 'channel_closed;
+        ${k,'end,n} => exit ${'remote_down,outcome(n)};
+        ${'down,sw,session,_,_} => exit 'noconnection;
+        ${'down,fw,_,_,_} => exit 'mailbox_full;
+        ${'down,tw,target,why,_} => exit ${'target_down,kind(why)};
+        msg => {
+            bytes=dist_wire.encode(msg);
+            if port.packet_size(bytes)>4000 {exit 'message_too_large} else {
+                wire ! ${"data",id,bytes};
+                waiting(ctx)
+            }
+        }
+    }
+}
+fn accepting(wire,id,target,session,k) {
+    sw=monitor(session);
+    receive {
+        ${k,'attach,inbox} => ready(${wire,id,target,monitor(target),session,sw,k,monitor(inbox)});
+        ${'down,sw,session,_,_} => exit 'noconnection
+    }
+}
+fn requesting(session,name,target,caller,ref) {
+    sw=monitor(session);
+    k=mkref;
+    ${inbox,fw}=spawn_monitor forward(self);
+    session ! ${'lookup,self,inbox,k,name};
+    receive {
+        ${k,'found,wire,id} => {
+            caller ! ${ref,'ready};
+            ready(${wire,id,target,monitor(target),session,sw,k,fw})
+        };
+        ${k,'closed} => exit 'channel_closed;
+        ${k,'end,n} => exit ${'remote_down,outcome(n)};
+        ${k,'busy} => exit 'busy;
+        ${'down,fw,_,_,_} => exit 'mailbox_full;
+        ${'down,sw,session,_,_} => exit 'noconnection
+    }
+}
+export fn lookup(session,name,target) {
+    r=mkref;
+    ${p,w}=spawn_monitor requesting(session,name,target,self,r);
+    receive {
+        ${r,'ready} => ${'ok,p,w};
+        ${'down,w,p,'exit,reason} => ${'error,reason};
+        ${'down,w,p,_,_} => ${'error,'noconnection}
+    }
+}
+fn entry(routes,id) { node_table.get(routes,id) }
+fn routeid('none,p,w) { 'none }
+fn routeid(${${id,${p,w,k,inbox}},tail},p,w) { id }
+fn routeid(${_,tail},p,w) { routeid(tail,p,w) }
+fn tell(routes,id,op,v) {
+    match entry(routes,id) {
+        ${_,_,${'observing,_,k},p} => {if op=='closed {p ! ${k,'closed}} else {'ok}};
+        ${_,_,k,p} => match op {
+            'closed => p ! ${k,'closed};
+            'ack => p ! ${k,'ack};
+            'found => p ! ${k,'found,v,id};
+            _ => p ! ${k,op,v}
+        };
+        _ => 'none
+    }
+}
+// Only a native target monitor can report actor death. Codec failures
+// or a rejected local mailbox delivery retire this route, not its actor.
+fn finish(wire,id,'exit,${'target_down,n}) {wire ! ${"end",id,n}}
+fn finish(wire,id,'exit,${'remote_down,_}) {'ok}
+fn finish(wire,id,'exit,'watch_finished) {'ok}
+fn finish(wire,id,'exit,'channel_closed) {'ok}
+fn finish(wire,id,k,d) {wire ! ${"closed",id}}
+fn service(dir,name) {
+    r=mkref;
+    w=monitor(dir);
+    dir ! ${'resolve,self,r,name};
+    receive {
+        ${r,p} => {
+            if demonitor(w)=='false {receive {${'down,w,dir,_,_} => 'ok}} else {'ok};
+            p
+        };
+        ${'down,w,dir,_,_} => exit 'noconnection
+    }
+}
+fn resolve(dir,routes,name) when is_binary(name) {service(dir,name)}
+fn resolve(dir,routes,id) {
+    match entry(routes,id) {
+        ${_,_,${'observing,target,_},_} => target;
+        _ => 'none
+    }
+}
+fn watchroute(ctx,routes,id,name) {
+    ${wire,_,dir,_,_,_}=ctx;
+    if node_table.size(routes)>=8 {wire ! ${"busy",id}; routes} else {
+        match service(dir,name) {
+            'none => {wire ! ${"absent",id}; routes};
+            target => {
+                k=mkref;
+                ${p,w}=spawn_monitor node_watch.observe(wire,id,target,self,k);
+                node_table.put(routes,id,${p,w,${'observing,target,k},p})
+            }
+        }
+    }
+}
+fn openroute(ctx,routes,id,name) {
+    ${wire,_,dir,_,_,_}=ctx;
+    if node_table.size(routes)>=8 {wire ! ${"busy",id}; routes} else {
+        match resolve(dir,routes,name) {
+            'none => {wire ! ${"end",id,3}; routes};
+            target => {
+                k=mkref;
+                ${p,w}=spawn_monitor accepting(wire,id,target,self,k);
+                inbox=spawn forward(p);
+                p ! ${k,'attach,inbox};
+                wire ! ${"found",id};
+                node_table.put(routes,id,${p,w,k,inbox})
+            }
+        }
+    }
+}
+fn wiremessage(ctx,next,last,routes,${"watch",id,name}) when is_int(id) and is_binary(name) and id>last and id%2!=next%2 {
+    updated=watchroute(ctx,routes,id,name); loop(ctx,next,id,updated)
+}
+fn wiremessage(ctx,next,last,routes,${"watched",id}) {tell(routes,id,'watched,id); loop(ctx,next,last,routes)}
+fn wiremessage(ctx,next,last,routes,${"absent",id}) {
+    match entry(routes,id){${_,_,k,p} => p ! ${k,'absent}; _ => 'none}; loop(ctx,next,last,routes)
+}
+fn wiremessage(ctx,next,last,routes,${"died",id,${n,d}}) when is_int(n) and n>=0 and n<=3 {
+    tell(routes,id,'died,${n,d}); loop(ctx,next,last,routes)
+}
+fn wiremessage(ctx,next,last,routes,msg) {channelmessage(ctx,next,last,routes,msg)}
+fn channelmessage(ctx,next,last,routes,msg) {
+    ${wire,_,_,_,_,_}=ctx;
+    match msg {
+        ${"open",id,name} when is_int(id) and (is_binary(name) or is_int(name)) and id>last and id%2!=next%2 => {
+            updated=openroute(ctx,routes,id,name);
+            loop(ctx,next,id,updated)
+        };
+        ${"found",id} => {tell(routes,id,'found,wire); loop(ctx,next,last,routes)};
+        ${"end",id,n} when is_int(n) and n>=0 and n<=4 => {
+            tell(routes,id,'end,n); loop(ctx,next,last,routes)
+        };
+        ${"busy",id} => {
+            match entry(routes,id){${_,_,k,p} => p ! ${k,'busy}; _ => 'none};
+            loop(ctx,next,last,routes)
+        };
+        ${"closed",id} => {tell(routes,id,'closed,0); loop(ctx,next,last,routes)};
+        ${"ack",id} => {tell(routes,id,'ack,0); loop(ctx,next,last,routes)};
+        ${"data",id,b} when is_binary(b) => {tell(routes,id,'data,b); loop(ctx,next,last,routes)};
+        _ => {dist.disconnect(wire); exit 'protocol}
+    }
+}
+fn loop(ctx,next,last,routes) {
+    ${wire,ww,dir,owner,ow,secret}=ctx;
+    receive {
+        ${'down,ww,wire,_,_} => exit 'noconnection;
+        ${'down,ow,owner,_,_} => {dist.disconnect(wire); exit 'noconnection};
+        ${'down,w,p,k,d} => match routeid(routes,p,w) {
+            'none => loop(ctx,next,last,routes);
+            id => {finish(wire,id,k,d); loop(ctx,next,last,node_table.drop(routes,id))}
+        };
+        ${'watch,p,k,name} => initiate(ctx,next,last,routes,p,p,k,"watch",name);
+        ${'lookup,p,inbox,k,name} => initiate(ctx,next,last,routes,p,inbox,k,"open",name);
+        ${secret,msg} => wiremessage(ctx,next,last,routes,msg);
+        'disconnect => {dist.disconnect(wire); exit 'noconnection}
+    }
+}
+export fn run(wire,dir,owner,key,first) {
+    loop(${wire,monitor(wire),dir,owner,monitor(owner),key},first,0,'none)
+}
+
+fn initiate(ctx,next,last,routes,p,inbox,k,op,name) {
+    ${wire,_,_,_,_,_}=ctx;
+    if node_table.size(routes)>=8 {p ! ${k,'busy}; loop(ctx,next,last,routes)} else {
+        w=monitor(p);
+        wire ! ${op,next,name};
+        loop(ctx,next+2,last,node_table.put(routes,next,${p,w,k,inbox}))
+    }
+}

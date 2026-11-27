@@ -1,0 +1,26 @@
+#!/bin/rc
+rfork e
+cd /tmp/nervous || exit cd
+nervous_gcstress=0
+nervous_gcoffload=0
+fn run {
+ key=$1
+ shift
+ for(v in $order){
+  stem=results/$key^.$i^.$v
+  $v/nervous -s -p 1 -r $* >$stem.out >[2]$stem.log || exit benchmark
+ }
+ cmp results/$key^.$i^.pre.out results/$key^.$i^.post.out || exit mismatch
+}
+for(i in warm 1 2 3 4 5 6){
+ order=(pre post)
+ if(~ $i 2 4 6) order=(post pre)
+ run ring10 pre/examples/ring.nv main 10 200000 || exit ring
+ run ring1000 pre/examples/ring.nv main 1000 2000 || exit ring
+ run ringup pre/bench/ring-up.nv main 1000 2000 || exit ringup
+ run wait1000 pre/bench/waiters.nv main 1000 100000 || exit waiters
+ run wait10000 pre/bench/waiters.nv main 10000 100000 || exit waiters
+ run sieve pre/examples/sieve.nv main 5000 || exit sieve
+ run cpu pre/bench/cpubound.nv main || exit cpu
+ echo completed $i
+}

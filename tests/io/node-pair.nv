@@ -1,0 +1,142 @@
+import node;
+import tcp;
+import io;
+
+fn counter(n) {
+    receive {
+        ${'remote,p,${"add",k}} => {p ! n+k; counter(n+k)};
+        ${'remote,p,"stop"} => exit "finished"
+    }
+}
+fn logger(n) {
+    receive {
+        ${'remote,p,${"log",k}} when k==n => logger(n+1);
+        ${'remote,p,"count"} => {p ! n; logger(n)}
+    }
+}
+fn checker(){
+    receive {${'remote,p,"watch"} => {
+        w=monitor(p); p ! 'ok;
+        receive {${'down,w,p,'exit,'channel_closed} => 'ok};
+        receive {${'remote,q,"verify"} => q ! 'true}
+    }}
+}
+fn broken_channel(s){
+    ${'ok,p,w}=node.lookup(s,"checker",self);
+    p ! "watch";
+    receive {${'remote,p,'ok} => 'ok; after 5000000000 => exit 'no_watch};
+    p ! self;
+    receive {${'down,w,p,'exit,'unsupported_message} => 'ok; after 5000000000 => exit 'no_codec_error};
+    ${'ok,q,v}=node.lookup(s,"checker",self);
+    q ! "verify";
+    receive {${'remote,q,'true} => 'ok; after 5000000000 => exit 'false_actor_death};
+    receive {${'down,v,q,'exit,${'remote_down,'normal}} => eprint('channel_isolated); after 5000000000 => exit 'no_normal_down}
+}
+fn server(input,output,files) {
+    ${'ok,addr}=tcp.readaddress(input);
+    h=node.start(files,"jobs@zombie",addr,output);
+    ${c,cw}=spawn_monitor counter(0);
+    'ok=node.publish(h,"counter",c);
+    'ok=node.publish(h,"logger",spawn logger(0));
+    'ok=node.publish(h,"checker",spawn checker());
+    receive {${'down,cw,c,'exit,"finished"} => 'ok};
+    ${'ok,s,_}=node.peer(h,"client@limb");
+    ${'ok,reverse,_}=node.lookup(s,"client-service",self);
+    reverse ! ${"add",73};
+    receive {${'remote,reverse,73} => eprint('reverse_ok); after 10000000000 => exit 'reverse_timeout};
+    'ok=node.publish(h,"counter",spawn counter(0));
+    receive {'stop => 'ok}
+}
+fn flood(p,n,limit) {
+    if n==limit {p ! "count"} else {p ! ${"log",n}; flood(p,n+1,limit)}
+}
+fn localbind(files) {
+    ${'ok,d}=io.ioopen(files,"local.bind",'read);
+    ${'ok,b}=io.ioread(d,128);
+    io.ioclose(d); b
+}
+fn gate(files){
+    match io.ioopen(files,"counted",'read){
+        ${'ok,dev} => io.ioclose(dev);
+        _ => receive {'stop => exit 'stop; after 25000000 => gate(files)}
+    }
+}
+fn replacement(s,owner,old,n) {
+    if n==0 {exit 'no_replacement} else {
+        match node.lookup(s,"counter",owner){
+            ${'ok,new,w} => {
+                old ! ${"add",999};
+                new ! ${"add",0};
+                receive {${'remote,new,0} => ${new,w}; after 10000000000 => exit 'alias}
+            };
+            _ => receive {'stop => exit 'stop; after 50000000 => replacement(s,owner,old,n-1)}
+        }
+    }
+}
+fn fill(s,0){${'error,'busy}=node.lookup(s,"logger",self); 'ok}
+fn fill(s,n){${'ok,_,_}=node.lookup(s,"logger",self); fill(s,n-1)}
+fn identities(h,addr) {
+    ${'error,'wrong_node}=node.connect(h,"typo@zombie",addr);
+    ${'error,'stale_registration}=node.connect_pinned(h,"jobs@zombie",addr,<<0:64,0:64>>);
+    'none=node.peer(h,"jobs@zombie");
+    ${'ok,s,id}=node.connect(h,"jobs@zombie",addr);
+    ${'ok,s,id}=node.connect(h,"jobs@zombie",addr);
+    ${'error,'stale_registration}=node.connect_pinned(h,"jobs@zombie",addr,<<0:64,0:64>>);
+    ${'error,${'remote_down,'noproc}}=node.lookup(s,"missing",self);
+    s
+}
+fn client(input,output,files) {
+    ${'ok,addr}=tcp.readaddress(input);
+    h=node.start(files,"client@limb",localbind(files),output);
+    'ok=node.publish(h,"client-service",spawn counter(0));
+    s=identities(h,addr);
+    cancelled(s);
+    broken_channel(s);
+    ${'error,'noproc}=node.lookup_monitor(s,"missing");
+    ${'ok,logwatch,logref}=node.lookup_monitor(s,"logger");
+    ${'ok,bad,badref}=node.open_monitored(logwatch,self);
+    bad ! self;
+    receive {${'down,badref,bad,'exit,'unsupported_message} => 'ok; after 5000000000 => exit 'bad_channel};
+    ${'ok,l,lw}=node.open_monitored(logwatch,self);
+    ${'ok,c,cw}=node.lookup(s,"counter",self);
+
+    eprint('pair_ready); gate(files);
+    flood(l,0,100);
+    c ! ${"add",37};
+    receive {${'remote,c,37} => eprint('counter_progress); ${'remote,l,100} => exit 'counter_starved; after 10000000000 => exit 'counter_timeout};
+    ${'ok,oldwatch,oldref}=node.lookup_monitor(s,"counter");
+    c ! "stop";
+    receive {
+        ${'down,oldref,oldwatch,'exit,${'remote_down,'exit,${'value,"finished"}}} => eprint('actor_down);
+        after 5000000000 => exit 'missing_actor_down
+    };
+    receive {${'down,cw,c,'exit,${'remote_down,'exit}} => eprint('counter_down); after 10000000000 => exit 'missing_exit};
+    receive {${'remote,l,100} => eprint('logger_ok); after 20000000000 => exit 'logger_timeout};
+    after_exit(s,c,l,lw,logwatch,logref,oldwatch,oldref)
+}
+fn after_exit(s,c,l,lw,logwatch,logref,oldwatch,oldref){
+    ${fresh,fw}=replacement(s,self,c,50);
+    ${'error,'noproc}=node.open_monitored(oldwatch,self);
+    ${'ok,newwatch,newref}=node.lookup_monitor(s,"counter");
+    ${'ok,reopened,rw}=node.open_monitored(newwatch,self);
+    reopened ! ${"add",1};
+    receive {${'remote,reopened,1} => 'ok; after 5000000000 => exit 'wrong_incarnation};
+    fill(s,2);
+    eprint('cut_ready);
+    receive {${'down,lw,l,'exit,'noconnection} => 'ok; after 20000000000 => exit 'missing_disconnect};
+    receive {${'down,fw,fresh,'exit,'noconnection} => 'ok; after 10000000000 => exit 'missing_disconnect};
+    receive {${'down,newref,newwatch,'exit,'noconnection} => 'ok; after 5000000000 => exit 'missing_watch_disconnect};
+    receive {${'down,logref,logwatch,'exit,'noconnection} => 'ok; after 5000000000 => exit 'missing_logger_disconnect};
+    receive {
+        ${'down,oldref,oldwatch,_,_} => exit 'duplicate_down;
+        ${'down,newref,newwatch,_,_} => exit 'duplicate_down;
+        ${'down,logref,logwatch,_,_} => exit 'duplicate_down;
+        after 0 => eprint('client_ok)
+    }
+}
+
+fn cancelled(s){
+    ${'ok,p,w}=node.lookup_monitor(s,"logger");
+    'ok=node.unwatch(p);
+    receive {${'down,w,p,'exit,'cancelled} => 'ok; after 5000000000 => exit 'missing_cancel}
+}

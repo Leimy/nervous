@@ -1,0 +1,14 @@
+// Small association lists used for live registrations and channels.
+export fn get('none,k) { 'none }
+export fn get(${${k,v},tail},k) { v }
+export fn get(${_,tail},k) { get(tail,k) }
+export fn drop('none,k) { 'none }
+export fn drop(${${k,v},tail},k) { tail }
+export fn drop(${head,tail},k) { ${head,drop(tail,k)} }
+export fn put(t,k,v) { ${${k,v},drop(t,k)} }
+export fn size('none) { 0 }
+export fn size(${_,tail}) { 1+size(tail) }
+export fn key('none,v) { 'none }
+export fn key(${${k,v},tail},v) { k }
+export fn key(${_,tail},v) { key(tail,v) }
+

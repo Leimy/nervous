@@ -1,0 +1,11 @@
+import io;
+import tcp;
+import node_map;
+
+fn binding(<<>>,ip){<<ip/binary,33:8,node_map.default_port()/binary>>}
+fn binding(<<33:8,port/binary>>,ip){<<ip/binary,33:8,port/binary>>}
+fn binding(<<c:8,b/binary>>,ip){binding(b,<<ip/binary,c:8>>)}
+fn main(input,output,files) {
+    ${'ok,address}=tcp.readaddress(input);
+    node_map.serve(files,binding(address,""),output)
+}

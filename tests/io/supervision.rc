@@ -1,0 +1,78 @@
+#!/bin/rc
+rfork e
+if(! ~ $#* 1 2 || ! ~ $1 /*) exit usage
+root=`{pwd}
+work=$1
+host=$*(2-)
+remote=/tmp/nervous-supervision-peer-$pid
+mkdir $work && cd $work || exit work
+bin=$root/nervous
+cp $root/lib/*.nv $root/examples/supervised_counter.nv $root/tests/io/supervision.nv . &&
+    $bin -L . -c supervision.nv >program.nvb || exit compile
+for(n in 1 2 4){
+    v=`{$bin -p $n -D -X program.nvb lifecycle} && ~ $"v '''ok' || exit lifecycle
+}
+awk '$3=="4u"{printf "%s!0",$1;exit}' /net/ipselftab >local.bind
+fn peer {
+    @{cd / && rcpu -h $host -c rc /mnt/term^$work/peer.rc $1 $remote $work} </dev/null
+}
+fn cleanup {
+    if(~ $#client 1 && test -e /proc/$client) echo -n interrupt >/proc/$client/note
+    if(~ $#client 1) wait $client
+    if(~ $#host 1) peer stop
+    if not if(test -e /proc/$server) echo -n interrupt >/proc/$server/note
+    wait $server
+}
+fn ready {
+    left=80
+    while(! grep -s $2 $1){
+        if(~ $left 0){cleanup; echo failed $2 in $work >[1=2]; exit timeout}
+        left=`{echo $left - 1 | hoc}
+        sleep 0.25
+    }
+}
+echo -n >addr
+echo -n >client.log
+client=()
+if(~ $#host 1){
+    @{cd $root && tar czf $work/native.tgz mkfile include/*.h cmd/nervous/*.c cmd/nervous/*.h lib/*.c} &&
+        cp $root/tests/io/dist-peer.rc peer.rc && peer build >peer-build.log || exit peer-build
+    echo -n $host^'!0' >bind
+    peer start >peer.log >[2=1] &
+}
+if not {
+    cp local.bind bind
+    $bin -I -O -D -L . -r supervision.nv server <bind >addr >[2]server.log &
+}
+server=$apid
+ready addr '!'
+address=`{cat addr}
+echo -n $address >destination
+$bin -I -O -D -X program.nvb client <destination >result >[2]client.log &
+client=$apid
+ready client.log cut_ready
+matches=()
+for(f in /net/tcp/*/remote){
+    if(~ `{cat $f} $address && grep -s Established `{basename -d $f}^/status)
+        matches=($matches `{basename -d $f})
+}
+if(! ~ $#matches 1){cleanup; exit ambiguous-connection}
+echo -n hangup >$matches(1)^/ctl || {cleanup; exit hangup}
+ready client.log supervision_ok
+if(~ $#host 1){
+    @{cd / && rcpu -h $host -c touch $remote/disconnected} </dev/null || {cleanup; exit cut-signal}
+}
+if not touch disconnected
+ready addr server_ok
+if(~ $#host 1){
+    # Fetch the server-owned journal through the authenticated CPU namespace.
+    @{cd / && rcpu -h $host -c cat $remote/updates.journal} </dev/null >journal.proof
+}
+if not cp updates.journal journal.proof
+cleanup
+echo -n + >expected
+cmp expected journal.proof || exit journal
+if(~ $#host 1) peer clean || exit peer-clean
+cd $root && rm -r $work || exit cleanup
+echo 'ok - counter fault, single journal entry, sibling state, same counter alive after TCP cut, restart limit and joined children'
+exit ''

@@ -1,0 +1,126 @@
+#!/bin/rc
+rfork e
+root=$1
+work=$2/worker-pool
+mkdir $work && cd $work || exit setup
+awk '$3=="4u"{printf "%s!0",$1; exit}' /net/ipselftab >address
+test -s address || exit no-local-ipv4
+prime=$root/examples/prime_pool.nv
+held=$root/tests/io/held-worker.nv
+bin=$root/nervous
+$bin -L $root/lib -c $prime >prime.nvb || exit compile-prime
+$bin -L $root/lib -c $held >held.nvb || exit compile-held
+fn stop {
+    if(test -e /proc/$1) echo -n interrupt >/proc/$1/note
+    wait $1
+}
+fn failed {
+    if(! ~ $#c 0) stop $c
+    stop $a
+    stop $b
+    echo worker-pool $mode $scenario failed at $1 in `{pwd} >[1=2]
+    exit worker-pool
+}
+fn ready {
+    ticks=(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
+    while(! test -s $1 && ! ~ $#ticks 0){
+        sleep 1
+        ticks=$ticks(2-)
+    }
+    test -s $1 || failed $1
+}
+fn accepted {
+    ticks=(1 2 3 4 5 6 7 8 9 10)
+    while(! grep -s $1 a.log && ! ~ $#ticks 0){
+        sleep 1
+        ticks=$ticks(2-)
+    }
+    grep -s $1 a.log || failed acceptance
+}
+fn check {
+    scenario=$1
+    mkdir $scenario && cd $scenario || exit setup
+    args=(-L $root/lib -r $prime)
+    first=$args
+    if(! ~ $scenario normal) first=(-L $root/lib -r $held)
+    if(~ $mode saved){
+        args=(-X ../../prime.nvb)
+        first=$args
+        if(! ~ $scenario normal) first=(-X ../../held.nvb)
+    }
+    entry=worker
+    second=$args
+    bentry=worker
+    lost='2, 21'
+    retried='2, 21, 8'
+    if(~ $scenario later){
+        entry=later
+        second=$first
+        bentry=survivor
+        lost='42, 61'
+        retried='42, 61, 5'
+    }
+    c=()
+    $bin -I -O -D $first $entry <../../address >a.addr >[2]a.log &
+    a=$apid
+    $bin -I -O -D $second $bentry <../../address >b.addr >[2]b.log &
+    b=$apid
+    ready a.addr
+    ready b.addr
+    echo -n `{cat a.addr} `{cat b.addr} >peers
+    ns=10000000000
+    if(~ $scenario later) ns=120000000000
+    if(~ $scenario timeout) ns=1000000000
+    $bin -I -D $args main 100 20 $ns <peers >result >[2]coordinator.log &
+    c=$apid
+    if(! ~ $scenario normal){
+        accepted ('^\$\{''accepted, '^$lost^'\}$')
+        if(~ $scenario interrupt later){
+            stop $a
+            if(test -e /proc/$a) failed worker-still-live
+            grep -s interrupted a.log || failed worker-exit
+            if(~ $scenario later) echo go >release
+        }
+    }
+    ready result
+    grep -s '^\$\{''ok, 25\}$' result || failed count
+    wait $c
+    c=()
+    if(~ $scenario normal){
+        grep -s computed a.log && grep -s computed b.log || failed both-workers
+        if(test -s coordinator.log) failed unexpected-retry
+    }
+    if not {
+        unknown=`{grep -c '^\$\{''unknown, '^$lost^'\}$' coordinator.log}
+        ~ $unknown 1 || failed recovery
+        grep -s '^\$\{''computed, '^$retried^'\}$' b.log || failed retry
+    }
+    for(log in a.log b.log){
+        connections=`{grep -c '^''connection$' $log}
+        ~ $connections 1 || failed connection-count
+    }
+    for(range in '2, 21, 8' '22, 41, 5' '42, 61, 5' '62, 81, 4' '82, 100, 3'){
+        seen=`{cat a.log b.log | grep -c '^\$\{''computed, '^$range^'\}$'}
+        ~ $seen 1 || failed range-accounting
+    }
+    rows=`{cat a.log b.log | grep computed | wc -l}
+    ~ $rows 5 || failed chunks
+    if(! ~ $scenario interrupt later) stop $a
+    stop $b
+    echo ok - prime pool $mode $scenario counted 25 in five chunks
+    if(~ $scenario normal){
+        $bin -I -D $args main 100 20 1000000000 <peers >unavailable >[2]dial.log || failed unavailable-run
+        grep -s '^\$\{''error, ''no_workers\}$' unavailable || failed unavailable
+    }
+    cd ..
+}
+for(mode in source saved){
+    mkdir $mode && cd $mode || exit setup
+    check normal || exit normal
+    check interrupt || exit interrupt
+    check later || exit later
+    if(~ $mode source) check timeout || exit timeout
+    rc $root/tests/io/configured-pool.rc $root $mode || exit configured
+    cd ..
+}
+exit ''

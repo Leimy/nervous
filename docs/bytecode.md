@@ -45,6 +45,9 @@ self dst
 makeref dst
 send dst pid message
 spawn dst function-const args
+spawn_monitor dst function-const args
+monitor dst pid
+demonitor dst ref
 recvbegin value-dst found-dst
 recvnext value-dst found-dst
 recvtake
@@ -98,6 +101,16 @@ D071 additionally verifies guard regions before register-flow analysis, includin
 
 Every ordinary branch preserves the active guard identity. Only falling through `guard` enters its body, and only falling through `guardend` leaves it normally. Branches within a guard may target its own `guardend`; branches from outside may target the `guard` instruction or skip the entire region, but must not enter its body or close. A guard's exceptional failure target must be outside every active region; it may be another `guard` instruction. Loops entirely within a region are permitted in raw bytecode. These checks protect the execution-wide failure target from being carried into another frame and keep the failure edges used by register-flow analysis sound.
 
-`loadk`, `move`, `tuple`, `call`, `getelem`, arithmetic, ordering, `self`, `makeref`, `send`, `spawn`, `print`, `eprint`, `istype`, `binalloc`, `binappint`, `binappbin`, `binappend`, `binintget`, `binbinget`, and `binremget` initialize their destination. `binintget` and `binbinget` write their destination only on their fallthrough, so their fail-target edge carries the state from before the instruction. `guard` has two successors, its fallthrough and its fail target; one edge from the `guard` itself is sufficient for definite initialization because registers are only ever set, so the set live at the `guard` is a subset of the set live at any instruction in the guarded region. `recvbegin` and `recvnext` initialize both distinct destination registers. `send` reads its PID and message registers; `spawn` reads its argument-tuple register; `exit` reads its reason register; `print` and `eprint` read their value register. Tests read their inputs and branch to the next instruction on success or the explicit failure target on failure. `recvwait` transfers to its retry target after wakeup; `recvwaitdeadline` has two successors, its retry target and its ordinary fallthrough into the timeout body, and both are checked. `jump`, `recvwait`, `return`, `tailcall`, `exit`, and `fail` have no fallthrough. `istype`'s kind operand must name a real term kind.
+`loadk`, `move`, `tuple`, `call`, `getelem`, arithmetic, ordering, `self`, `makeref`, `send`, `spawn`, `monitor`, `spawn_monitor`, `demonitor`, `print`, `eprint`, `istype`, `binalloc`, `binappint`, `binappbin`, `binappend`, `binintget`, `binbinget`, and `binremget` initialize their destination. `binintget` and `binbinget` write their destination only on their fallthrough, so their fail-target edge carries the state from before the instruction. `guard` has two successors, its fallthrough and its fail target; one edge from the `guard` itself is sufficient for definite initialization because registers are only ever set, so the set live at the `guard` is a subset of the set live at any instruction in the guarded region. `recvbegin` and `recvnext` initialize both distinct destination registers. `send` reads its PID and message registers; `spawn` reads its argument-tuple register; `exit` reads its reason register; `print` and `eprint` read their value register. Tests read their inputs and branch to the next instruction on success or the explicit failure target on failure. `recvwait` transfers to its retry target after wakeup; `recvwaitdeadline` has two successors, its retry target and its ordinary fallthrough into the timeout body, and both are checked. `jump`, `recvwait`, `return`, `tailcall`, `exit`, and `fail` have no fallthrough. `istype`'s kind operand must name a real term kind.
 
 Function entry initializes X0 with the semantic argument tuple; all other X registers begin uninitialized. Calls and tail calls place their argument-tuple register in the callee's X0. All initialized X registers are conservatively roots at call and allocation safe points.
+
+## Local monitoring (D092)
+
+`monitor dst pid` reads an initialized PID register, registers the executing process as watcher and writes the fresh Ref to dst. The instruction reserves three heap words for the Ref before invoking the scheduler. It is forbidden in guards and faults `bad_process_context` under standalone execution.
+
+`spawn_monitor dst function-const args` reads the argument register and writes a two-element PID/Ref tuple. The VM reserves six heap words and invokes one atomic scheduler operation (D093). The verifier applies spawn's operand and initialization checks and forbids the instruction in guards. Standalone execution faults `bad_process_context`.
+
+`demonitor dst ref` reads an initialized Ref register and writes the boolean cancellation result to dst. It requires a scheduler host, consumes one ordinary instruction reduction and is forbidden in guards. See D094 for the race with target exit.
+
+M16 permits `module.function` in function declarations and function constants. Each component uses the existing identifier grammar. Atom constants keep the original grammar. The artifact contains all imported code.

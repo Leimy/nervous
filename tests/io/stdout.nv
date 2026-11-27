@@ -1,0 +1,27 @@
+// The probe releases the peer through stdin only after the output pipe fills.
+fn peer(input, parent) {
+	ref = mkref;
+	input ! ${'read, self, ref, 1};
+	receive { ${ref, ${'ok, command}} => {
+		eprint('progress);
+		parent ! command
+	} }
+}
+
+fn gated(input, output, sentinel) {
+	ref = mkref;
+	output ! ${'write, self, ref, <<0:8, 255:8, 65:8>>};
+	spawn peer(input, self);
+	receive {
+		<<1:8>> => output ! 'close;
+		<<0:8>> => 'continue
+	};
+	result = receive { ${ref, value} => value };
+	${sentinel, result}
+}
+
+fn writeonly(output) {
+	ref = mkref;
+	output ! ${'write, self, ref, <<0:8, 255:8, 65:8>>};
+	receive { ${ref, value} => value }
+}

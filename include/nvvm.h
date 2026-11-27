@@ -322,3 +322,7 @@ void nvfragfree(NvFrag *);
  */
 int nvexecute(Biobuf *, NvModule *, char *, NvTerm, int, vlong, NvFrag **, char *, int);
 int nvexecutelimits(Biobuf *, NvModule *, char *, NvTerm, int, vlong, uvlong maxheap, int gcstress, NvFrag **, char *, int);
+
+/* D091: optional reason receives a stable atom for a VM fault or reduction
+ * exhaustion. Success, explicit exit and invalid configuration leave NvNil. */
+int nvexecutereason(Biobuf *, NvModule *, char *, NvTerm, int, vlong, uvlong, int, NvFrag **, NvTerm *, char *, int);

@@ -1,0 +1,116 @@
+import io;
+import node;
+
+// The caller supplies a fresh journal path for each experiment.
+fn logger(owner,files,path){
+    w=monitor(owner);
+    ${'ok,fd}=io.ioopen(files,path,'create);
+    owner ! ${'ready,self};
+    logloop(owner,w,fd,0)
+}
+fn logloop(owner,w,fd,n){
+    receive {
+        ${'inspect,p,r} => {p ! ${r,n}; logloop(owner,w,fd,n)};
+        ${'commit,p,r} => {'ok=io.iowriteall(fd,"+"); p ! ${r,'ok}; logloop(owner,w,fd,n)};
+        ${'remote,p,"tick"} => {p ! n+1; logloop(owner,w,fd,n+1)};
+        ${'remote,p,"count"} => {p ! n; logloop(owner,w,fd,n)};
+        ${'down,w,owner,_,_} => io.ioclose(fd);
+        ${'stop,owner} => io.ioclose(fd)
+    }
+}
+fn entries(fd,n){
+    match io.ioread(fd,1){
+        'eof => n;
+        ${'ok,"+"} => entries(fd,n+1)
+    }
+}
+fn recover(files,path){
+    ${'ok,fd}=io.ioopen(files,path,'read);
+    n=entries(fd,0); 'ok=io.ioclose(fd); n
+}
+fn counter(owner,l,files,path,g,mode){
+    w=monitor(owner);
+    if mode=='fail_init {exit 'init_failed} else {'ok};
+    n=recover(files,path);
+    owner ! ${'ready,self};
+    countloop(owner,w,l,g,n)
+}
+fn countloop(owner,w,l,g,n){
+    receive {
+        ${'remote,p,"state"} => {p ! ${g,n}; countloop(owner,w,l,g,n)};
+        ${'remote,p,"commit_crash"} => {
+            r=mkref; lw=monitor(l); l ! ${'commit,self,r};
+            receive {
+                ${r,'ok} => 1/0;
+                ${'down,lw,l,_,_} => exit 'journal_down;
+                ${'down,w,owner,_,_} => 'ok
+            }
+        };
+        ${'inspect,p,r} => {
+            p ! ${r,${g,n}}; countloop(owner,w,l,g,n)
+        };
+        ${'stop,owner} => 'ok;
+        ${'down,w,owner,_,_} => 'ok;
+        'fault => 1/0
+    }
+}
+fn publish('none,name,p){'ok}
+fn publish(h,name,p){node.publish(h,name,p)}
+fn join(p,w){receive {${'down,w,p,_,_} => 'ok}}
+fn stop(p,w){p ! ${'stop,self}; join(p,w)}
+fn expire(owner,key,period){
+    w=monitor(owner);
+    receive {${'down,w,owner,_,_} => 'ok; after period => owner ! ${'expired,key}}
+}
+// One replacement is allowed per period. The test owner observes readiness
+// and budget renewal without having to guess when a timer has fired.
+export fn run(parent,h,files,path,period,mode){
+    ${l,lw}=spawn_monitor logger(self,files,path);
+    receive {
+        ${'ready,l} => 'ok;
+        ${'down,lw,l,_,why} => exit ${'logger_start,why}
+    };
+    'ok=publish(h,"logger",l);
+    start(${parent,h,files,path,period,l,lw},0,mode,'free)
+}
+fn start(cfg,g,mode,budget){
+    ${parent,h,files,path,_,l,lw}=cfg;
+    ${c,cw}=spawn_monitor counter(self,l,files,path,g,mode);
+    receive {
+        ${'down,cw,c,k,d} => {
+            parent ! ${'init_down,self,g,k,d};
+            restart(cfg,g,budget)
+        };
+        ${'ready,c} => {
+            'ok=publish(h,"counter",c);
+            parent ! ${'running,self,g,c,l};
+            supervise(cfg,g,c,cw,budget)
+        };
+        ${'down,lw,l,k,d} => {stop(c,cw); exit ${'logger_down,k,d}}
+    }
+}
+fn restart(cfg,g,'free){
+    ${_,_,_,_,period,_,_}=cfg;
+    key=mkref; spawn expire(self,key,period);
+    start(cfg,g+1,'healthy,key)
+}
+fn restart(cfg,g,key){
+    ${_,_,_,_,_,l,lw}=cfg;
+    receive {
+        ${'expired,key} => restart(cfg,g,'free);
+        after 0 => {stop(l,lw); exit 'restart_limit}
+    }
+}
+fn supervise(cfg,g,c,cw,budget){
+    ${parent,_,_,_,_,l,lw}=cfg;
+    receive {
+        ${'down,cw,c,'normal,_} => stop(l,lw);
+        ${'down,cw,c,_,_} => restart(cfg,g,budget);
+        ${'down,lw,l,k,d} => {stop(c,cw); exit ${'logger_down,k,d}};
+        ${'expired,budget} => {
+            parent ! ${'budget_reset,self}; supervise(cfg,g,c,cw,'free)
+        };
+        'shutdown => {stop(c,cw); stop(l,lw)};
+        'crash_supervisor => 1/0
+    }
+}

@@ -1,0 +1,103 @@
+#!/bin/rc
+# Invoked in the fresh per-mode directory made by worker-pool.rc.
+rfork e
+root=$1
+mode=$2
+parent=`{pwd}
+bin=$root/nervous
+prime=(-L $root/lib -r $root/examples/prime_pool.nv)
+held=(-L $root/lib -r $root/tests/io/held-worker.nv)
+if(~ $mode saved){
+    prime=(-X $parent/../prime.nvb)
+    held=(-X $parent/../held.nvb)
+}
+fn stop {
+    if(test -e /proc/$1) echo -n interrupt >/proc/$1/note
+    wait $1
+}
+fn fail {
+    echo configured pool $mode failed at $1 in `{pwd} >[1=2]
+    for(p in $children) stop $p
+    exit configured-pool
+}
+fn waitfor {
+    ticks=(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
+    while(! @{test -f $2 && grep -s $1 $2} && ! ~ $#ticks 0){
+        sleep 1
+        ticks=$ticks(2-)
+    }
+    grep -s $1 $2 || fail $2
+}
+fn check {
+    scenario=$1
+    shift
+    ids=$*
+    children=()
+    mkdir $scenario && cd $scenario || exit setup
+    limit=1000
+    answer=168
+    for(i in $ids){
+        args=$prime
+        entry=worker
+        if(~ $scenario two-loss){
+            limit=100
+            answer=25
+            args=$held
+            if(~ $i 3) entry=survivor
+        }
+        $bin -I -O -D $args $entry <../../address >addr.$i >[2]log.$i &
+        children=($children $apid)
+    }
+    for(i in $ids){
+        waitfor '!' addr.$i
+        # Newline- and space-separated tokens, including trailing whitespace.
+        cat addr.$i >>peers
+        echo ' ' >>peers
+    }
+    $bin -I -D $prime main $limit 20 30000000000 <peers >result >[2]coord &
+    children=($children $apid)
+    if(~ $scenario two-loss){
+        waitfor 'accepted, 2, 21' log.1
+        waitfor 'accepted, 22, 41' log.2
+        for(i in 1 2) stop $children($i)
+        waitfor 'unknown, 2, 21' coord
+        waitfor 'unknown, 22, 41' coord
+        echo go >release
+    }
+    waitfor '^\$\{''ok, '^$answer^'\}$' result
+    if(~ $scenario two-loss){
+        n=`{wc -l <coord}
+        ~ $n 2 || fail unknown-ranges
+    }
+    if not if(test -s coord) fail unexpected-retry
+    for(i in $ids){
+        n=`{grep -c '^''connection$' log.$i}
+        ~ $n 1 || fail connection-count
+        if(! ~ $scenario two-loss) grep -s computed log.$i || fail unused-worker
+    }
+    # Compare the range multiset as well as the returned total.
+    awk -F'[, } ]+' '/computed/{print $2,$3,$4}' log.* | sort >actual
+    awk -f $root/tests/io/prime-journal.awk $limit </dev/null | sort >wanted
+    cmp wanted actual || fail range-journal
+    if(~ $scenario eight){
+        @{cat peers; cat addr.1} >nine
+        $bin -I -D $prime main 100 20 1000000000 <nine >invalid || fail ninth
+        grep -s '^\$\{''error, ''bad_endpoints\}$' invalid || fail ninth
+        $bin -I -D $prime main 100 20 1000000000 </dev/null >empty || fail empty
+        grep -s '^\$\{''error, ''no_workers\}$' empty || fail empty
+        @{cat addr.1; echo; cat addr.1} >duplicates
+        $bin -I -D $prime main 100 20 1000000000 <duplicates >duplicate-result || fail duplicates
+        grep -s '^\$\{''ok, 25\}$' duplicate-result || fail duplicates
+        n=`{grep -c '^''connection$' log.1}
+        ~ $n 2 || fail duplicate-connection
+        $bin -I -D $held legacy <addr.1 >compat || fail legacy
+        grep -s '^\$\{''ok, 25\}$' compat || fail legacy
+    }
+    for(p in $children) stop $p
+    echo ok - configured pool $mode $scenario returned $answer with exact range accounting
+    cd $parent
+}
+check three 1 2 3 || exit three
+check two-loss 1 2 3 || exit two-loss
+check eight 1 2 3 4 5 6 7 8 || exit eight
+exit ''

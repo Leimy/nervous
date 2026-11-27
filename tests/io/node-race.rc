@@ -1,0 +1,43 @@
+#!/bin/rc
+rfork e
+if(! ~ $#* 1 || ! ~ $1 /*) exit usage
+root=`{pwd}
+work=$1
+mkdir $work && cd $work || exit work
+$root/nervous -L $root/lib -c $root/tests/io/node-race.nv >program.nvb || exit compile
+awk '$3=="4u"{printf "%s!0",$1;exit}' /net/ipselftab >bind
+children=()
+fn stopall {
+    for(p in $children){
+        if(test -e /proc/$p) echo -n interrupt >/proc/$p/note
+        wait $p
+    }
+}
+fn ready {
+    n=60
+    while(! test -s $1 || ! grep -s $2 $1){
+        if(~ $n 0){stopall; echo failed $1 $2 in $work >[1=2]; exit timeout}
+        n=`{echo $n - 1 | hoc}
+        sleep 0.25
+    }
+}
+for(role in ab ba a b){
+    $root/nervous -I -O -D -X program.nvb $role <bind >$role^.addr >[2]$role^.log &
+    children=($children $apid)
+}
+ready ab.log accepted
+ready ba.log accepted
+echo ok >go
+ready a.log admitted
+ready b.log admitted
+# a@limb is the preferred initiator. Its outbound relay must still carry
+# both directions after the opposite candidate has closed.
+ready ba.log retired
+echo ok >check
+ready a.log echo_ok
+ready b.log echo_ok
+if(grep -s retired ab.log){stopall; exit both-retired}
+stopall
+echo 'simultaneous pending dials converged; both peers used the surviving a-to-b transport'
+exit ''
+

@@ -6,6 +6,7 @@
 #include "../../include/nvexec.h"
 #include "../../include/nvpat.h"
 #include "../../include/nvproc.h"
+#include "../../include/nvalloc.h"
 
 static void
 fail(char *s)
@@ -44,6 +45,110 @@ chain(NvHeap *h, int depth)
 	for(i = 1; i < depth; i++)
 		v = nvtuple(h, &v, 1);
 	return v;
+}
+
+/* The core fixture is single-threaded. Its value object counts fragment
+ * allocations through the same hook as the multicore exitstorm fixture. */
+static long livefragments;
+
+void
+nvfragaccount(int allocated)
+{
+	livefragments += allocated ? 1 : -1;
+}
+
+static void
+monitorwake(void *aux, int from, int owner)
+{
+	int *wakes;
+
+	wakes = aux;
+	check(from == 1 && owner == 0, "notification wake routes to watcher owner");
+	(*wakes)++;
+}
+
+static void
+monitors(void)
+{
+	NvLimits limits;
+	NvRuntime r;
+	NvHeap heap;
+	NvTerm watcher, target, ref, stale, payload;
+	int wakes;
+	long before;
+	NvProcess *p;
+	NvFrag *f;
+	char err[128];
+
+	memset(&limits, 0, sizeof limits);
+	before = livefragments;
+	wakes = 0;
+	limits.maxprocess = 2;
+	limits.maxmessage = limits.maxmailbox = 10; /* five-field tuple + ref + root */
+	limits.maxframe = 8;
+	limits.maxatom = 65536;
+	limits.maxduration = NvMaxduration;
+	limits.maxtermdepth = NvMaxtermdepth;
+	nvheapinit(&heap,0);
+	check(nvruntimeinit(&r,&limits,1,err,sizeof err)==0,err);
+	check(nvruntimesetnrunq(&r,2,err,sizeof err)==0,err);
+	r.wakehook = monitorwake;
+	r.wakeaux = &wakes;
+	check(nvprocspawn(&r,&watcher,err,sizeof err)==0,err);
+	check(nvprocspawn(&r,&target,err,sizeof err)==0,err);
+	p = nvprocat(&r,nvpidslot(watcher));
+	check(nvprocmonitor(&r,watcher,integer(3),&heap,&ref,err,sizeof err)<0 &&
+		strcmp(err,"bad_pid")==0 && r.monitors==nil, "monitor rejects non-pid");
+	nvallocfail(0);
+	check(nvprocmonitor(&r,watcher,target,&heap,&ref,err,sizeof err)<0 &&
+		strcmp(err,"system_limit")==0 && r.monitors==nil && p->mailboxwords==0,
+		"monitor allocation failure rolls back the notice and credit");
+	nvallocfail(-1);
+	check(nvprocmonitor(&r,watcher,target,&heap,&ref,err,sizeof err)==0,err);
+	check(nvprocdemonitor(&r,watcher,integer(1),err,sizeof err)<0 &&
+		strcmp(err,"bad_argument")==0,"demonitor rejects non-ref");
+	check(nvprocdemonitor(&r,target,ref,err,sizeof err)==0,"foreign watcher cannot cancel");
+	check(nvprocdemonitor(&r,watcher,ref,err,sizeof err)==1 &&
+		p->mailboxwords==0 && r.monitors==nil && livefragments==before,
+		"cancellation immediately releases notice and credit");
+	check(nvprocdemonitor(&r,watcher,ref,err,sizeof err)==0,"repeat cancellation");
+	check(nvprocmonitor(&r,watcher,target,&heap,&ref,err,sizeof err)==0,err);
+	check(p->mailboxwords==10 && p->head==nil, "monitor reserves exactly one notification");
+	check(nvprocsend(&r,watcher,integer(1),err,sizeof err)<0 && strcmp(err,"mailbox_full")==0,
+		"ordinary send cannot consume reserved credit");
+	check(nvprocmonitor(&r,watcher,target,&heap,&ref,err,sizeof err)<0 &&
+		strcmp(err,"mailbox_full")==0, "second registration refused atomically");
+	check(nvprocsteal(&r,nvpidslot(target),1)==0, "place target on remote owner");
+	check(nvprocdispatch(&r,watcher,err,sizeof err)==0 &&
+		nvprocwait(&r,watcher,err,sizeof err)==0 && nvprocoffcpu(&r,watcher)==0,
+		"park watcher off CPU");
+	payload = chain(&heap,4);
+	check(nvprocexitreason(&r,target,NvExit,payload)==1, "exit monitored target");
+	check(nvprocdemonitor(&r,watcher,ref,err,sizeof err)==0,
+		"delivery wins and leaves queued notice intact");
+	check(wakes==1 && p->state==Prrunnable && r.monitors==nil && p->mailboxwords==10 && nvprocpop(&r,watcher,&f,err,sizeof err)==1,
+		"reserved notification delivered once at exact capacity");
+	check(nvtermequal(nvtupleelem(f->root,1),ref)==1 &&
+		nvtupleelem(f->root,3)==nvatom("exit_limited") &&
+		nvtupleelem(f->root,4)==nvatom("system_limit"), "oversized exit fallback");
+	nvfragfree(f);
+	check(p->head==nil && p->mailboxwords==0,"monitor credit released");
+	stale = target;
+	check(nvprocspawn(&r,&target,err,sizeof err)==0 && target!=stale,"reuse target slot");
+	check(nvprocmonitor(&r,watcher,stale,&heap,&ref,err,sizeof err)==0 &&
+		nvprocpop(&r,watcher,&f,err,sizeof err)==1,"stale generation observed immediately");
+	check(nvtupleelem(f->root,2)==stale && nvtupleelem(f->root,3)==nvatom("noproc"),
+		"stale monitor ignores live replacement");
+	nvfragfree(f);
+	check(nvprocmonitor(&r,watcher,target,&heap,&ref,err,sizeof err)==0,err);
+	check(nvprocexit(&r,watcher)==1 && r.monitors==nil,"retiring watcher cancels registration");
+	check(nvprocspawn(&r,&watcher,err,sizeof err)==0 && nvprocexit(&r,target)==1 &&
+		nvprocat(&r,nvpidslot(watcher))->head==nil,"replacement watcher receives no notification");
+	check(nvprocmonitor(&r,watcher,watcher,&heap,&ref,err,sizeof err)==0,err);
+	nvruntimefree(&r);
+	nvheapfree(&heap);
+	check(livefragments==before, "all monitor fragments released after shutdown");
+	print("ok - monitor credit, remote wake, bounded exit, generation reuse and fragment balance\n");
 }
 
 static void
@@ -288,6 +393,100 @@ checktimers(NvRuntime *r)
 	}
 }
 
+enum { WaitArmed, WaitScan, ArmWaiting };
+
+static int
+insertdeadline(NvRuntime *r, NvTerm pid, int path, char *err, int nerr)
+{
+	switch(path){
+	case WaitArmed:
+		return nvprocwait(r, pid, err, nerr);
+	case WaitScan:
+		return nvprocrecvwaitdeadline(r, pid, 100, err, nerr);
+	default:
+		return nvprocarmdeadline(r, pid, integer(5), 100, err, nerr);
+	}
+}
+
+static void
+deadlinegrowfail(int path)
+{
+	NvLimits l;
+	NvRuntime r;
+	NvRunq *q;
+	NvDeadline saved[8], *storage;
+	NvTerm pid, value;
+	NvProcess *p, before;
+	uvlong enqueues, when;
+	char err[128];
+	int i, rc;
+
+	memset(&l, 0, sizeof l);
+	l.maxprocess = nelem(saved)+1;
+	l.maxmailbox = 1024;
+	l.maxmessage = 64;
+	l.maxframe = 64;
+	l.maxtermdepth = NvMaxtermdepth;
+	l.maxduration = 100;
+	l.maxatom = 65536;
+	check(nvruntimeinit(&r, &l, 1, err, sizeof err) == 0, err);
+	q = r.runq[0];
+	for(i=0; i<nelem(saved); i++){
+		check(nvprocspawn(&r, &pid, err, sizeof err) == 0, err);
+		check(nvprocdispatch(&r, pid, err, sizeof err) == 0, err);
+		check(nvprocarmdeadline(&r, pid, integer(20+i), 100, err, sizeof err) == 0, err);
+		check(nvprocwait(&r, pid, err, sizeof err) == 0, err);
+		check(nvprocoffcpu(&r, pid) == 0, "original waiter off cpu");
+	}
+	check(q->ntimer == nelem(saved) && q->ntimer == q->captimer, "full deadline heap");
+	storage = q->timer;
+	memmove(saved, storage, sizeof saved);
+	check(nvprocspawn(&r, &pid, err, sizeof err) == 0, err);
+	check(nvprocdispatch(&r, pid, err, sizeof err) == 0, err);
+	p = nvprocat(&r, nvpidslot(pid));
+	if(path == ArmWaiting){
+		check(nvprocwait(&r, pid, err, sizeof err) == 0, err);
+		check(nvprocoffcpu(&r, pid) == 0, "unarmed waiter off cpu");
+	}else{
+		check(nvprocarmdeadline(&r, pid, integer(5), 100, err, sizeof err) == 0, err);
+		if(path == WaitScan){
+			/* Keep a real unmatched fragment as the exhausted scan cursor. */
+			check(nvprocsend(&r, pid, integer(7), err, sizeof err) == 1, err);
+			check(nvprocrecvbegin(&r, pid, &value, err, sizeof err) == 1, err);
+			check(nvprocrecvnext(&r, pid, &value, err, sizeof err) == 0, err);
+			check(p->scanning && p->scanprev == p->head && p->head != nil, "exhausted scan");
+		}
+	}
+	memmove(&before, p, sizeof before);
+	enqueues = q->enqueues;
+	err[0] = 0;
+	nvallocfail(0);
+	rc = insertdeadline(&r, pid, path, err, sizeof err);
+	nvallocfail(-1);
+	check(rc == -1 && strcmp(err, "system_limit") == 0, "timer realloc must fail");
+	check(memcmp(&before, p, sizeof before) == 0, "failed growth changed process or scan");
+	check(q->timer == storage && q->captimer == nelem(saved) && q->ntimer == nelem(saved) &&
+		memcmp(q->timer, saved, sizeof saved) == 0, "failed growth changed existing timers");
+	check(q->nrunnable == 0 && q->enqueues == enqueues, "failed growth enqueued work");
+	checktimers(&r);
+
+	check(insertdeadline(&r, pid, path, err, sizeof err) == 0, "retry same deadline operation");
+	if(path != ArmWaiting)
+		check(nvprocoffcpu(&r, pid) == 0, "retried waiter off cpu");
+	check(q->ntimer == nelem(saved)+1 && p->state == Prwaiting &&
+		nvprocnextdeadline(&r, 0, &when) && when == 105, "retry installed earliest timer");
+	checktimers(&r);
+	check(nvprocfiredeadlines(&r, 0, 104) == 0 && nvprocfiredeadlines(&r, 0, 105) == 1 &&
+		nvprocfiredeadlines(&r, 0, 105) == 0, "retried deadline fires once at 105");
+	check(q->nrunnable == 1 && q->head == nvpidslot(pid) && q->tail == q->head &&
+		q->enqueues == enqueues+1 && p->state == Prrunnable && p->timerindex == NvNoslot,
+		"retried timer wakes exactly its process");
+	for(i=0; i<nelem(saved); i++)
+		check(nvprocfiredeadlines(&r, 0, 120+i) == 1, "original timer still fires on time");
+	checktimers(&r);
+	nvruntimefree(&r);
+}
+
 static void
 deadlineheap(void)
 {
@@ -423,10 +622,15 @@ main(void)
 	char err[128];
 	int which, rc;
 
+	monitors();
 	mailboxlimits();
 	termdepth();
 	timeouts();
 	deadlineheap();
+	deadlinegrowfail(WaitArmed);
+	deadlinegrowfail(WaitScan);
+	deadlinegrowfail(ArmWaiting);
+	print("ok - deadline heap growth rolls back, retries and fires on all three insertion paths\n");
 
 	nvheapinit(&h, 0);
 

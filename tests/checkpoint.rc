@@ -87,6 +87,5 @@ for(rep in 1 2 3){
 	run multi-$rep-table $root/bench/benchcmp $results/multi-$rep.log
 }
 record 'PASS automated checkpoint; timings and cost flags still need review.'
-record 'OPEN: interactive DEL/no-orphans, deterministic wakeup fixtures, T02 and R4.'
 record 'Send this results directory for review:' $results
 exit ''

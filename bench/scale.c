@@ -168,6 +168,7 @@ main(int argc, char **argv)
 		nsched, workers, iters, headroom, locking, profile, balanced);
 	print("setup: worker capacities %lud..%lud words; quantum 1000; sharded %lud; setup excluded\n", capmin, capmax, sharded);
 
+	nvmachineprepare(s);
 	machine = s;
 	atnotify(interrupt, 1);
 	start = uptime();

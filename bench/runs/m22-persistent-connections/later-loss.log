@@ -1,0 +1,15 @@
+A
+'connection
+${'computed, 2, 21, 8}
+${'accepted, 42, 61}
+scheduler: interrupted
+B
+'connection
+${'computed, 22, 41, 5}
+${'computed, 42, 61, 5}
+${'computed, 62, 81, 4}
+${'computed, 82, 100, 3}
+scheduler: interrupted
+coordinator
+${'unknown, 42, 61}
+${'ok, 25}

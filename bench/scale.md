@@ -1,5 +1,7 @@
 # Multicore scaling diagnostic
 
+M10 closeout: the [R4 record](../milestones/R4-multicore-review.md) links the accepted guest results. The matched pre/post T02 comparison did not reproduce the broad N=1 slowdown. Earlier measurements and their recommendations below describe their individual checkpoints.
+
 This is a diagnostic, not a new runtime policy or a replacement for
 `bench/run.rc multi`. Build with `mk benchmarks`, then from the project root:
 

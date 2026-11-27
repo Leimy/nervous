@@ -1,5 +1,7 @@
 # M10 checkpoint-20674 results
 
+M10 closeout: the [R4 record](../milestones/R4-multicore-review.md) links the accepted guest results. The matched pre/post T02 comparison did not reproduce the broad N=1 slowdown. Earlier measurements and their recommendations below describe their individual checkpoints.
+
 Follow-up: `T02-results.md` reviews checkpoint-779643 after the deadline-heap
 implementation. T02's functional run is now accepted; the additional timing
 increase remains an explicit performance follow-up. This file is the

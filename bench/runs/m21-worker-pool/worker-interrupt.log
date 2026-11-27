@@ -1,0 +1,13 @@
+first worker
+${'accepted, 2, 21}
+scheduler: interrupted
+survivor
+${'computed, 22, 41, 5}
+${'computed, 42, 61, 5}
+${'computed, 62, 81, 4}
+${'computed, 82, 100, 3}
+${'computed, 2, 21, 8}
+scheduler: interrupted
+coordinator
+${'unknown, 2, 21}
+${'ok, 25}

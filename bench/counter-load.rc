@@ -1,0 +1,82 @@
+#!/bin/rc
+# Run from a built Nervous checkout. Fresh result directory, rate, count,
+# repetitions, then optional CPU host. Count must be divisible by eight.
+rfork e
+baseline=0
+if(~ $#* 5 6 && ~ $1 -1){baseline=1; shift}
+if(! ~ $#* 4 5 || ! ~ $1 /*) exit usage
+root=`{pwd}
+work=$1
+rate=$2
+total=$3
+reps=$4
+host=$*(5-)
+if(! awk -v 'r='^$rate -v 't='^$total -v 'n='^$reps 'BEGIN{exit !(r~/^[0-9]+$/ && r>0 && r<=100000 && t~/^[0-9]+$/ && t>=8 && t%8==0 && n~/^[0-9]+$/ && n>0)}') exit arguments
+remote=/tmp/nervous-load-peer-$pid
+mkdir $work && cd $work || exit work
+bin=$root/nervous
+$bin -L $root/lib -c $root/bench/counter-load.nv >program.nvb || exit compile
+awk '$3=="4u"{printf "%s!0",$1;exit}' /net/ipselftab >local.bind
+fn peer {
+    @{cd / && rcpu -h $host -c rc /mnt/term^$work/peer.rc $1 $remote $2} </dev/null
+}
+if(~ $#host 1){
+    @{cd $root && tar czf $work/native.tgz mkfile include/*.h cmd/nervous/*.c cmd/nervous/*.h lib/*.c} &&
+        cp $root/tests/io/dist-peer.rc peer.rc && peer build $work >peer-build.log || exit build
+    echo -n $host^'!0' >bind
+}
+if not cp local.bind bind
+fn stop {
+    if(~ $#client 1){
+        if(test -e /proc/$client) echo -n interrupt >/proc/$client/note
+        wait $client
+    }
+    if(~ $#host 1) peer stop $dir
+    if not if(test -e /proc/$server) echo -n interrupt >/proc/$server/note
+    wait $server
+}
+fn ready {
+    ticks=0
+    while(! test -s $1 || ! grep -s $2 $1){
+        if(~ $ticks $limit){stop; echo failure $dir $remote >[1=2]; exit timeout}
+        ticks=`{echo $ticks + 1 | hoc}
+        sleep 0.25
+    }
+}
+fn trial {
+    mode=$1
+    clients=$2
+    split=$3
+    crash=$4
+    dir=$work/^$rep^'-'^$mode
+    client=()
+    mkdir $dir && cd $dir && cp $work/bind $work/local.bind . || exit setup
+    echo -n >addr
+    if(~ $#host 1){peer start $dir >peer.log >[2=1] &}
+    if not {$bin -p 1 -I -O -D -X $work/program.nvb server <bind >addr >[2]server.log &}
+    server=$apid
+    limit=100
+    ready addr '!'
+    $bin -p 1 -I -O -D -X $work/program.nvb client $clients $split $crash $rate $total <addr >samples >[2]client.log &
+    client=$apid
+    limit=`{awk -v 'n='^$total -v 'r='^$rate 'BEGIN{print int(4*n/r)+160}'}
+    ready client.log load_ok
+    stop
+    if(~ $#host 1){
+        @{cd / && rcpu -h $host -c cp $remote/a.jnl $remote/b.jnl /mnt/term^$dir} </dev/null || exit journals
+    }
+    echo $mode $clients $split $crash $rate $total >config
+    wc -l samples
+    cd $work
+}
+rep=1
+while(! ~ $rep `{echo $reps + 1 | hoc}){
+    if(~ $baseline 1){trial one 1 0 0 || exit trial}
+    if not if(~ `{echo $rep % 2 | hoc} 1){
+        trial one 1 0 0 && trial shared 2 0 0 && trial split 2 1 0 && trial crash 2 1 1 || exit trial
+    }
+    if not {trial crash 2 1 1 && trial split 2 1 0 && trial shared 2 0 0 && trial one 1 0 0 || exit trial}
+    rep=`{echo $rep + 1 | hoc}
+}
+if(~ $#host 1){peer clean $work && rm native.tgz peer.rc || exit cleanup}
+exit ''

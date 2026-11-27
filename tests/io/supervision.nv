@@ -1,0 +1,112 @@
+import supervised_counter;
+import io;
+import tcp;
+import node;
+
+fn running(s,g){receive {${'running,s,g,c,l} => ${c,l}; after 5000000000 => exit 'no_ready}}
+fn ended(p,w,k,d){
+    receive {${'down,w,p,k,d} => 'ok; after 5000000000 => exit 'not_joined}
+}
+fn lifecycle(files){
+    ${s,w}=spawn_monitor supervised_counter.run(self,'none,files,"local.journal",250000000,'fail_init);
+    receive {${'init_down,s,0,'exit,'init_failed} => 'ok; after 5000000000 => exit 'missing_init_failure};
+    ${first,l}=running(s,1);
+    lw=monitor(l);
+    receive {${'budget_reset,s} => 'ok; after 5000000000 => exit 'budget_stuck};
+    first ! 'fault;
+    ${second,l}=running(s,2);
+    'true=first!=second;
+    s ! 'shutdown; ended(s,w,'normal,'none);
+    ended(l,lw,'normal,'none);
+    exhaust(files);
+    teardown(files,'shutdown,'normal,'none);
+    teardown(files,'crash_supervisor,'fault,'divide_by_zero);
+    'ok
+}
+fn exhaust(files){
+    ${s,w}=spawn_monitor supervised_counter.run(self,'none,files,"budget.journal",30000000000,'fail_init);
+    ${c,l}=running(s,1); lw=monitor(l);
+    c ! 'fault; ended(s,w,'exit,'restart_limit); ended(l,lw,'normal,'none)
+}
+fn teardown(files,op,k,d){
+    ${s,w}=spawn_monitor supervised_counter.run(self,'none,files,"teardown.journal",10000000000,'healthy);
+    ${c,l}=running(s,0); cw=monitor(c); lw=monitor(l);
+    s ! op;
+    ended(s,w,k,d); ended(c,cw,'normal,'none); ended(l,lw,'normal,'none)
+}
+fn server(input,output,files){
+    ${'ok,addr}=tcp.readaddress(input);
+    h=node.start(files,"counter@server",addr,output);
+    ${s,w}=spawn_monitor supervised_counter.run(self,h,files,"updates.journal",30000000000,'healthy);
+    ${a,l}=running(s,0); eprint('initial_ready);
+    ${b,l}=running(s,1); eprint('replacement_ready);
+    'true=a!=b;
+    cutgate(files,1000);
+    ${1,1}=inspect(b); 1=inspect(l); eprint('same_children);
+    s ! 'shutdown;
+    ended(s,w,'normal,'none);
+    'ok=io.iowriteall(output,"server_ok")
+
+}
+fn bind(files){
+    ${'ok,fd}=io.ioopen(files,"local.bind",'read);
+    ${'ok,b}=io.ioread(fd,128); 'ok=io.ioclose(fd); b
+}
+fn session(h,addr,0){exit 'connect_timeout}
+fn session(h,addr,left){
+    match node.connect(h,"counter@server",addr){
+        ${'ok,s,_} => s;
+        _ => receive {'stop => exit 'stop; after 50000000 => session(h,addr,left-1)}
+    }
+}
+fn acquire(s,name,0){exit 'missing_child}
+fn acquire(s,name,left){
+    match node.lookup_monitor(s,name){
+        ${'ok,p,w} => ${p,w};
+        ${'error,'noproc} => receive {'stop => exit 'stop; after 50000000 => acquire(s,name,left-1)}
+    }
+}
+fn channel(w){${'ok,p,_}=node.open_monitored(w,self); p}
+fn ask(p,msg){
+    p ! msg;
+    receive {${'remote,p,v} => v; after 5000000000 => exit 'no_reply}
+}
+fn crash(s,log){
+    ${w,r}=acquire(s,"counter",60); c=channel(w);
+    ${0,0}=ask(c,"state");
+    1=ask(log,"tick");
+    c ! "commit_crash";
+    receive {
+        ${'down,r,w,'exit,${'remote_down,'fault,_}} => 'ok;
+        ${'remote,c,_} => exit 'unexpected_reply;
+        after 5000000000 => exit 'missing_fault
+    };
+    ${'error,'noproc}=node.open_monitored(w,self);
+    1=ask(log,"count");
+    receive {${'down,r,w,_,_} => exit 'duplicate; ${'remote,c,_} => exit 'unexpected_reply; after 0 => 'ok}
+}
+fn arm(s){
+    ${w,r}=acquire(s,"counter",60); c=channel(w);
+    ${1,1}=ask(c,"state");
+    eprint('cut_ready);
+    receive {${'down,r,w,'exit,'noconnection} => 'ok; after 15000000000 => exit 'cut_timeout}
+}
+fn inspect(p){
+    r=mkref; p ! ${'inspect,self,r};
+    receive {${r,v} => v; after 5000000000 => exit 'child_lost}
+}
+fn cutgate(files,0){exit 'no_cut_signal}
+fn cutgate(files,left){
+    match io.ioopen(files,"disconnected",'read){
+        ${'ok,fd} => io.ioclose(fd);
+        _ => receive {'stop => exit 'stop; after 25000000 => cutgate(files,left-1)}
+    }
+}
+fn client(input,output,files){
+    ${'ok,addr}=tcp.readaddress(input);
+    h=node.start(files,"observer@client",bind(files),'none);
+    s=session(h,addr,80);
+    ${lw,_}=acquire(s,"logger",60); log=channel(lw);
+    crash(s,log); arm(s); eprint('observer_disconnected);
+    eprint('supervision_ok)
+}

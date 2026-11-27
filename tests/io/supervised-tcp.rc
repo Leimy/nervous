@@ -1,0 +1,57 @@
+#!/bin/rc
+rfork e
+root=$1
+work=$2/supervised-tcp
+mkdir $work && cd $work || exit setup
+awk '$3=="4u"{printf "%s!0",$1; exit}' /net/ipselftab >address
+test -s address || exit no-local-ipv4
+echo '#!/bin/rc' >launch
+echo 'rfork s' >>launch
+echo 'exec $*' >>launch
+chmod +x launch || exit wrappers
+src=$root/examples/tcp_driver.nv
+$root/nervous -L $root/lib -c $src >server.nvb || exit compile
+fn check {
+	kind=$1
+	entry=$kind
+	driverarg=journal
+	timing=()
+	probe=()
+	if(~ $entry timed){
+		timing=(1 1000000000)
+		probe=(timed)
+	}
+	if(~ $kind frames){
+		entry=timed
+		timing=(0 1000000000 2000000000)
+		probe=(frames)
+		driverarg=frames
+	}
+	echo '#!/bin/rc' >driver
+	echo exec $root/tests/port/driver $driverarg >>driver
+	chmod +x driver || exit driver-wrapper
+	echo -n >accepted
+	echo -n >bound
+	if(test -e driver.pid) rm driver.pid
+	args=(-X server.nvb)
+	if(~ $mode -r) args=(-L $root/lib -r $src)
+	./launch $root/nervous -p $n -I -O -D -P $args $entry $timing <address >bound >[2]server.err &
+	vm=$apid
+	if(! $root/tests/io/tcpprobe $vm $n $probe){
+		if(test -e /proc/$vm) echo -n interrupt >/proc/$vm/note
+		wait $vm
+		cat server.err >[1=2]
+		exit tcp-service
+	}
+	wait $vm
+	grep -s interrupted server.err || exit missing-interrupt
+	echo ok - supervised TCP server $kind $mode schedulers $n
+}
+for(n in 1 2 4){
+	for(mode in -r -X){
+		check main || exit main
+		check timed || exit timed
+		check frames || exit frames
+	}
+}
+exit ''

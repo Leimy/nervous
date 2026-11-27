@@ -28,8 +28,8 @@ static void
 makemodule(NvModule *m, NvFunc *f, NvInsn *insn, NvConst *k)
 {
 	memset(m, 0, sizeof *m);
-	memset(f, 0, 12*sizeof *f);
-	memset(insn, 0, 71*sizeof *insn);
+	memset(f, 0, 14*sizeof *f);
+	memset(insn, 0, 76*sizeof *insn);
 	memset(k, 0, 11*sizeof *k);
 	k[0].kind = Kint;
 	k[0].ival = 42;
@@ -244,9 +244,25 @@ makemodule(NvModule *m, NvFunc *f, NvInsn *insn, NvConst *k)
 	insn[69].op = Oloadk; insn[69].a = 1; insn[69].b = 6;
 	insn[70].op = Oreturn; insn[70].a = 1;
 
+	/* Send 'take to the PID in the entry argument. */
+	f[12].name = "waker";
+	f[12].nreg = 3;
+	f[12].ninsn = 3;
+	f[12].insn = &insn[71];
+	insn[71].op = Oloadk; insn[71].a = 1; insn[71].b = 4;
+	insn[72].op = Osend; insn[72].a = 2; insn[72].b = 0; insn[72].c = 1;
+	insn[73].op = Oreturn; insn[73].a = 2;
+
+	f[13].name = "ownerprobe";
+	f[13].nreg = 2;
+	f[13].ninsn = 2;
+	f[13].insn = &insn[74];
+	insn[74].op = Oself; insn[74].a = 1;
+	insn[75].op = Oreturn; insn[75].a = 1;
+
 	m->nconst = 11;
 	m->konst = k;
-	m->nfunc = 12;
+	m->nfunc = 14;
 	m->func = f;
 }
 
@@ -407,6 +423,254 @@ multideadlines(NvModule *m, NvLimits *limits, NvTerm arg)
 	print("ok - per-owner deadlines complete with real scheduler procs in both lock modes at N=1/2/4\n");
 }
 
+/* Static storage is shared by the two RFMEM scheduler procs. The two
+ * barriers order the send; the timeout only bounds a broken handshake. */
+static struct {
+	long ready, sent;
+	int credit;
+	int (*send)(NvExec *, NvTerm, NvTerm, char *, int);
+} window;
+
+static void
+holdidle(NvScheduler *s, NvSched *sc)
+{
+	sc->beforewait = nil;
+	semrelease(&window.ready, 1);
+	if(tsemacquire(&window.sent, 5000) == 1)
+		window.credit = *sc->sem;
+	/* No other work can finish the machine while this root is waiting.
+	 * On failure, interrupt so we can join both procs and report it. */
+	if(window.credit != 1)
+		nvmachineinterrupt(s);
+}
+
+static int
+sendinwindow(NvExec *e, NvTerm pid, NvTerm value, char *err, int nerr)
+{
+	int rc;
+
+	if(tsemacquire(&window.ready, 5000) != 1){
+		snprint(err, nerr, "idle barrier timed out");
+		return -1;
+	}
+	rc = window.send(e, pid, value, err, nerr);
+	semrelease(&window.sent, 1);
+	return rc;
+}
+
+static void
+idlewake(NvModule *m, NvLimits *limits, NvTerm arg)
+{
+	NvScheduler *s;
+	NvTerm receiver, sender;
+	char err[128];
+	int mode, state;
+
+	for(mode = 0; mode <= 1; mode++){
+		s = mallocz(sizeof *s, 1);
+		check(s != nil, "idle/wake allocation");
+		check(nvschedinit(s, m, limits, 90, 20, err, sizeof err) == 0, err);
+		check(nvschedsetnsched(s, 2, err, sizeof err) == 0, err);
+		s->sharded = mode;
+		check(nvschedspawnroot(s, "receiver", arg, &receiver, err, sizeof err) == 0, err);
+		check(nvschedstep(s, err, sizeof err) == NvSchedProgress &&
+			nvprocat(&s->runtime, nvpidslot(receiver))->state == Prwaiting,
+			"idle/wake root must be waiting for a message");
+		check(nvschedspawn(s, "waker", receiver, &sender, err, sizeof err) == 0, err);
+		check(nvprocsteal(&s->runtime, nvpidslot(sender), 1) == 0, "place remote sender");
+		memset(&window, 0, sizeof window);
+		window.send = s->host.send;
+		s->host.send = sendinwindow;
+		s->sched[0]->beforewait = holdidle;
+		state = nvmachinerun(s, err, sizeof err);
+		check(window.credit == 1, "remote send must deposit a credit before idle wait");
+		check(state == NvSchedDone && s->rootstate == NvRootDone &&
+			s->rootvalue != nil && nvtermkind(s->rootvalue->root) == Vatom &&
+			strcmp(nvtermatom(s->rootvalue->root), "take") == 0,
+			"woken root must dispatch and consume the remote message");
+		check(s->sched[1]->wakessent == 1 && s->sched[0]->wakesrecv >= 1 &&
+			s->completed == 2 && s->faulted == 0 && s->runtime.nlive == 0,
+			"idle/wake credit and completion accounting");
+		nvschedfree(s);
+		free(s);
+	}
+	print("ok - remote wake between idle commit and semaphore wait resumes receiver in both lock modes\n");
+}
+
+/* The FIFO probe runs on the receiver's owner before the receiver can
+ * rescan. Its host callback is outside all runtime locks. The remote
+ * waker calls the real send and inspects the queue before releasing the
+ * owner. Neither barrier bisects a scheduler critical section. */
+static struct {
+	long ready, sent;
+	Testclock clock;
+	ulong slot;
+	uvlong enqueues, deadline;
+	int timerfirst, beforeok, afterok;
+	int (*self)(NvExec *, NvTerm *, char *, int);
+	int (*send)(NvExec *, NvTerm, NvTerm, char *, int);
+} race;
+
+static int
+queuedonce(NvScheduler *s)
+{
+	NvRunq *q;
+	NvProcess *p;
+
+	q = s->runtime.runq[0];
+	p = nvprocat(&s->runtime, race.slot);
+	return p->owner == 0 && p->state == Prrunnable && !p->oncpu &&
+		!p->pendingwake && p->hasdeadline && p->deadline == race.deadline &&
+		q->ntimer == 0 && p->timerindex == NvNoslot &&
+		q->enqueues == race.enqueues+1 && q->nrunnable == 1 &&
+		q->head == race.slot && q->tail == race.slot &&
+		p->runprev == NvNoslot && p->runnext == NvNoslot;
+}
+
+static int
+ownerprobe(NvExec *e, NvTerm *pid, char *err, int nerr)
+{
+	NvScheduler *s;
+	NvRunq *q;
+	NvProcess *p;
+
+	s = e->host->aux;
+	q = s->runtime.runq[0];
+	p = nvprocat(&s->runtime, race.slot);
+	if(race.timerfirst)
+		race.beforeok = queuedonce(s) && s->sched[0]->timerwakes == 1;
+	else{
+		race.beforeok = p->state == Prwaiting && p->timerindex == 0 &&
+			q->ntimer == 1 && q->nrunnable == 0 && q->enqueues == race.enqueues;
+		/* Deadline becomes due during this quantum. The remote send
+		 * takes the gate before the owner's next pre-dispatch poll. */
+		race.clock.now = race.deadline;
+	}
+	semrelease(&race.ready, 1);
+	if(tsemacquire(&race.sent, 5000) != 1){
+		snprint(err, nerr, "timer/send: remote send did not finish");
+		nvmachineinterrupt(s);
+		return -1;
+	}
+	return race.self(e, pid, err, nerr);
+}
+
+static int
+remotesend(NvExec *e, NvTerm pid, NvTerm value, char *err, int nerr)
+{
+	NvScheduler *s;
+	NvSched *sc;
+	int rc;
+
+	s = e->host->aux;
+	sc = e->sched;
+	if(tsemacquire(&race.ready, 5000) != 1){
+		snprint(err, nerr, "timer/send: owner did not reach probe");
+		nvmachineinterrupt(s);
+		return -1;
+	}
+	rc = race.send(e, pid, value, err, nerr);
+	race.afterok = sc->index == 1 && queuedonce(s) &&
+		s->sched[0]->timerwakes == race.timerfirst;
+	semrelease(&race.sent, 1);
+	return rc;
+}
+
+static void
+timersend(NvModule *m, NvLimits *limits, NvTerm arg)
+{
+	NvScheduler *s;
+	NvTerm root, helper, sender;
+	NvProcess *p;
+	NvClock clock;
+	char err[128];
+	int mode, first, state;
+
+	for(mode = 0; mode <= 1; mode++)
+		for(first = 0; first <= 1; first++){
+			memset(&race, 0, sizeof race);
+			race.timerfirst = first;
+			s = mallocz(sizeof *s, 1);
+			check(s != nil, "timer/send allocation");
+			check(nvschedinit(s, m, limits, 95, 20, err, sizeof err) == 0, err);
+			check(nvschedsetnsched(s, 2, err, sizeof err) == 0, err);
+			s->sharded = mode;
+			clock.aux = &race.clock;
+			clock.now = tcnow;
+			clock.wait = tcwait;
+			nvschedsetclock(s, &clock);
+			check(nvschedspawnroot(s, "timedreceiver", arg, &root, err, sizeof err) == 0, err);
+			check(nvschedstep(s, err, sizeof err) == NvSchedProgress, "block timed receiver");
+			race.slot = nvpidslot(root);
+			p = nvprocat(&s->runtime, race.slot);
+			check(p->state == Prwaiting && p->timerindex == 0 &&
+				p->hasdeadline && p->deadline > race.clock.now, "arm indexed deadline");
+			race.deadline = p->deadline;
+			check(nvschedspawn(s, "ownerprobe", arg, &helper, err, sizeof err) == 0, err);
+			check(nvschedspawn(s, "waker", root, &sender, err, sizeof err) == 0, err);
+			check(nvprocsteal(&s->runtime, nvpidslot(sender), 1) == 0, "place remote waker");
+			race.enqueues = s->runtime.runq[0]->enqueues;
+			race.self = s->host.self;
+			race.send = s->host.send;
+			s->host.self = ownerprobe;
+			s->host.send = remotesend;
+			if(first)
+				race.clock.now = race.deadline;
+			state = nvmachinerun(s, err, sizeof err);
+			check(race.beforeok, "timer/send: unexpected queue state before remote send");
+			check(race.afterok, "timer/send: expected one enqueue and an unindexed deadline");
+			check(state == NvSchedDone && s->completed == 3 && s->faulted == 0 &&
+				s->runtime.nlive == 0 && s->runtime.nsent == 1 && s->runtime.ndropped == 0 &&
+				s->sched[0]->timerwakes == first, "timer/send completion accounting");
+			check(s->rootstate == NvRootDone && s->rootvalue != nil &&
+				nvtermkind(s->rootvalue->root) == Vatom &&
+				strcmp(nvtermatom(s->rootvalue->root), "take") == 0,
+				"timer/send: matching message wins the rescan");
+			nvschedfree(s);
+			free(s);
+			print("ok - %s first, %s lock: one enqueue, no timer index, matching message taken\n",
+				first ? "timer" : "send", mode ? "sharded" : "global");
+		}
+}
+
+/* Force the same live PID through repeated transfers, independent of the
+ * kernel's scheduling choices; the evidence runner also measures real steals. */
+static void
+relay(NvModule *m, NvLimits *limits, NvTerm arg)
+{
+	NvScheduler *s;
+	NvTerm pid;
+	NvProcess *p;
+	NvExec *exec;
+	NvFrag *message;
+	int i, owner;
+	char err[128];
+
+	s = mallocz(sizeof *s, 1);
+	check(s != nil, "relay allocation");
+	check(nvschedinit(s, m, limits, 101, 20, err, sizeof err) == 0, err);
+	check(nvschedsetnsched(s, 4, err, sizeof err) == 0, err);
+	check(nvschedspawnroot(s, "receiver", arg, &pid, err, sizeof err) == 0, err);
+	check(nvprocsend(&s->runtime, pid, nvatom("take"), err, sizeof err) == 1, err);
+	p = nvprocat(&s->runtime, nvpidslot(pid));
+	exec = p->exec;
+	message = p->head;
+	for(i = 1; i <= 127; i++){
+		owner = i%4;
+		check(nvprocsteal(&s->runtime, nvpidslot(pid), owner) == 0, "relay transfer");
+		check(p->owner == owner && p->generation == nvpidgeneration(pid) &&
+			p->exec == exec && p->head == message &&
+			s->sched[(i-1)%4]->runq->nrunnable == 0 &&
+			s->sched[owner]->runq->head == nvpidslot(pid), "relay identity/ownership");
+	}
+	check(nvmachinerun(s, err, sizeof err) == NvSchedDone && s->completed == 1 &&
+		s->rootvalue != nil && nvtermequal(s->rootvalue->root, nvatom("take")) == 1,
+		"transferred receiver consumes original message");
+	nvschedfree(s);
+	free(s);
+	print("ok - 127 owner transfers preserve PID, execution heap and queued message\n");
+}
+
 /* Heap placed: the probe proc must not touch its parent's private stack. */
 typedef struct Shardprobe Shardprobe;
 struct Shardprobe {
@@ -417,19 +681,78 @@ struct Shardprobe {
 	char err[128];
 };
 
+/* A one-instruction quantum ends with the spawn. The child is next in
+ * FIFO order and exits before the parent can execute another bytecode. */
+static void
+atomicspawn(NvLimits limits, NvTerm arg)
+{
+	NvScheduler s;
+	NvModule m;
+	NvFunc f[2];
+	NvInsn code[3];
+	NvConst target;
+	NvTerm root, pair, child, ref, notice;
+	NvProcess *parent;
+	char err[128];
+
+	memset(&m, 0, sizeof m);
+	memset(f, 0, sizeof f);
+	memset(code, 0, sizeof code);
+	memset(&target, 0, sizeof target);
+	m.func = f; m.nfunc = 2;
+	m.konst = &target; m.nconst = 1;
+	target.kind = Kfunc; target.text = "child";
+	f[0].name = "parent"; f[0].nreg = 2; f[0].insn = code; f[0].ninsn = 2;
+	code[0].op = Ospawnmonitor; code[0].a = 1;
+	code[1].op = Oreturn; code[1].a = 1;
+	f[1].name = "child"; f[1].nreg = 1; f[1].insn = code+2; f[1].ninsn = 1;
+	code[2].op = Oexit; /* immediately exit with the argument tuple */
+
+	check(nvschedinit(&s,&m,&limits,1,1,err,sizeof err)==0, err);
+	check(nvschedspawnroot(&s,"parent",arg,&root,err,sizeof err)==0, err);
+	check(nvschedstep(&s,err,sizeof err)==NvSchedProgress, "atomic spawn dispatch");
+	parent = nvprocat(&s.runtime,nvpidslot(root));
+	pair = REG(parent->exec,1);
+	check(nvtermkind(pair)==Vtuple && nvtuplelen(pair)==2, "spawn_monitor result pair");
+	child = nvtupleelem(pair,0);
+	ref = nvtupleelem(pair,1);
+	check(nvtermkind(child)==Vpid && nvtermkind(ref)==Vref && s.runtime.monitors!=nil,
+		"monitor installed at spawn instruction boundary");
+	check(nvschedstep(&s,err,sizeof err)==NvSchedProgress && s.exited==1 &&
+		parent->exec->reductions==1 && s.runtime.nlive==1, "child exits before parent resumes");
+	check(parent->head!=nil && parent->head==parent->tail, "exactly one queued outcome");
+	notice = parent->head->root;
+	check(nvtuplelen(notice)==5 && nvtupleelem(notice,0)==nvatom("down") &&
+		nvtermequal(nvtupleelem(notice,1),ref)==1 && nvtupleelem(notice,2)==child &&
+		nvtupleelem(notice,3)==nvatom("exit") && nvtermequal(nvtupleelem(notice,4),arg)==1,
+		"immediate child outcome retains pid, ref and exit payload");
+	nvschedfree(&s);
+
+	limits.maxmailbox = 9; /* a monitor needs ten words */
+	check(nvschedinit(&s,&m,&limits,1,1,err,sizeof err)==0, err);
+	check(nvschedspawnroot(&s,"parent",arg,&root,err,sizeof err)==0, err);
+	check(nvschedstep(&s,err,sizeof err)==NvSchedProgress && s.rootfaultreason==nvatom("mailbox_full") &&
+		s.runtime.nlive==0 && s.runtime.monitors==nil && s.exited==0 &&
+		nvschedstep(&s,err,sizeof err)==NvSchedDone, "registration failure retracts undispatched child");
+	nvschedfree(&s);
+	print("ok - atomic monitored spawn delivers immediate exit before parent resumes and rolls back on refusal\n");
+}
+
 void
 main(void)
 {
 	/* Read-only bytecode shared by the multicore checks below. */
 	static NvModule module;
-	static NvFunc func[12];
-	static NvInsn insn[71];
+	static NvFunc func[14];
+	static NvInsn insn[76];
 	static NvConst konst[11];
 	NvLimits limits;
 	NvScheduler sched, *multi;
 	Shardprobe *probe;
 	static NvHeap hostheap;
-	NvTerm arg, p1, p2, msg, pid[8];
+	NvTerm arg, p1, p2, msg, pid[8], reason;
+	NvFrag *result;
+	char longreason[180];
 	NvExec *e1, *e2;
 	NvProcess *parent, *child;
 	Testclock tc;
@@ -454,6 +777,7 @@ main(void)
 	limits.maxatom = 65536;
 	limits.gcoffload = 0;
 
+	atomicspawn(limits,arg);
 	insn[0].a = 99;
 	check(nvschedinit(&sched, &module, &limits, 1, 1, err, sizeof err) < 0, "scheduler rejects invalid module");
 	insn[0].a = 0;
@@ -535,11 +859,39 @@ main(void)
 		nvtermkind(sched.rootvalue->root) == Vint && nvtermint(sched.rootvalue->root) == 42, "root return value retained after reap");
 	check(nvschedstep(&sched, err, sizeof err) == NvSchedDone, "root return scheduler done");
 	nvschedfree(&sched);
+	/* A module reason may exceed the legacy CLI diagnostic buffer. */
+	memset(longreason, 'z', sizeof longreason-1);
+	longreason[sizeof longreason-1] = 0;
+	konst[1].text = longreason;
+	konst[1].atom = NvNil;
+	limits.gcstress = 1;
 	check(nvschedinit(&sched, &module, &limits, 7, 10, err, sizeof err) == 0, err);
 	check(nvschedspawnroot(&sched, "boom", arg, &p1, err, sizeof err) == 0, "spawn faulting root");
-	check(nvschedstep(&sched, err, sizeof err) == NvSchedProgress && sched.rootstate == NvRootFault && strcmp(sched.rootfault, "boom") == 0, "root fault retained after reap");
+	check(nvschedstep(&sched, err, sizeof err) == NvSchedProgress && sched.rootstate == NvRootFault && strncmp(sched.rootfault, longreason, sizeof sched.rootfault-1) == 0, "root fault retained after reap");
+	check(nvschedspawn(&sched, "badtimeoutreceiver", arg, &p2, err, sizeof err)==0, err);
+	while((state=nvschedstep(&sched, err, sizeof err))==NvSchedProgress)
+		;
+	check(state==NvSchedDone && sched.runtime.nlive==0 && sched.faulted==2 &&
+		sched.lastfaultreason==nvatom("bad_timeout") && sched.rootfaultreason==konst[1].atom,
+		"later child fault leaves the root atom intact");
+	reason=sched.rootfaultreason;
 	nvschedfree(&sched);
+	check(nvtermkind(reason)==Vatom && strcmp(nvtermatom(reason),longreason)==0,
+		"untruncated module reason survives machine teardown");
+	check(nvexecutereason(nil,&module,"boom",arg,0,10,0,1,&result,&p2,err,sizeof err)<0 &&
+		result==nil && p2==reason && strlen(err)==sizeof err-1,
+		"standalone and scheduled failure agree on full atom and bounded text");
+	check(nvexecutereason(nil,&module,"loop",arg,0,1,0,0,&result,&p2,err,sizeof err)<0 &&
+		p2==nvatom("reduction_limit"), "standalone limit reason");
+	check(nvexecutereason(nil,&module,"done",arg,0,10,0,1,&result,&p2,err,sizeof err)==0 &&
+		p2==NvNil, "standalone success clears previous fault");
+	nvfragfree(result);
+	konst[1].text = "boom";
+	konst[1].atom = NvNil;
+	limits.gcstress = 0;
+	print("ok - first-class fault atoms survive child completion and teardown\n");
 	check(nvschedinit(&sched, &module, &limits, 8, 10, err, sizeof err) == 0, err);
+	check(sched.rootfaultreason==NvNil && sched.lastfaultreason==NvNil, "fresh machine has no retained faults");
 	check(nvschedspawnroot(&sched, "exiter", arg, &p1, err, sizeof err) == 0, "spawn exiting root");
 	check(nvschedstep(&sched, err, sizeof err) == NvSchedProgress && sched.rootstate == NvRootExit && sched.rootvalue != nil &&
 		nvtermkind(sched.rootvalue->root) == Vatom && strcmp(nvtermatom(sched.rootvalue->root), "boom") == 0,
@@ -730,6 +1082,9 @@ main(void)
 
 	deadlineunderload(&module, &limits, arg);
 	multideadlines(&module, &limits, arg);
+	relay(&module, &limits, arg);
+	idlewake(&module, &limits, arg);
+	timersend(&module, &limits, arg);
 
 	/* A bounded cross-proc probe: scheduler 0 must dispatch/yield while
 	 * both the machine gate and scheduler 1's shard are held. Fork BEFORE

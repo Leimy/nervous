@@ -15,6 +15,8 @@ The formatter never overwrites its input. Redirect output to a new file and insp
 
 ## Layout
 
+Imports appear before the functions, one `import name;` per line. Exported declarations start with `export fn`. Qualified calls retain the spelling `module.function(args)`.
+
 Each function clause is its own declaration, `fn name(patterns) {` on one line, body indented, `}` alone. Clauses of one function are consecutive declarations separated by an empty line like any other declarations.
 
 Inside a block, expressions are separated by `;` except after a block-like expression (`{...}`, `match`, `receive`, `if`), which closes with its own brace and takes no `;`. The final expression never takes one.
@@ -44,3 +46,5 @@ Binary aggregates (D076) print as `<<seg, seg>>` with no space inside the bracke
 Line comments are retained as ordered AST trivia and emitted in canonical `//` form. Comments keep their text and order, but formatting may relocate an end-of-line comment to its own line before the next syntactic node. This avoids binding documentation to unreliable whitespace while preserving it losslessly.
 
 An in-place mode remains deferred until automated parse-format-parse and comment-preservation tests run as part of the normal test suite.
+
+The formatter preserves the spelling of a double-quoted string, including escapes. It leaves readable paths and arguments quoted in expressions and patterns.

@@ -21,16 +21,29 @@ nvexecute(Biobuf *trace, NvModule *module, char *entry, NvTerm arg, int traceon,
 int
 nvexecutelimits(Biobuf *trace, NvModule *module, char *entry, NvTerm arg, int traceon, vlong limit, uvlong maxheap, int gcstress, NvFrag **result, char *err, int nerr)
 {
+	return nvexecutereason(trace, module, entry, arg, traceon, limit, maxheap, gcstress, result, nil, err, nerr);
+}
+
+int
+nvexecutereason(Biobuf *trace, NvModule *module, char *entry, NvTerm arg, int traceon, vlong limit, uvlong maxheap, int gcstress, NvFrag **result, NvTerm *reason, char *err, int nerr)
+{
+	char startup[128];
 	NvExec exec;
 	int state;
 
 	*result = nil;
+	if(reason != nil)
+		*reason = NvNil;
 	if(limit < 0){
 		snprint(err, nerr, "bad reduction limit");
 		return -1;
 	}
-	if(nvexecinit(&exec, module, entry, arg, maxheap, trace, traceon, err, nerr) < 0)
+	if(nvexecinit(&exec, module, entry, arg, maxheap, trace, traceon, startup, sizeof startup) < 0){
+		if(reason != nil)
+			*reason = nvatomlookup(startup);
+		snprint(err, nerr, "%s", startup);
 		return -1;
+	}
 	exec.gcstress = gcstress;
 	state = nvexecruninline(&exec, limit);
 	if(state == NvDone){
@@ -39,6 +52,8 @@ nvexecutelimits(Biobuf *trace, NvModule *module, char *entry, NvTerm arg, int tr
 		nvexecfree(&exec);
 		return 0;
 	}
+	if(reason != nil)
+		*reason = state == NvYield ? nvatomlookup("reduction_limit") : exec.faultreason;
 	if(state == NvYield)
 		snprint(err, nerr, "reduction_limit");
 	else if(state == NvExit)

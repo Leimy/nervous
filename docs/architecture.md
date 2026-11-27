@@ -1,6 +1,6 @@
 # Nervous Architecture
 
-A high-level map of how the pieces fit together, with pointers to the decisions that settle each part. This file summarizes; it does not decide. `docs/semantics.md` is the normative language contract, `docs/decisions.md` (D001-D090) the normative design record, and `STATUS.md`'s "Current implementation map" the file-level map of the source. On any conflict those win.
+A high-level map of how the pieces fit together, with pointers to the decisions that settle each part. This file summarizes; it does not decide. `docs/semantics.md` is the normative language contract, `docs/decisions.md` (D001–D104) the normative design record, and `STATUS.md`'s "Current implementation map" the file-level map of the source. On any conflict those win.
 
 ## System Overview
 
@@ -19,6 +19,9 @@ Everything that crosses between schedulers is in shared memory: the process tabl
 | **Runtime** | Tagged terms, heaps, fragments, pattern matcher, process table, mailboxes | `lib/value.c`, `lib/alloc.c`, `lib/pattern.c`, `lib/process.c` |
 | **Collector** | Per-process Cheney copier, inline or off-process | `lib/gc.c`, `lib/sched.c` |
 | **Scheduler** | N scheduler procs with owner-local shards and an all-shard structural gate; per-owner FIFO and indexed deadline queues, stealing, idle/wake protocol, termination, collection triggers, host callbacks (`print`, `eprint`, process intrinsics) | `lib/sched.c`, `lib/process.c` |
+| **Source linker** | Resolves imports and exported names, includes each module once in the bytecode | `cmd/nervous/modules.c` |
+| **Message I/O** | Local device PIDs, file handles, TCP and framed port calls. Scheduler zero publishes helper completions. A port supervisor collects the direct driver’s wait status for the opener. | `lib/sched.c`, `lib/port.c`, `lib/io.nv`, `lib/tcp.nv`, `lib/port.nv` |
+| **Driver service** | Stable client PID, one request in flight, bounded replacement and generation-specific events | `lib/port_service.nv`, `lib/port.nv` |
 | **CLI** | `nervous(1)`: format, compile, run from source (`-r`) or saved bytecode (`-X`) | `cmd/nervous/main.c`, `man/1/nervous` |
 
 ### Data Flow
@@ -56,7 +59,7 @@ Terms are immutable, so copying a term inside a process copies one word. Equalit
 - **Runtime locking.** Local dispatch/receive/timers/GC use the owner's shard. Structural/cross-owner operations take the machine gate then all shards ascending, release reverse. Never upgrade a held local shard. No runtime lock across interpretation, blocking waits, rfork or a collection body. N=1 skips locking unless forced; sharded=0 provides the single-global-lock diagnostic control. This does not guarantee unchanged N=1 performance; see `../bench/T02-results.md`.
 - **FIFO run queues,** one per scheduler. Dispatch takes the head of its own queue, and every transition into `runnable` appends at the owner's tail (D059, D083).
 - **Process states:** `runnable`, `running`, `waiting`, `exited`, `retired` (D041).
-- **Idle and termination.** Before sleeping a scheduler re-checks its own queue, tries to steal, sets its idle bit, and `tsemacquire`s bounded by its nearest deadline or the collector wait; a waker that sees the bit `semrelease`s. The scheduler whose idle transition makes every scheduler idle with nothing runnable, no collector outstanding and no deadline armed declares deadlock; `nlive == 0` declares completion (D085).
+- **Idle and termination.** Before sleeping a scheduler re-checks its own queue, tries to steal, sets its idle bit, and `tsemacquire`s bounded by its nearest deadline or the collector wait; a waker that sees the bit `semrelease`s. The scheduler whose idle transition makes every scheduler idle with nothing runnable, no collector outstanding, no deadline armed and no pending native I/O or driver exit to deliver declares deadlock; `nlive == 0` declares completion (D085).
 - **Deadlines (D084, accepted T02).** Absolute receive deadlines live in process slots; an indexed min-heap on each runtime-owned NvRunq holds its armed waiting processes. Expiry is checked before every dispatch, not only at idle. Wake removes the index, retains the deadline for message-first rescan; a later wait indexes the current owner. Idle sleeps to the heap minimum, termination checks heap emptiness. Runtime maxduration is authoritative. This guarantees scheduling-boundary eligibility, not hard wall-time execution of a timeout body.
 - **Output** takes a separate `iolock` per line and is never held with the runtime lock (D086).
 - **Off-process collection.** A heap at or above the `gcoffload` threshold is collected by a forked proc while other processes run. The scheduler skips that process until it folds the completion. The default threshold is 0, which means never (D074, D075).
@@ -72,7 +75,7 @@ Terms are immutable, so copying a term inside a process copies one word. Equalit
 
 ## Binaries (D076-D079)
 
-Binaries are boxed, self-contained byte strings. They are never views or slices.
+Quoted strings lower to binary construction and exact matching. Binaries are boxed, self-contained byte strings. They are never views or slices.
 
 - **Segments:**
   - `v:W[/signed|/unsigned][/big|/little]`: an integer segment. `W` is a literal 8, 16, 32, or 64 (D078).
@@ -82,24 +85,28 @@ Binaries are boxed, self-contained byte strings. They are never views or slices.
 - **Construction** evaluates all segment operands left to right, then builds the result by appending segments. Construction errors fault with `badarith`, `overflow`, or `bad_binary` (D077, D079).
 - **Size** is bounded by the process heap word budget, and binary opcodes are banned in guards (D079).
 
-## Distribution Strategy (not implemented)
+## Distributed messaging
 
-- The planned wire encoding hides local atom IDs, PIDs, and Refs behind logical node, incarnation, and generation identities.
-- Dispatch stays exact. Payload evolution is meant to go through map field extraction; see `language-semantics.md` Section 7, "Decoding Is Not Dispatch".
-- Network process migration is not a v1 promise. External resources are capabilities.
+M25 and M26 share one bidirectional connection between a pair of named nodes. A per-host mapper locates the node, and its registry resolves service names to monitored actor proxies. [Node sessions](../milestones/25-node-sessions.md) · [Starting and using the mapper](../milestones/26-node-mapper.md)
 
-See `distribution.md` for the rationale.
+The source library gives each explicitly connected export a local proxy actor with independent read and write handles. Its monitor reports peer termination or loss of contact. Each export has a fresh 128-bit identity. [M24 lifecycle and wire format](../milestones/24-distributed-messaging.md)
 
 ## Not Yet Implemented
 
-- **Multicore, remaining parts** (milestone 10): controlled investigation of the post-T02 timing increase; deterministic idle-window wake coverage, exit-traffic fragment accounting and interactive interrupt/no-orphans; full T04 and mandatory R4. T02, the source multicore fixtures and -p measurement rows already exist and have passed reviewed runs. The project is paused; see `../RESUME.md`.
+- **Wider mailbox lock split.** M10 and R4 are complete. Further splitting depends on measured throughput.
 - **Lists, maps/records, floats, `@` whole-value binding.** D020 reserves their delimiters (`[...]`, `#{...}`), but none of them has an implementation.
-- **Links, monitors, catch.** A fault ends only the faulting process.
-- **Module/name system.** There is one flat function namespace.
+- **Links and catch.** A fault ends its process. A registered local watcher receives a D092 notification.
+- **Hot code replacement and package versioning.** Source modules are resolved at compile time (D098).
 - **Bignums.** Out-of-range 64-bit arithmetic faults `overflow` (D007). Bignum promotion is kept compatible for later.
-- **Distribution** and a compact binary bytecode encoding.
+- **Forwarding arbitrary PID values** and a compact binary bytecode encoding.
 - **Static analysis** (optional and future).
 
 ## Portability
 
 The implementation is 9front-native: `rfork`, `tsemacquire`/`semrelease`, `Lock`/`QLock`, `uptime` for the monotonic clock. The portable part is the contract: source semantics and bytecode never depend on those primitives, host structs, or file descriptors (D010). A port to another OS would reimplement the scheduler, collector-launch, and clock layer, not the language or the bytecode.
+
+The supervised TCP example combines the TCP file service and a stable driver-service PID. The listener pins each accepted conversation until a monitored handler opens its data file. [M18 ownership and shutdown](../milestones/18-supervised-tcp.md)
+
+The M19 supervisor enforces optional dispatch deadlines in the source library using selective receive, a generation monitor and native port owner cleanup. [Driver deadline lifecycle](../milestones/19-driver-deadlines.md)
+
+The TCP server accepts an additional whole-frame timeout after the driver timeout. Each handler starts a fresh wait when ready for its next header. [TCP frame deadlines](../milestones/20-frame-deadlines.md)

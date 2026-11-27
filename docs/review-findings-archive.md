@@ -48,7 +48,7 @@ Pre-gate findings R2-F01 through R2-F14 were found and closed during milestones 
 | R2-F13 | evidence | closed | Formatter idempotence tested with one pass | Frontend harness reformats every golden |
 | R2-F14 | medium | closed | Iteratively built operator chains escaped the R2-F08 bound; deep left spines exhausted the C stack in free/format/print/compile | `parseexpr1` charges every chain link; 64-link accepted, 256-link rejected |
 | R2-F15 | medium | closed | A timed receive matching on its first scan never consumed its deadline; `hasdeadline`/`deadline` survived exit and slot reuse (latent: the only reader also checked `Prwaiting`) | `nvprocexit` and `nvprocspawn`'s reuse branch clear both fields; `r2test.c` `h1regression` |
-| R2-F16 | low | deferred (milestone 10) | `NvLimits.maxduration` is declared but never validated or read | Documented advisory-only in `nvproc.h`; owner named in `questions.md` |
+| R2-F16 | low | deferred at R2, closed by M10-T02 (D084) | `NvLimits.maxduration` is declared but never validated or read | Documented advisory-only in `nvproc.h`; owner named in `questions.md` |
 | R2-F17 | evidence | closed | No test appended a message while a scan cursor sat on an earlier candidate | `r2test.c` `midscanappend` |
 | R2-F18 | evidence | closed | No test reaped a sender immediately after send-then-return and checked the copy | `r2test.c` `sendthenexit` |
 | R2-F19 | evidence | closed | No test showed a stale timed-receive deadline cleared before a later plain receive blocks | `r2test.c` `crossreceiveleak` |

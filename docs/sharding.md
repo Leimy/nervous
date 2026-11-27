@@ -4,7 +4,7 @@ Implementation is user-observed correctness-green and retained after the
 complete same-build benchmark capture: `bench/shards-results.md`. The user
 reports requested tests passed; the later checkpoint-20674 suite logs were
 also directly inspected (bench/checkpoint-results.md).
-This is a first-slice checkpoint, NOT full T04 or R4 acceptance. User
+R4 accepted this first slice as the M10 baseline. Full T04 remains conditional. User
 authorized trying sharded blocking locks after rejecting QLock retries. No
 libthread conversion, lock-free queue, heap-sizing or language change is
 included. This implementation note describes the current protection map;
@@ -29,6 +29,8 @@ owner/publication operation; collector children never take a runtime lock.
 | Directory growth, slot allocation/reuse, spawn + exec publication | Machine gate + all shards |
 | Process reap, nlive/freehint, result/root/completion aggregates | Machine gate + all shards |
 | Send/copy/append/wake, ref sequence | Machine gate + all shards (NOT yet narrowed) |
+| Atomic monitored spawn, including rollback | Machine gate + all shards from child allocation through registration |
+| Monitor registration, credit, explicit demonitor, watcher retirement and target notification | Machine gate + all shards |
 | Steal, both queues and owner change | Machine gate + all shards (NOT yet a pair-only operation) |
 | Idle mask, kick, sleep preparation, exact termination snapshot | Machine gate + all shards |
 | Output line | Independent iolock; no runtime lock |
@@ -124,11 +126,7 @@ rc bench/shards.rc smoke
 rc bench/shards.rc >bench/runs/shards-first.txt
 ```
 
-The suites include per-sender order, migration/PID and exit-storm fixtures
-at N=1/2/4. Also interrupt a long `./nervous -p 4 -r examples/ring.nv main
-1000 200000` with DEL and check clean 'scheduler: interrupted', no orphaned
-scheduler procs. Required deterministic idle/wake race fixtures and R4
-remain open; this build/review is not full multicore acceptance.
+The aggregate suite covers per-sender order, migration, exit traffic, the idle/wake window and group DEL with orphan checks. The R4 record links the guest runs.
 
 ## Read-only source review (not R4 acceptance)
 
@@ -145,9 +143,10 @@ now takes lockrt(s,nil), writes the value, and unlocks, synchronizing future
 spawn configuration. IO/clock/locking configuration is explicitly quiescent.
 Memory snapshots explicitly require no executing scheduler proc: locking the
 runtime alone cannot stop private heap mutation during an interpreter quantum.
-The note-handler stop word remains the pre-existing lock-free exception;
-'first reason wins' under the gate is not a claim about races against notes.
-That protocol needs the interactive interrupt check and remains R4 scope.
+The note handler publishes the stop reason with the same atomic compare-and-swap
+as ordinary stops. The idle path rechecks that word after draining stale wake
+credits. See the [R4 shutdown review](../milestones/R4-multicore-review.md)
+for drain-error priority and the child-handler retirement protocol.
 
 ## Next boundary, only after evidence
 
@@ -157,8 +156,7 @@ lifetime/routing protocol with destination/pair locks or owner-local inbound
 queues. Do not simply remove the all-shard gate: it
 currently supplies stable table routing, ownership-change exclusion,
 publication ordering and the exact termination snapshot. D084/T02 passed
-checkpoint-779643 functionally; its performance follow-up remains open
-(bench/T02-results.md). Deadlines are checked before dispatch, not only at idle. The heap lives with each runtime-owned queue; wake removes its
+checkpoint-779643 functionally; the controlled single-scheduler comparison did not reproduce a broad slowdown (see CURRENT-STATE.md). Deadlines are checked before dispatch, not only at idle. The heap lives with each runtime-owned queue; wake removes its
 entry under the same protection as the lifecycle transition, even when the
 oncpu wake is deferred. A runnable steal has no heap entry to transfer; its
 absolute receive deadline survives and a subsequent wait indexes the new

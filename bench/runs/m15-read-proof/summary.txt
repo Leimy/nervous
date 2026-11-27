@@ -1,0 +1,46 @@
+Nervous M10 checkpoint; working tree: /tmp/nervous
+Results: /tmp/nervous/io-verified
+RUN build - /tmp/nervous/io-verified/build.log
+command: mk nervous tests benchmarks
+PASS build
+RUN normal - /tmp/nervous/io-verified/normal.log
+command: rc /tmp/nervous/tests/run.rc
+PASS normal
+RUN stress-inline - /tmp/nervous/io-verified/stress-inline.log
+command: rc /tmp/nervous/tests/run.rc
+PASS stress-inline
+RUN stress-offload - /tmp/nervous/io-verified/stress-offload.log
+command: rc /tmp/nervous/tests/run.rc
+PASS stress-offload
+RUN shards-smoke - /tmp/nervous/io-verified/shards-smoke.log
+command: rc /tmp/nervous/bench/shards.rc smoke
+PASS shards-smoke
+RUN small - /tmp/nervous/io-verified/small.log
+command: rc /tmp/nervous/bench/run.rc small
+PASS small
+RUN small-table - /tmp/nervous/io-verified/small-table.log
+command: /tmp/nervous/bench/benchcmp /tmp/nervous/io-verified/small.log
+PASS small-table
+RUN small-compare - /tmp/nervous/io-verified/small-compare.log
+command: /tmp/nervous/bench/benchcmp /tmp/nervous/bench/runs/T01-small.txt /tmp/nervous/io-verified/small.log
+PASS small-compare
+RUN multi-1 - /tmp/nervous/io-verified/multi-1.log
+command: rc /tmp/nervous/bench/run.rc multi
+PASS multi-1
+RUN multi-1-table - /tmp/nervous/io-verified/multi-1-table.log
+command: /tmp/nervous/bench/benchcmp /tmp/nervous/io-verified/multi-1.log
+PASS multi-1-table
+RUN multi-2 - /tmp/nervous/io-verified/multi-2.log
+command: rc /tmp/nervous/bench/run.rc multi
+PASS multi-2
+RUN multi-2-table - /tmp/nervous/io-verified/multi-2-table.log
+command: /tmp/nervous/bench/benchcmp /tmp/nervous/io-verified/multi-2.log
+PASS multi-2-table
+RUN multi-3 - /tmp/nervous/io-verified/multi-3.log
+command: rc /tmp/nervous/bench/run.rc multi
+PASS multi-3
+RUN multi-3-table - /tmp/nervous/io-verified/multi-3-table.log
+command: /tmp/nervous/bench/benchcmp /tmp/nervous/io-verified/multi-3.log
+PASS multi-3-table
+PASS automated checkpoint; timings and cost flags still need review.
+Send this results directory for review: /tmp/nervous/io-verified

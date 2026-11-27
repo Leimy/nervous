@@ -289,7 +289,7 @@ nvheapcollect(NvHeap *h, NvRoot *roots, uvlong stackwords, uvlong need)
 	}
 	for(f = h->adopted; f != nil; f = fn){
 		fn = f->next;
-		free(f);
+		nvfragfree(f);
 	}
 	dest->word = c.word;
 	dest->cap = cap;

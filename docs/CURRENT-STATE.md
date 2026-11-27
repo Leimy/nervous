@@ -1,56 +1,54 @@
 # Current State
 
-This file gives the minimal context needed to understand where development is paused and what needs to be done next.
+M28 demonstrates local one-for-one supervision with a remote observer. [Experiment and regression](../milestones/28-local-supervision.md)
 
-## M10 Multicore Status
+M27 adds atomic lookup and monitoring of a remote actor. A watch survives an individual channel failure and stays bound to the original actor across service replacement. [Process monitor API and regression](../milestones/27-process-monitors.md)
 
-**Milestones 00-09 and R1-R3 are complete.** M10 (Multicore) is in progress but paused.
+M25 and M26 share one bidirectional connection between a pair of named nodes. A per-host mapper locates the node, and its registry resolves service names to monitored actor proxies. [Node sessions](../milestones/25-node-sessions.md) · [Starting and using the mapper](../milestones/26-node-mapper.md)
 
-### Completed M10 work:
-- T00a (segmented process table, D082): done
-- T00b (machine/scheduler split, ownership, counters): done
-- T01 (N scheduler procs under global lock, D081): done
-- T02 (indexed deadline heaps, D084): **functionally accepted** at checkpoint-779643
+The full guest regression suite passed in normal and inline-GC modes. One offloaded-GC run stopped in the supervised TCP test with a collector still outstanding. The full offload rerun passed. The first run and its server diagnostic are retained. [Verification record](../bench/runs/m25-m26-nodes/results.txt)
 
-### Open M10 items:
-1. **Performance investigation**: T02 is ~6-20% slower than pre-T02 at N=1; controlled A/B investigation needed (see `bench/T02-results.md`)
-2. **Deterministic idle-window wake fixtures**: M10-T04
-3. **Interrupt/no-orphans check**: interactive DEL test
-4. **Exit-traffic fragment accounting**: M10-T04
-5. **Full T04**: mailbox split
-6. **R4**: mandatory multicore review gate
+M24 adds explicitly connected remote actors. The arm64/amd64 regression distinguishes loss of contact from actor exit and rejects an old identity after a same-address restart. [M24](../milestones/24-distributed-messaging.md)
 
-## Key Files to Read First
+M23 is installed and its focused regressions passed in all three GC modes. On the LAN, two arm64 workers and one amd64 worker returned 168 primes through 1,000 both before and after an injected worker loss in separate runs. The remaining checkpoint failure concerns M20 frame expiry. [M23 verification](../milestones/23-configurable-pool.md#verification)
 
-When resuming work:
+## Accepted through M22
 
-1. **`../RESUME.md`** - the handoff summary (what you're reading now)
-2. **`../bench/T02-results.md`** - performance evidence and proposed next task
-3. **`docs/sharding.md`** - current lock protection map (for scheduler changes)
-4. **`docs/decisions.md`** D081-D090 - the M10 design decisions
-5. **`docs/semantics.md`** - the language contract
+M11–M14 established fault reasons, one-shot local monitors, atomic monitored spawn and cancellation. M15 added message-based I/O for inherited streams, files and TCP. M16 added static source imports and external drivers. M17 added supervised services and events. M18 introduced multi-client TCP handlers, M19 bounds dispatched driver calls on request, and M20 bounds TCP frame assembly independently. The M23 full checkpoint stopped in the M20 supervised TCP whole-frame expiry test. The TCP regression exercised uninterrupted client connections after a driver crash or timeout, listener reuse and DEL with an outstanding request at one, two and four schedulers. [Checkpoint summary](../bench/runs/m23-configurable-pool/summary.txt)
 
-## Current Pause Point
+## M10 and the R4 review
 
-- User stopped after reviewing checkpoint-779643
-- T02 is functionally accepted
-- **No active assignment** - wait for user authorization
-- No runtime/test changes since checkpoint-779643
+Milestones 00–09 and R1–R3 are complete. M10 has segmented process storage,
+per-scheduler queues, shared-memory scheduler procs, per-owner deadline
+heaps and the first lock split. Local dispatch, receive and GC use the
+owner shard. Cross-owner sends still take the machine gate and every shard.
 
-## Proposed Next Task (NOT authorized)
+The matched single-scheduler comparison of `9622c4d654ed` and `66dcddba8734`
+found median paired wall-time changes of −0.93% to +1.69% across seven
+workloads (six pairs each). The earlier broad slowdown did not reproduce.
+The comparison scripts are in `bench/t02-compare/`.
 
-A bounded performance investigation comparing pre-T02 vs T02 to identify the cause of timing regressions. See `bench/T02-results.md` for details.
+The guest regression suite now includes these M10 checks:
 
-## What's Actually Open
+- A remote wake after idle publication and before semaphore acquisition.
+- Group DEL with four schedulers, observed GC offload and no surviving procs.
+- Accepted and dropped sends during exit, with fragment accounting through teardown.
+- Timer-first and send-first wakeups on two real schedulers under global and
+  sharded locking. The fixture checks the FIFO, both timer indices (heap and
+  process), enqueue and expiry counts, and matching-message precedence.
 
-| Item | State | Owner |
-|------|-------|-------|
-| T02 performance investigation | proposed, not authorized | user |
-| Deterministic idle-window fixtures | open | M10-T04 |
-| DEL/no-orphans check | open | M10 |
-| Exit-traffic fragment accounting | open | M10-T04 |
-| Full T04 (mailbox split) | open | M10 |
-| R4 (mandatory review) | open | M10 |
+- Injected deadline-heap growth failure in `tests/process/ptest`: timed wait,
+  exhausted receive scan, and arming a waiting process. Each retries after
+  `system_limit` and checks expiry of the retried and original deadlines.
+
+Run `mk tests && rc tests/run.rc` from the project root. See
+`tests/multicore/README.md` for individual fixtures.
+
+M10 and R4 are accepted on 9front/arm64. Scheduler and collector children
+detach from the machine's note handler before issuing their final credits.
+The [R4 record](../milestones/R4-multicore-review.md) covers late DEL,
+queue invariants, generation reuse, real steals and the acceptance runs.
+Cross-owner send costs are a remaining performance opportunity.
 
 ## How to Validate Changes
 
@@ -74,26 +72,11 @@ See `docs/README.md` for the full documentation index. The key principle:
 | Area | Key files |
 |------|-----------|
 | Frontend | `lib/lex.c`, `lib/parse.c`, `lib/ast.c`, `lib/format.c`, `lib/compile.c` |
+| Module linking | `cmd/nervous/modules.c` |
+| Message I/O and drivers | `lib/sched.c`, `lib/port.c`, `lib/io.nv`, `lib/tcp.nv`, `lib/port.nv`, `lib/port_service.nv` |
 | Bytecode | `lib/bytecode.c`, `lib/bcread.c`, `lib/verify.c` |
 | Runtime | `lib/value.c`, `lib/process.c`, `lib/pattern.c`, `lib/exec.c` |
 | GC | `lib/gc.c`, `lib/alloc.c` |
 | Scheduler | `lib/sched.c`, `include/nvsched.h`, `include/nvproc.h` |
 
 See `STATUS.md`'s "Current implementation map" for more detail.
-
-## What This Means for LLM Context
-
-This project has:
-- 90+ design decisions (D001-D090) in `docs/decisions.md`
-- 15 milestones in `milestones/`
-- 5 design rationale files in `docs/`
-- Historical archives in `STATUS-archive.md`
-
-**The key simplification**: Most tasks only need a subset. For M10 work, focus on:
-- D081-D090 (multicore decisions)
-- `docs/sharding.md` (lock protocol)
-- `docs/semantics.md` (language contract)
-- `bench/T02-results.md` (current evidence)
-- The active milestone `milestones/10-multicore.md`
-
-Don't reload the full decision log or design rationale files unless a specific question requires it.

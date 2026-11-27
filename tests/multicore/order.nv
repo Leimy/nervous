@@ -7,7 +7,7 @@
 // sequence numbers to be exactly consecutive, using the pid bound in the
 // pattern to pick the sender's slot with a guard.  Root value 'ok.  Any
 // out-of-order message makes the receiver exit ${'order_violation, pid,
-// got} and main then reports 'receiver_died after 2 s rather than hanging.
+// got}; once senders finish, the waiting root then reports deadlock.
 //
 //   nervous -p 4 -r tests/multicore/order.nv main          (n = 2000)
 //   nervous -p 2 -r tests/multicore/order.nv main 100000
@@ -20,8 +20,7 @@ fn main(n) {
 	spawn sender(r, n);
 	spawn sender(r, n);
 	receive {
-		'ok => 'ok;
-		after 2000000000 => 'receiver_died
+		'ok => 'ok
 	}
 }
 

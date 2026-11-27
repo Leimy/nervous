@@ -1,0 +1,14 @@
+shape                   messages  wall(s)  ns/msg  red/disp collections  highwater bytes/proc
+ring 10 200000           2200011    1.865     847        21      347690     114872      10442
+    wall 0.947->1.865 (+96.9%) !  ns/msg 430->847 (+97.0%) !  highwater 106680->114872 (+7.7%)  bytes/proc 9698->10442 (+7.7%)  counts: same
+ring 1000 2000           2003001    2.045    1021        20      307490    2302816       2300
+    wall 0.832->2.045 (+145.8%) !  ns/msg 415->1021 (+146.0%) !  highwater 2282216->2302816 (+0.9%)  bytes/proc 2279->2300 (+0.9%)  counts: same
+ring-up 1000 2000        2004001    3.215    1604        20      307123    2360720       2358
+    wall 0.810->3.215 (+296.9%) !  ns/msg 404->1604 (+297.0%) !  highwater 2352528->2360720 (+0.3%)  bytes/proc 2350->2358 (+0.3%)  counts: same
+waiters 1000 100000       201001    0.230    1148        23       11766    1756864       1753
+    wall 0.075->0.230 (+206.7%) !  ns/msg 377->1148 (+204.5%) !  highwater 1748672->1756864 (+0.5%)  bytes/proc 1745->1753 (+0.5%)  counts: same
+waiters 10000 100000      210001    0.258    1230        23       12666   17622408       1761
+    wall 0.088->0.258 (+193.2%) !  ns/msg 420->1230 (+192.9%) !  highwater 17540488->17622408 (+0.5%)  bytes/proc 1753->1761 (+0.5%)  counts: same
+sieve 5000                234091    0.362    1549        55       39129     776632       2318
+    wall 0.129->0.362 (+180.6%) !  ns/msg 552->1549 (+180.6%) !  highwater 764304->776632 (+1.6%)  bytes/proc 2281->2318 (+1.6%)  counts: same
+6 shapes compared, 0 count changes, 12 cost flags

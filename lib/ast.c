@@ -102,6 +102,12 @@ programfree(Program *p)
 
 	if(p == nil)
 		return;
+	while(p->imports!=nil){
+		Import *im = p->imports;
+		p->imports = im->next;
+		free(im->name);
+		free(im);
+	}
 	for(f = p->fns; f != nil; f = n){
 		n = f->next;
 		free(f->name);
@@ -205,8 +211,8 @@ printexpr(Biobuf *b, Expr *e)
 		Bprint(b, " "); printexpr(b, e->list != nil ? e->list->expr : nil); Bprint(b, ")"); break;
 	case Eself: Bprint(b, "self"); break;
 	case Emkref: Bprint(b, "mkref"); break;
-	case Espawn:
-		Bprint(b, "(spawn %s", e->text); printlist(b, e->list); Bprint(b, ")"); break;
+	case Espawn: case Espawnmonitor:
+		Bprint(b, "(%s %s", e->kind == Espawn ? "spawn" : "spawn_monitor", e->text); printlist(b, e->list); Bprint(b, ")"); break;
 	case Esend:
 		Bprint(b, "(send "); printexpr(b, e->left); Bprint(b, " "); printexpr(b, e->right); Bprint(b, ")"); break;
 	case Eexit:
@@ -247,14 +253,18 @@ programprint(Biobuf *b, Program *p)
 	Fn *f;
 	Comment *c;
 
+	Import *im;
+
 	Bprint(b, "(program");
+	for(im=p->imports; im!=nil; im=im->next)
+		Bprint(b,"\n  (import %s)",im->name);
 	for(c = p->comments; c != nil; c = c->next){
 		Bprint(b, "\n  (comment %d %d ", c->span.line, c->span.col);
 		printquoted(b, c->text);
 		Bputc(b, ')');
 	}
 	for(f = p->fns; f != nil; f = f->next){
-		Bprint(b, "\n  (fn %s", f->name);
+		Bprint(b, "\n  (%sfn %s", f->exported ? "export " : "", f->name);
 		printclauses(b, f->clauses);
 		Bprint(b, ")");
 	}

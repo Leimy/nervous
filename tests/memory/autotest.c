@@ -2,6 +2,7 @@
 #include <libc.h>
 #include <bio.h>
 #include "../../include/nervous.h"
+#include "../../include/nvalloc.h"
 #include "../../include/nvbc.h"
 #include "../../include/nvvm.h"
 #include "../../include/nvexec.h"
@@ -211,8 +212,19 @@ requests(void)
 	check(nvexecruninline(&e,1)==NvDone && nvtuplelen(e.result->root)==0, "tail result after movement");
 	nvexecfree(&e);
 	check(nvexecinit(&e,&m,"small",arg,65,nil,0,err,sizeof err)==0, "tight tail init");
-	check(nvexecruninline(&e,1)==NvFault && strcmp(e.fault,"system_limit")==0 && e.reductions==1 && e.nstack==64, "tail stack exhaustion");
+	check(nvexecruninline(&e,1)==NvFault && e.faultreason==nvatomlookup("system_limit") && strcmp(e.fault,"system_limit")==0 && e.reductions==1 && e.nstack==64, "tail stack exhaustion");
 	nvexecfree(&e);
+	check(nvexecinit(&e,&m,"small",arg,129,nil,0,err,sizeof err)==0, "OOM fixture init");
+	check(nvexecrun(&e,1)==NvCollect, "request collection before injected failure");
+	nvallocfail(0);
+	nvexecgc(&e);
+	check(nvexecrun(&e,1)==NvFault, "failed GC faults on retry");
+	old=e.faultreason;
+	nvexecfree(&e);
+	check(nvtermkind(old)==Vatom && strcmp(nvtermatom(old),"out_of_memory")==0,
+		"allocation-free OOM atom survives heap teardown");
+	nvallocfail(-1);
+	print("ok - injected collection failure retains out_of_memory after teardown\n");
 	limits(&l,129,0);
 	check(nvschedinit(&s,&m,&l,1,1,err,sizeof err)==0,err);
 	check(nvschedspawnroot(&s,"small",arg,&first,err,sizeof err)==0,err);

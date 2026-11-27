@@ -1,0 +1,20 @@
+import supervised_counter;
+import io;
+fn now(fd){${'ok,<<t:64>>}=io.ioread(fd,8);t}
+fn trial(files,clock){
+    ${s,w}=spawn_monitor supervised_counter.run(self,'none,files,"timing.journal",30000000000,'healthy);
+    ${c,l}=receive {${'running,s,0,c,l} => ${c,l}};
+    t=now(clock);
+    c ! ${'remote,self,"commit_crash"};
+    b=receive {${'running,s,1,b,l} => b};
+    delta=now(clock)-t;
+    r=mkref; b ! ${'inspect,self,r}; receive {${r,${1,1}} => 'ok};
+    s ! 'shutdown; receive {${'down,w,s,'normal,'none} => 'ok};
+    delta
+}
+fn measure(files,clock,0){'ok}
+fn measure(files,clock,n){print(trial(files,clock)); measure(files,clock,n-1)}
+fn main(files){
+    ${'ok,clock}=io.ioopen(files,"/dev/bintime",'read);
+    trial(files,clock); measure(files,clock,100); io.ioclose(clock)
+}

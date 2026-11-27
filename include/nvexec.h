@@ -59,6 +59,9 @@ struct NvExecHost {
 	 */
 	int (*print)(NvExec *, NvTerm, char *, int);
 	int (*eprint)(NvExec *, NvTerm, char *, int);
+	int (*monitor)(NvExec *, NvTerm, NvTerm *, char *, int);
+	int (*demonitor)(NvExec *, NvTerm, char *, int); /* 1 removed, 0 inactive, -1 fault */
+	int (*spawnmonitor)(NvExec *, char *, NvTerm, NvTerm *, char *, int);
 };
 
 /*
@@ -168,6 +171,7 @@ struct NvExec {
 	 * Both are plain integers, never heap pointers.
 	 */
 	NvWork work;
+	NvTerm faultreason; /* D091: immediate atom after NvFault */
 	char fault[128];
 };
 

@@ -1,0 +1,121 @@
+sched.orig:6,12 - lib/sched.c:6,23
+  #include "../include/nvexec.h"
+  #include "../include/nvproc.h"
+  #include "../include/nvsched.h"
++ static vlong
++ ticknanoseconds(void)
++ {
++ 	uvlong ticks, hz;
++ 	hz = 0;
++ 	ticks = fastticks(&hz);
++ 	if(hz == 0 || ticks == ~(uvlong)0)
++ 		sysfatal("cannot read monotonic ticks: %r");
++ 	return (ticks/hz)*1000000000ULL + (ticks%hz)*1000000000ULL/hz;
++ }
+  
++ 
+  /*
+   * Sharding, first slice. A local operation takes ONLY its owner's QLock.
+   * Structural/cross-owner operations take the machine gate followed by ALL
+sched.orig:29,35 - lib/sched.c:40,46
+  
+  	if(!s->locking)
+  		return;
+- 	start = sc != nil && sc->profile ? uptime() : 0;
++ 	start = sc != nil && sc->profile ? ticknanoseconds() : 0;
+  	qlock(&s->lock);
+  	if(s->sharded)
+  		for(i = 0; i < s->nsched; i++)
+sched.orig:38,44 - lib/sched.c:49,55
+  		sc->lockacq++;
+  		sc->globalacq++;
+  		if(sc->profile){
+- 			start = uptime()-start;
++ 			start = ticknanoseconds()-start;
+  			sc->lockwaitns += start;
+  			sc->globalwaitns += start;
+  		}
+sched.orig:69,80 - lib/sched.c:80,91
+  		lockrt(s, sc);
+  		return;
+  	}
+- 	start = sc->profile ? uptime() : 0;
++ 	start = sc->profile ? ticknanoseconds() : 0;
+  	qlock(&sc->lock);
+  	sc->lockacq++;
+  	sc->localacq++;
+  	if(sc->profile){
+- 		start = uptime()-start;
++ 		start = ticknanoseconds()-start;
+  		sc->lockwaitns += start;
+  		sc->localwaitns += start;
+  	}
+sched.orig:1002,1008 - lib/sched.c:1013,1019
+  prodnow(void *aux)
+  {
+  	USED(aux);
+- 	return uptime();
++ 	return ticknanoseconds();
+  }
+  
+  static void
+sched.orig:1012,1018 - lib/sched.c:1023,1029
+  	vlong ms;
+  
+  	USED(aux);
+- 	now = uptime();
++ 	now = ticknanoseconds();
+  	if(deadline <= now)
+  		return;
+  	ms = (deadline-now+999999)/1000000;
+sched.orig:1396,1405 - lib/sched.c:1407,1416
+  	uvlong start;
+  	int rc;
+  
+- 	start = sc->profile ? uptime() : 0;
++ 	start = sc->profile ? ticknanoseconds() : 0;
+  	rc = spawn(s, sc, entry, arg, pid, w, err, nerr);
+  	if(sc->profile)
+- 		sc->spawnns += uptime()-start;
++ 		sc->spawnns += ticknanoseconds()-start;
+  	return rc;
+  }
+  
+sched.orig:1579,1588 - lib/sched.c:1590,1599
+  		e->offlaunched = 0;
+  	}
+  	unlocklocal(s, sc);
+- 	start = sc->profile ? uptime() : 0;
++ 	start = sc->profile ? ticknanoseconds() : 0;
+  	doinline(sc, e, demand);
+  	if(sc->profile)
+- 		sc->gcns += uptime()-start;
++ 		sc->gcns += ticknanoseconds()-start;
+  	locklocal(s, sc);
+  	lock(&e->heap.lock);
+  	e->heap.owner = NvHeapIdle;
+sched.orig:1926,1935 - lib/sched.c:1937,1946
+  		unlockrt(s);
+  	}
+  	before = e->reductions;
+- 	start = sc->profile ? uptime() : 0;
++ 	start = sc->profile ? ticknanoseconds() : 0;
+  	state = nvexecrun(e, s->quantum);
+  	if(sc->profile)
+- 		sc->execns += uptime()-start;
++ 		sc->execns += ticknanoseconds()-start;
+  	sc->reductions += e->reductions - before;
+  	e->sched = nil;
+  	sc->currentvalid = 0;
+sched.orig:2191,2199 - lib/sched.c:2202,2210
+  	unlockrt(s);
+  	if(sc->beforewait != nil)
+  		sc->beforewait(s, sc);
+- 	start = uptime();
++ 	start = ticknanoseconds();
+  	rc = tsemacquire(sc->sem, ms);
+- 	sc->sleepns += uptime()-start;
++ 	sc->sleepns += ticknanoseconds()-start;
+  	lockrt(s, sc);
+  	if(s->idlemask & bit){
+  		s->idlemask &= ~bit;

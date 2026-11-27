@@ -1,0 +1,13 @@
+import port;
+import port_service;
+
+fn main(ports) {
+	service = port_service.start_events(ports, "./tests/port/driver", ${"events"}, 1);
+	receive {
+		${'service_event, service, generation, ref, ${'ok, "ready"}} => 'ok
+	};
+	reply = port.call(service, "\x00");
+	done = monitor(service);
+	service ! 'close;
+	receive { ${'down, done, service, 'normal, _} => reply }
+}

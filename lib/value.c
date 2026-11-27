@@ -54,6 +54,28 @@ static ulong atomtextcap;
 static ulong atomcount;
 static ulong atommax = NvAtomDefaultlimit;
 
+/* Dynamic indices are ulong (32 bits on every supported target). */
+#define NvBuiltinbase (1ULL<<32)
+static char *builtinname[] = {
+	"bad_argument", "bad_binary", "bad_constant", "bad_element",
+	"bad_function", "bad_opcode", "bad_pid", "bad_process_context",
+	"bad_scheduler", "bad_state", "bad_timeout", "bad_tuple", "badarith",
+	"divide_by_zero", "explicit_fail", "host_error", "io_error",
+	"mailbox_full", "out_of_memory", "overflow", "reduction_limit",
+	"system_limit", "down", "normal", "fault", "exit", "noproc", "none", "exit_limited",
+};
+
+static NvTerm
+builtinatom(char *s)
+{
+	int i;
+
+	for(i = 0; i < nelem(builtinname); i++)
+		if(strcmp(builtinname[i], s) == 0)
+			return ((NvBuiltinbase+i)<<2) | NvTagatom;
+	return NvNil;
+}
+
 static ulong
 atomhash(char *s)
 {
@@ -89,7 +111,7 @@ nvatomlookup(char *s)
 	h = atomhash(s) % NvAtomHashsize;
 	e = atomfind(s, h);
 	if(e == nil)
-		return NvNil;
+		return builtinatom(s);
 	return ((NvTerm)e->index << 2) | NvTagatom;
 }
 
@@ -102,6 +124,7 @@ nvatom(char *s)
 	char *dup;
 	char **newtext;
 	ulong newcap;
+	NvTerm fixed;
 
 	if(s == nil)
 		return NvNil;
@@ -109,6 +132,9 @@ nvatom(char *s)
 	e = atomfind(s, h);
 	if(e != nil)
 		return ((NvTerm)e->index << 2) | NvTagatom;
+	fixed = builtinatom(s);
+	if(fixed != NvNil)
+		return fixed;
 	if(atomcount >= atommax)
 		return NvNil;
 	if(atomcount >= atomtextcap){
@@ -263,6 +289,8 @@ nvtermint(NvTerm t)
 char *
 nvtermatom(NvTerm t)
 {
+	if((t>>2) >= NvBuiltinbase)
+		return builtinname[(t>>2)-NvBuiltinbase];
 	return atomtext[t>>2];
 }
 
@@ -651,7 +679,7 @@ nvheapfree(NvHeap *h)
 	}
 	for(f = h->adopted; f != nil; f = fn){
 		fn = f->next;
-		free(f);
+		nvfragfree(f);
 	}
 	memset(h, 0, sizeof *h);
 }
@@ -979,6 +1007,11 @@ fragbuild(NvTerm t, NvTerm *word, uvlong *top, NvTerm *out)
  * that is counted and bounded; the build pass walks the same nodes
  * again but has already been paid for by the words it was allowed.
  */
+#ifdef NVFRAGACCOUNT
+/* Supplied only by the exitstorm accounting executable. */
+extern void nvfragaccount(int allocated);
+#endif
+
 int
 nvfragcopyw(NvTerm src, uvlong maxwords, NvWork *w, NvFrag **out)
 {
@@ -1008,13 +1041,16 @@ nvfragcopyw(NvTerm src, uvlong maxwords, NvWork *w, NvFrag **out)
 	f = malloc(sizeof(NvFrag) + count*sizeof(NvTerm));
 	if(f == nil)
 		return -1;
+	#ifdef NVFRAGACCOUNT
+	nvfragaccount(1);
+#endif
 	f->nword = count;
 	f->next = nil;
 	f->word = (NvTerm*)(f+1);
 	top = 0;
 	rc = fragbuild(src, f->word, &top, &root);
 	if(rc != 0){
-		free(f);
+		nvfragfree(f);
 		return rc;
 	}
 	f->root = root;
@@ -1039,5 +1075,9 @@ nvfragwords(NvFrag *f)
 void
 nvfragfree(NvFrag *f)
 {
+#ifdef NVFRAGACCOUNT
+	if(f != nil)
+		nvfragaccount(0);
+#endif
 	free(f);
 }

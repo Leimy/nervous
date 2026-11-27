@@ -1,0 +1,186 @@
+import dist;
+import io;
+import node;
+import node_table;
+import port;
+
+fn label(<<>>,n){n>0 and n<=127}
+fn label(<<c:8,b/binary>>,n) when n<127 and ((c>=48 and c<=57) or (c>=65 and c<=90) or (c>=97 and c<=122) or c==46 or c==45 or c==95 or c==58) {label(b,n+1)}
+fn label(_,n){'false}
+fn split(<<64:8,host/binary>>,name){${name,host}}
+fn split(<<c:8,b/binary>>,name){split(b,<<name/binary,c:8>>)}
+fn split(<<>>,name){${"",""}}
+fn part(<<33:8,p/binary>>,host){${host,p}}
+fn part(<<c:8,b/binary>>,host){part(b,<<host/binary,c:8>>)}
+fn part(<<>>,host){${"",""}}
+fn digits(<<>>,n){n>0 and n<=65535}
+fn digits(<<c:8,b/binary>>,n) when c>=48 and c<=57 and n<=65535 {digits(b,n*10+c-48)}
+fn digits(_,n){'false}
+fn ownername('none,p,w){'none}
+fn ownername(${${name,${p,w,_,_}},tail},p,w){name}
+fn ownername(${_,tail},p,w){ownername(tail,p,w)}
+
+fn register(t,p,name,num,id) {
+    if label(name,0)=='false or digits(num,0)=='false {
+        p ! "bad_name"; t
+    } else if node_table.get(t,name)!='none {
+        p ! "in_use"; t
+    } else if node_table.size(t)>=3 {
+        p ! "full"; t
+    } else {
+        w=monitor(p);
+        p ! 'ok;
+        node_table.put(t,name,${p,w,num,id})
+    }
+}
+fn registry(t) {
+    receive {
+        ${'local,p,${"register",name,${num,<<id:16/binary>>}}} when is_binary(name) and is_binary(num) =>
+            registry(register(t,p,name,num,id));
+        ${scope,p,${"lookup",name}} when scope=='local or scope=='remote => {
+            reply=match node_table.get(t,name){${_,_,num,id} => ${'ok,num,id}; _ => 'none};
+            p ! reply; registry(t)
+        };
+        ${scope,p,_} when scope=='local or scope=='remote => {p ! "denied"; registry(t)};
+        ${'down,w,p,_,_} => registry(node_table.drop(t,ownername(t,p,w)))
+    }
+}
+export fn serve(files,addr,output) {
+    registry_pid=spawn registry('none);
+    dist.serve(files,addr,output,${'scoped,registry_pid})
+}
+fn close_result(p,w,result){
+    dist.disconnect(p);
+    if demonitor(w)=='false {receive {${'down,w,p,_,_} => 'ok}} else {'ok};
+    result
+}
+fn get(files,mapper,name) {
+    match dist.connect(files,mapper,'discover,self) {
+        ${'ok,p,w,_} => {
+            p ! ${"lookup",name};
+            receive {
+                ${'remote,p,${'ok,num,id}} => close_result(p,w,${'ok,num,id});
+                ${'remote,p,_} => close_result(p,w,${'error,'unknown_node});
+                ${'down,w,p,_,_} => ${'error,'mapper_unavailable};
+                after 10000000000 => close_result(p,w,${'error,'mapper_unavailable})
+            }
+        };
+        _ => ${'error,'mapper_unavailable}
+    }
+}
+fn lease(files,mapper,name,num,id) {
+    match dist.connect(files,mapper,'discover,self) {
+        ${'ok,p,w,_} => {
+            p ! ${"register",name,${num,id}};
+            receive {
+                ${'remote,p,'ok} => ${'ok,p,w};
+                ${'remote,p,"in_use"} => close_result(p,w,${'error,'in_use});
+                ${'remote,p,_} => close_result(p,w,${'error,'denied});
+                ${'down,w,p,_,_} => ${'error,'mapper_unavailable};
+                after 10000000000 => close_result(p,w,${'error,'mapper_unavailable})
+            }
+        };
+        _ => ${'error,'mapper_unavailable}
+    }
+}
+fn retry(cfg,owner,ow,mw) {
+    receive {
+        'stop => 'ok;
+        ${'down,ow,owner,_,_} => 'ok;
+        ${'down,mw,_,_,_} => 'ok;
+        after 500000000 => {
+            ${files,mapper,name,num,id}=cfg;
+            match lease(files,mapper,name,num,id) {
+                ${'ok,p,w} => holding(cfg,owner,ow,mw,p,w);
+                _ => retry(cfg,owner,ow,mw)
+            }
+        }
+    }
+}
+fn holding(cfg,owner,ow,mw,p,w) {
+    receive {
+        ${'down,w,p,_,_} => retry(cfg,owner,ow,mw);
+        ${'down,ow,owner,_,_} => dist.disconnect(p);
+        ${'down,mw,_,_,_} => dist.disconnect(p);
+        'stop => dist.disconnect(p)
+    }
+}
+fn advertise(cfg,owner,r,manager) {
+    mw=monitor(manager);
+    ow=monitor(owner);
+    ${files,mapper,name,num,id}=cfg;
+    match lease(files,mapper,name,num,id) {
+        ${'ok,p,w} => {owner ! ${r,'ok}; holding(cfg,owner,ow,mw,p,w)};
+        err => exit err
+    }
+}
+export fn announce_via(files,h,mapper) {
+    ${manager,_,_,id,address,full}=h;
+    ${name,host}=split(full,"");
+    ${_,num}=part(address,"");
+    if label(name,0)=='false or label(host,0)=='false {${'error,'bad_name}} else {
+        r=mkref;
+        ${p,w}=spawn_monitor advertise(${files,mapper,name,num,id},self,r,manager);
+        receive {
+            ${r,'ok} => ${'ok,p,w};
+            ${'down,w,p,'exit,reason} => reason;
+            ${'down,w,p,_,_} => ${'error,'mapper_unavailable}
+        }
+    }
+}
+export fn connect_via(files,h,full,mapper) {
+    ${name,host}=split(full,"");
+    ${ip,_}=part(mapper,"");
+    match get(files,mapper,name) {
+        ${'ok,num,<<pinned:16/binary>>} when is_binary(num) => {
+            if digits(num,0) {node.connect_pinned(h,full,<<ip/binary,33:8,num/binary>>,pinned)}
+            else {${'error,'bad_registration}}
+        };
+        ${'ok,_,_} => ${'error,'bad_registration};
+        err => err
+    }
+}
+fn trim(<<10:8,_/binary>>,a){a}
+fn trim(<<>>,a){a}
+fn trim(<<c:8,b/binary>>,a){trim(b,<<a/binary,c:8>>)}
+fn address(<<32:8,b/binary>>){${'ok,trim(b,"")}}
+fn address(<<_:8,b/binary>>){address(b)}
+fn address(<<>>){${'error,'no_address}}
+fn resolve(files,host,num) {
+    match io.ioopen(files,"/net/cs",'rdwr){
+        ${'ok,d} => {
+            query=<<"tcp!"/binary,host/binary,33:8,num/binary>>;
+            size=port.packet_size(query);
+            answer=match io.iowrite(d,query) {
+                ${'ok,size} => match io.iorewind(d) {
+                    'ok => match io.ioread(d,512){${'ok,b} => address(b); _ => ${'error,'no_address}};
+                    err => err
+                };
+                ${'ok,_} => ${'error,'short_write};
+                err => err
+            };
+            io.ioclose(d); answer
+        };
+        err => err
+    }
+}
+export fn connect_port(files,h,full,mapperport) {
+    ${name,host}=split(full,"");
+    if label(name,0)=='false or label(host,0)=='false or digits(mapperport,0)=='false {${'error,'bad_name}} else {
+        match node.peer(h,full){
+            ${'ok,s,id} => ${'ok,s,id};
+            _ => match resolve(files,host,mapperport){
+                ${'ok,addr} => connect_via(files,h,full,addr);
+                err => err
+            }
+        }
+    }
+}
+
+export fn default_port() {"7510"}
+export fn announce(files,h) {
+    ${_,_,_,_,address,_}=h;
+    ${ip,_}=part(address,"");
+    announce_via(files,h,<<ip/binary,33:8,default_port()/binary>>)
+}
+export fn connect(files,h,full) {connect_port(files,h,full,default_port())}

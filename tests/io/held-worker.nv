@@ -1,0 +1,64 @@
+import tcp;
+import io;
+import worker_pool;
+
+// After decoding a real request, publish the exact job and withhold the reply.
+// The harness can now interrupt this VM at a reproducible point.
+fn hold() {
+    receive { ${caller, ref, lo, hi} => {
+        eprint(${'accepted,lo,hi});
+        receive { 'release => 'ok; after 60000000000 => exit 'fixture_timeout }
+    } }
+}
+fn worker(input, output, files) {
+    ${'ok, address} = tcp.readaddress(input);
+    pid = spawn hold();
+    worker_pool.serve(files,output,address,pid)
+}
+
+// Later-loss fixture: worker A completes its first request on this socket.
+fn first() {
+    receive { ${caller,ref,2,21} => {
+        eprint(${'computed,2,21,8});
+        caller ! ${ref,8};
+        hold()
+    } }
+}
+fn later(input,output,files) {
+    ${'ok,address} = tcp.readaddress(input);
+    pid = spawn first();
+    worker_pool.serve(files,output,address,pid)
+}
+
+// Hold B's first reply until the harness has interrupted A on its second
+// chunk. Known counts make the ordering independent of scheduler speed.
+fn released(files) {
+    match io.ioopen(files,"release",'read) {
+        ${'ok,dev} => io.ioclose(dev);
+        _ => receive { 'stop => exit 'stop; after 10000000 => released(files) }
+    }
+}
+fn expected(2,21) { 8 }
+fn expected(22,41) { 5 }
+fn expected(42,61) { 5 }
+fn expected(62,81) { 4 }
+fn expected(82,100) { 3 }
+fn fixturecompute(files) {
+    receive { ${caller,ref,lo,hi} => {
+        n = expected(lo,hi);
+        eprint(${'computed,lo,hi,n});
+        caller ! ${ref,n};
+        fixturecompute(files)
+    } }
+}
+fn gated(files) { released(files); fixturecompute(files) }
+fn survivor(input,output,files) {
+    ${'ok,address} = tcp.readaddress(input);
+    pid = spawn gated(files);
+    worker_pool.serve(files,output,address,pid)
+}
+
+fn legacy(input,files) {
+    ${'ok,address} = tcp.readaddress(input);
+    worker_pool.count(files,address,'none,100,20,1000000000)
+}

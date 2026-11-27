@@ -1,0 +1,48 @@
+import io;
+
+// The runner supplies an isolated working directory.
+fn foreignclose(dev) { io.ioclose(dev) }
+fn path() { <<100:8, 97:8, 116:8, 97:8>> }
+fn reopen(files, 0) { 'ok }
+fn reopen(files, n) {
+	${'ok, dev} = io.ioopen(files, path(), 'read);
+	'ok = io.ioclose(dev);
+	reopen(files, n-1)
+}
+fn abandon(files, parent) {
+	${'ok, dev} = io.ioopen(files, path(), 'read);
+	parent ! ${'handle, dev}
+}
+fn excess(files) { io.ioopen(files, path(), 'read) }
+
+fn hold(files, 0) {
+	${p, watch} = spawn_monitor excess(files);
+	receive { ${'down, watch, p, 'fault, 'system_limit} => 'ok }
+}
+
+fn hold(files, n) {
+	${'ok, dev} = io.ioopen(files, path(), 'read);
+	'ok = hold(files, n-1);
+	io.ioclose(dev)
+}
+
+fn main(files) {
+	${'error, 'io_error} = io.ioopen(files, <<109:8, 105:8, 115:8, 115:8, 105:8, 110:8, 103:8>>, 'read);
+	${'ok, out} = io.ioopen(files, path(), 'create);
+	${p, watch} = spawn_monitor foreignclose(out);
+	receive { ${'down, watch, p, 'fault, 'not_owner} => 'ok };
+	${'ok, 3} = io.iowrite(out, <<0:8, 255:8, 65:8>>);
+	'ok = io.ioclose(out);
+	${'ok, dev} = io.ioopen(files, path(), 'read);
+	${'error, 'closed} = io.ioread(out, 1);
+	${'ok, <<0:8, 255:8>>} = io.ioread(dev, 2);
+	${'ok, <<65:8>>} = io.ioread(dev, 2);
+	'eof = io.ioread(dev, 2);
+	'ok = io.ioclose(dev);
+	'ok = hold(files, 16);
+	${child, ref} = spawn_monitor abandon(files, self);
+	lost = receive { ${'handle, pid} => pid };
+	receive { ${'down, ref, child, 'normal, 'none} => 'ok };
+	${'error, 'closed} = io.ioread(lost, 1);
+	reopen(files, 40)
+}

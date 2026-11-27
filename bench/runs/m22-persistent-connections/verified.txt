@@ -1,0 +1,2 @@
+Verified every range and prime count across 60 timed runs and two M22 smoke tests.
+M22 accepted exactly one connection on each active worker in every run.

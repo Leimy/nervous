@@ -1,0 +1,25 @@
+#!/bin/rc
+# Invoked via the already authenticated CPU connection.
+rfork e
+action=$1
+dir=$2
+shared=/mnt/term^$3
+switch($action){
+case build
+    mkdir $dir && cd $dir && cp $shared/native.tgz . && tar xzf native.tgz &&
+        mk nervous >build.log >[2=1] && cp $shared/program.nvb . || exit build
+    echo $sysname $objtype
+case start
+    cd $dir && cp $shared/bind bind && echo $pid >server.pid || exit setup
+    exec ./nervous -I -O -D -X program.nvb server <bind >$shared/addr >[2]server.log
+case stop
+    cd $dir || exit directory
+    p=`{cat server.pid}
+    if(test -e /proc/$p && grep -s $dir/server.log /proc/$p/fd)
+        echo -n interrupt >/proc/$p/note
+case clean
+    cd $dir && test -f native.tgz && test -f program.nvb && cd / && rm -r $dir || exit cleanup
+case *
+    exit usage
+}
+exit ''

@@ -1,0 +1,49 @@
+.TH NVPORT 1
+.SH NAME
+nvport \- connect a Nervous port actor to an external program
+.SH SYNOPSIS
+.B nvport
+.I driver
+[
+.I driver-args ...
+]
+.B --
+.I nervous
+.B \-I \-O
+.I nervous-args ...
+.SH DESCRIPTION
+.I Nvport
+executes both named programs with their argument vectors.
+It connects the VM's stdout to the driver's stdin and the driver's
+stdout to the VM's stdin using two pipes. Both programs inherit stderr.
+Supply executable paths as for
+.IR exec (2).
+Use eprint for application diagnostics while stdout carries the protocol.
+.PP
+Import port and call port.start(input, output) with the two inherited
+device PIDs. Give the returned PID to client actors.
+port.call(pid, binary) returns ${'ok, binary} or ${'error, reason}.
+Each direction carries a two-byte unsigned big-endian length followed by
+that many bytes. Payloads range from zero to 4094 bytes.
+A C driver must handle short reads and write one reply per request.
+The port actor orders requests, and exits on stream failure or owner exit.
+Sending 'close to its PID closes it after the current exchange.
+.PP
+The launcher waits for both programs and reports a nonempty child exit
+status as failure. After the VM exits the driver has two seconds to finish.
+DEL interrupts the VM and stops the driver. A driver crash or premature
+EOF can appear as a truncated packet to the Nervous caller.
+.PP
+To start a driver from a running actor, invoke nervous with
+.B \-P
+and use port.open_port. The opening actor receives the native exit
+status in its mailbox. Actor-opened drivers can also opt into a separate
+event pipe on fd 3 with port.open_events. See
+.IR nervous (1).
+.SH EXAMPLE
+From the project root after mk tests:
+.EX
+./nvport ./tests/port/driver good -- ./nervous -I -O -L lib -r tests/port/client.nv main
+.EE
+.SH SEE ALSO
+.IR nervous (1)

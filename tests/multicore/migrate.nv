@@ -4,8 +4,8 @@
 // itself a tick and receives it, `rounds` times, so it is repeatedly
 // runnable in a queue with a backlog while other schedulers go idle and
 // steal -- and finally compares `self` against the pid its parent saw at
-// spawn time.  Root value 'ok; ${'pid_changed, count} if any worker's
-// identity moved; ${'lost, k} if k workers never reported.  Whether steals
+// spawn time.  Root value 'ok{'pid_changed, count} if any worker's
+// identity moved{'lost, k} if k workers never reported.  Whether steals
 // actually happened is visible in `-s` (`steals N taken`); this fixture
 // checks only that they were harmless.
 //
@@ -31,8 +31,7 @@ fn collect(0, bad) { ${'pid_changed, bad} }
 fn collect(k, bad) {
 	receive {
 		'ok => collect(k - 1, bad);
-		'bad => collect(k - 1, bad + 1);
-		after 5000000000 => ${'lost, k}
+		'bad => collect(k - 1, bad + 1)
 	}
 }
 

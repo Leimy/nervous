@@ -2,7 +2,7 @@
 
 ## Scope
 
-This is an initial assessment, not a completed adversarial review or a formal milestone gate. It is based on the current milestone 08 stage-2 implementation, with the stage-3 collector design recorded but not yet implemented.
+This is an initial assessment, not a completed adversarial review or a formal milestone gate. It is based on the then-current milestone 08 stage-2 implementation, with the stage-3 collector design recorded but not yet implemented.
 
 Reviewed material included README and STATUS, the semantic contract and decision log, the term representation header, value/interpreter/scheduler/verifier implementation, concurrency regression tests, the test runner, benchmark notes, and examples including `ioserver.nv` and `isolation.nv`.
 

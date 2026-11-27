@@ -1,0 +1,25 @@
+#!/bin/rc
+# Run in a fresh suite directory. Only connections to the guest itself are made.
+rfork e
+root=$1
+work=$2/files
+mkdir $work && cd $work || exit setup
+cp $root/examples/echo.nv $root/lib/io.nv $root/lib/tcp.nv $root/tests/io/files.nv $root/tests/io/network.nv . || exit fixture
+awk '$3=="4u"{printf "%s",$1; exit}' /net/ipselftab >localip
+test -s localip || exit no-local-ipv4
+for(fixture in files network){
+	$root/nervous -c $fixture^.nv >$fixture^.nvb || exit compile
+	for(n in 1 2 4){
+		for(mode in -r -X){
+			if(~ $mode -X){ mv io.nv io.saved && mv tcp.nv tcp.saved && mv echo.nv echo.saved || exit hide-imports }
+			file=$fixture^.nv
+			if(~ $mode -X) file=$fixture^.nvb
+			out=`{$root/nervous -D -p $n $mode $file main} || exit $fixture
+			if(~ $mode -X){ mv io.saved io.nv && mv tcp.saved tcp.nv && mv echo.saved echo.nv || exit restore-imports }
+			if(! ~ $"out '''ok') exit io-result
+			echo ok - $fixture $mode schedulers $n
+		}
+	}
+}
+$root/tests/io/inputprobe $root/nervous network.nv || exit accept-interrupt
+exit ''

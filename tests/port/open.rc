@@ -1,0 +1,37 @@
+#!/bin/rc
+rfork e
+root=$1
+work=$2/open-port
+mkdir $work && cd $work || exit setup
+cp $root/tests/port/driver . || exit driver
+bin=$root/nervous
+src=$root/tests/port/open.nv
+$bin -L $root/lib -c $src >open.nvb || exit compile
+for(n in 1 2 4){
+	for(mode in -r -X){
+		if(~ $mode -r) result=`{$bin -p $n -P -L $root/lib -r $src main}
+		if not result=`{$bin -p $n -P -X open.nvb main}
+		if(! ~ $status '' || ! ~ $"result '''ok') exit owner-status
+		echo ok - actor-opened ports, final packet and Ref-correlated exit $mode schedulers $n
+	}
+	result=`{$bin -D -P -p $n -X open.nvb abandoned} || exit owner-exit
+	if(! ~ $"result '''ok') exit owner-result
+	echo ok - driver gone while VM remains live after owner exit, schedulers $n
+}
+result=`{$bin -P -p 4 -X open.nvb capacity} || exit port-limit
+if(! ~ $"result '''ok') exit port-reuse
+echo ok - eight simultaneous drivers, rejected ninth open, and slot reuse
+rm driver.pid || exit readiness
+$bin -P -p 2 -X open.nvb stall >out >[2]interrupted &
+vm=$apid
+for(try in 1 2 3 4 5){
+	if(! test -s driver.pid) sleep 1
+}
+if(! test -s driver.pid){ echo -n interrupt >/proc/$vm/note; wait $vm; exit driver-readiness }
+child=`{cat driver.pid}
+echo -n interrupt >/proc/$vm/notepg || exit interrupt
+wait $vm
+if(test -e /proc/$child) exit driver-survived
+grep -s interrupted interrupted || exit expected-interrupt
+echo ok - DEL joined the dynamically launched driver during a blocked packet
+exit ''

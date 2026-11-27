@@ -1,0 +1,104 @@
+import node;
+import node_map;
+import tcp;
+import io;
+
+fn config(<<64:8,label/binary>>,addr){${addr,<<"jobs@"/binary,label/binary>>}}
+fn config(<<c:8,b/binary>>,addr){config(b,<<addr/binary,c:8>>)}
+fn parts(<<33:8,p/binary>>,h){${h,p}}
+fn parts(<<c:8,b/binary>>,h){parts(b,<<h/binary,c:8>>)}
+fn localbind(files){
+    ${'ok,d}=io.ioopen(files,"local.bind",'read);
+    ${'ok,b}=io.ioread(d,128);
+    io.ioclose(d); b
+}
+fn count(n) {
+    receive {${'remote,p,k} when is_int(k) => {p ! n+k; count(n+k)}}
+}
+fn register(files,h,addr) {
+    ${_,num}=parts(addr,"");
+    if num==node_map.default_port() {node_map.announce(files,h)} else {node_map.announce_via(files,h,addr)}
+}
+fn server(input,output,files){
+    ${'ok,raw}=tcp.readaddress(input);
+    ${addr,full}=config(raw,"");
+    ${ip,_}=parts(addr,"");
+    h=node.start(files,full,<<ip/binary,"!0"/binary>>,output);
+    'ok=node.publish(h,"counter",spawn count(0));
+    ${'ok,_,_}=register(files,h,addr);
+    ${'error,'in_use}=register(files,h,addr);
+    eprint('registered);
+    receive {'stop => 'ok}
+}
+fn mapper(input,output,files){
+    ${'ok,addr}=tcp.readaddress(input);
+    node_map.serve(files,addr,output)
+}
+fn gate(files,path){
+    match io.ioopen(files,path,'read){
+        ${'ok,d} => io.ioclose(d);
+        _ => receive {'stop => exit 'stop; after 50000000 => gate(files,path)}
+    }
+}
+fn again(files,h,full,addr,n){
+    if n==0 {exit 'registration_timeout} else {
+        match node_map.connect_via(files,h,full,addr){
+            ${'ok,p,id} => ${p,id};
+            _ => receive {'stop => exit 'stop; after 100000000 => again(files,h,full,addr,n-1)}
+        }
+    }
+}
+fn vacant(files,h,full,addr,n){
+    if n==0 {exit 'name_still_registered} else {
+        match node_map.connect_via(files,h,full,addr){
+            ${'error,'unknown_node} => 'ok;
+            _ => receive {'stop => exit 'stop; after 100000000 => vacant(files,h,full,addr,n-1)}
+        }
+    }
+}
+fn value(p,k,n){p ! k; receive {${'remote,p,n} => 'ok; after 10000000000 => exit 'value_timeout}}
+fn lost(p,w){receive {${'down,w,p,'exit,'noconnection} => 'ok; after 10000000000 => exit 'missing_down}}
+fn restarted(files,h,full,addr,old,p,w,q,v) {
+    lost(p,w); lost(q,v);
+    vacant(files,h,full,addr,50);
+    eprint('name_free);
+    gate(files,"node_up");
+    ${s,id}=again(files,h,full,addr,50);
+    if id==old {exit 'reused_incarnation} else {
+        ${'ok,new,watch}=node.lookup(s,"counter",self);
+        p ! 1000;
+        value(new,0,0);
+        eprint('new_incarnation)
+    }
+}
+fn exercise(files,h,full,addr,s,id){
+    ${'ok,p,w}=node.lookup(s,"counter",self);
+    ${'ok,q,v}=node.lookup(s,"counter",self);
+    value(p,40,40);
+    eprint('connected);
+    gate(files,"mapper_down");
+    ${'error,'mapper_unavailable}=node_map.connect_via(files,h,full,addr);
+    value(p,2,42);
+    eprint('mapper_independent);
+    gate(files,"mapper_up");
+    ${s,id}=again(files,h,full,addr,50);
+    value(q,0,42);
+    eprint('rediscovered);
+    restarted(files,h,full,addr,id,p,w,q,v)
+}
+fn client(input,output,files){
+    ${'ok,raw}=tcp.readaddress(input);
+    ${addr,full}=config(raw,"");
+    ${ip,num}=parts(addr,"");
+    eprint(${'resolving,full});
+    bind=localbind(files);
+    ${local,_}=parts(bind,"");
+    h=node.start(files,<<"caller@"/binary,local/binary>>,bind,output);
+    if local!=ip {
+        ${'error,'denied}=node_map.announce_via(files,h,addr);
+        eprint('foreign_registration_denied)
+    } else {'ok};
+    ${'ok,s,id}=if num==node_map.default_port() {node_map.connect(files,h,full)}
+                  else {node_map.connect_port(files,h,full,num)};
+    exercise(files,h,full,addr,s,id)
+}

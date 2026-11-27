@@ -1,0 +1,38 @@
+import io;
+import tcp;
+
+fn copy(dev) {
+	match io.ioread(dev, 4096) {
+		'eof => 'ok;
+		${'ok, bytes} => match io.iowriteall(dev, bytes) {
+			'ok => copy(dev);
+			err => err
+		};
+		err => err
+	}
+}
+
+export fn once(files, listener) {
+	match tcp.tcpaccept(files, listener) {
+		${'ok, dev} => {
+			result = copy(dev);
+			io.ioclose(dev);
+			result
+		};
+		err => err
+	}
+}
+
+fn main(input, files) {
+	match tcp.readaddress(input) {
+		${'ok, addr} => match tcp.tcplisten(files, addr) {
+			${'ok, listener} => {
+				result = once(files, listener);
+				tcp.tcpclose(listener);
+				result
+			};
+			err => err
+		};
+		err => err
+	}
+}

@@ -1,0 +1,171 @@
+import port;
+
+// The generation owns its native port. Exiting this actor cancels its child.
+fn generation(config, service) {
+	${ports, path, args, listener} = config;
+	parent = monitor(service);
+	match listener {
+		'none => {
+			${'ok, driver, ref} = port.open_port(ports, path, args);
+			generation_loop(${service, parent, driver, monitor(driver), ref, listener, 'none}, 'idle, 'off)
+		};
+		_ => {
+			${'ok, driver, ref, events} = port.open_events(ports, path, args);
+			generation_loop(${service, parent, driver, monitor(driver), ref, listener, events}, 'idle, 'armed)
+		}
+	}
+}
+
+// An armed read can finish after the OS wait. Forward that last frame
+// before retiring the generation. A close or owner exit still cancels it.
+fn finish_event(context, 'armed) {
+	${service, parent, driver, watch, native, listener, events} = context;
+	receive {
+		${'port_event, native, value} => listener ! ${'service_event, service, self, native, value};
+		${'down, parent, _, _, _} => 'ok;
+		'close => 'ok;
+		'abort => 'ok
+	}
+}
+fn finish_event(context, _) { 'ok }
+
+fn generation_loop(context, pending, credit) {
+	${service, parent, driver, watch, native, listener, events} = context;
+	receive {
+		${'request, service, ref, bytes} when pending == 'idle => {
+			driver ! ${'packet, self, ref, bytes};
+			generation_loop(context, ref, credit)
+		};
+		${pending, answer} when is_ref(pending) => {
+			service ! ${pending, answer};
+			match answer {
+				${'ok, _} => generation_loop(context, 'idle, credit);
+				${'error, 'too_large} => generation_loop(context, 'idle, credit);
+				_ => 'failed
+			}
+		};
+		${'port_event, native, value} when credit == 'armed => {
+			listener ! ${'service_event, service, self, native, value};
+			match value {
+				${'ok, _} => generation_loop(context, pending, 'available);
+				_ => generation_loop(context, pending, 'off)
+			}
+		};
+		${'next_event, native} => {
+			if credit == 'available {
+				port.next_event(events, native);
+				generation_loop(context, pending, 'armed)
+			} else { generation_loop(context, pending, credit) }
+		};
+		// Leave a native exit queued until a pending final packet has been answered.
+		${'port_exit, native, status} when pending == 'idle => { finish_event(context, credit); exit status };
+		${'down, watch, driver, _, _} => 'failed;
+		${'down, parent, _, _, _} => 'ok;
+		'close => {
+			driver ! 'close;
+			receive {
+				${'port_exit, native, _} => 'ok;
+				${'down, parent, _, _, _} => 'ok;
+				after 1000000000 => 'ok
+			}
+		};
+		'abort => 'ok
+	}
+}
+
+fn launch(config) {
+	${driver, timeout} = config;
+	spawn_monitor generation(driver, self)
+}
+
+fn between(config, left, owner) {
+	receive {
+		${'packet, caller, ref, bytes} when is_binary(bytes) => {
+			if left == 0 {
+				caller ! ${ref, ${'error, 'restart_limit}};
+				between(config, left, owner)
+			} else {
+				request(config, left-1, owner, launch(config), caller, ref, bytes)
+			}
+		};
+		${'down, owner, _, _, _} => 'ok;
+		'close => 'ok
+	}
+}
+
+fn request(config, left, owner, generation, caller, ref, bytes) {
+	${pid, watch} = generation;
+	${driver, timeout} = config;
+	inner = mkref;
+	pid ! ${'request, self, inner, bytes};
+	receive {
+		${inner, answer} => {
+			caller ! ${ref, answer};
+			match answer {
+				${'ok, _} => ready(config, left, owner, generation);
+				${'error, 'too_large} => ready(config, left, owner, generation);
+				_ => {
+					receive { ${'down, watch, pid, _, _} => 'ok };
+					between(config, left, owner)
+				}
+			}
+		};
+		${'down, watch, pid, _, _} => {
+			caller ! ${ref, ${'error, 'driver_exit}};
+			between(config, left, owner)
+		};
+		'close => {
+			caller ! ${ref, ${'error, 'closed}};
+			pid ! 'abort;
+			receive { ${'down, watch, pid, _, _} => 'ok }
+		};
+		${'down, owner, _, _, _} => 'ok;
+		after timeout => {
+			pid ! 'abort;
+			receive { ${'down, watch, pid, _, _} => 'ok };
+			// A reply can race expiry. After DOWN the generation cannot send another.
+			receive { ${inner, _} => 'ok; after 0 => 'ok };
+			caller ! ${ref, ${'error, 'timeout}};
+			between(config, left, owner)
+		}
+	}
+}
+
+fn ready(config, left, owner, generation) {
+	${pid, watch} = generation;
+	receive {
+		${'packet, caller, ref, bytes} when is_binary(bytes) =>
+			request(config, left, owner, generation, caller, ref, bytes);
+		${'down, watch, pid, _, _} => between(config, left, owner);
+		'close => {
+			pid ! 'close;
+			receive { ${'down, watch, pid, _, _} => 'ok }
+		};
+		${'down, owner, _, _, _} => 'ok
+	}
+}
+
+fn supervise(config, left, owner) {
+	watch = monitor(owner);
+	ready(config, left, watch, launch(config))
+}
+
+fn start_with(driver, restarts, timeout) when is_int(restarts) and restarts >= 0 and
+	(timeout == 'infinity or (is_int(timeout) and timeout >= 0 and timeout <= 1000000000000000000)) {
+	spawn supervise(${driver, timeout}, restarts, self)
+}
+
+export fn start(ports, path, args, restarts) { start(ports, path, args, restarts, 'infinity) }
+fn start(ports, path, args, restarts, timeout) {
+	start_with(${ports, path, args, 'none}, restarts, timeout)
+}
+
+export fn start_events(ports, path, args, restarts) { start_events(ports, path, args, restarts, 'infinity) }
+fn start_events(ports, path, args, restarts, timeout) {
+	start_with(${ports, path, args, self}, restarts, timeout)
+}
+
+export fn next_event(generation, ref) {
+	generation ! ${'next_event, ref};
+	'ok
+}

@@ -7,6 +7,24 @@
 #include "../include/nvproc.h"
 #include "../include/nvsched.h"
 
+/* Both bintime layouts expose the tick counter and its frequency.
+ * Older kernels lack the fourth field read by libc uptime(). */
+static vlong
+clockns(void)
+{
+	uvlong ticks, hz, rem, fraction;
+
+	ticks = fastticks(&hz);
+	if(hz == 0 || ticks == ~(uvlong)0)
+		sysfatal("cannot read scheduler clock: %r");
+	rem = ticks % hz;
+	if(rem <= ~(uvlong)0 / 1000000000ULL)
+		fraction = rem * 1000000000ULL / hz;
+	else
+		fraction = (uvlong)((double)rem / (double)hz * 1000000000.0);
+	return (ticks/hz) * 1000000000ULL + fraction;
+}
+
 /*
  * Sharding, first slice. A local operation takes ONLY its owner's QLock.
  * Structural/cross-owner operations take the machine gate followed by ALL
@@ -29,7 +47,7 @@ lockrt(NvScheduler *s, NvSched *sc)
 
 	if(!s->locking)
 		return;
-	start = sc != nil && sc->profile ? uptime() : 0;
+	start = sc != nil && sc->profile ? clockns() : 0;
 	qlock(&s->lock);
 	if(s->sharded)
 		for(i = 0; i < s->nsched; i++)
@@ -38,7 +56,7 @@ lockrt(NvScheduler *s, NvSched *sc)
 		sc->lockacq++;
 		sc->globalacq++;
 		if(sc->profile){
-			start = uptime()-start;
+			start = clockns()-start;
 			sc->lockwaitns += start;
 			sc->globalwaitns += start;
 		}
@@ -69,12 +87,12 @@ locklocal(NvScheduler *s, NvSched *sc)
 		lockrt(s, sc);
 		return;
 	}
-	start = sc->profile ? uptime() : 0;
+	start = sc->profile ? clockns() : 0;
 	qlock(&sc->lock);
 	sc->lockacq++;
 	sc->localacq++;
 	if(sc->profile){
-		start = uptime()-start;
+		start = clockns()-start;
 		sc->lockwaitns += start;
 		sc->localwaitns += start;
 	}
@@ -145,16 +163,647 @@ hostref(NvExec *e, NvTerm *value, char *err, int nerr)
 }
 
 static int
+hostmonitor(NvExec *e, NvTerm target, NvTerm *ref, char *err, int nerr)
+{
+	NvScheduler *s;
+	NvTerm watcher;
+	int rc;
+
+	if(currentpid(e, &watcher, err, nerr) < 0)
+		return -1;
+	s = e->host->aux;
+	lockrt(s, e->sched);
+	rc = nvprocmonitor(&s->runtime, watcher, target, &e->heap, ref, err, nerr);
+	unlockrt(s);
+	return rc;
+}
+
+static int
+hostdemonitor(NvExec *e, NvTerm ref, char *err, int nerr)
+{
+	NvScheduler *s;
+	NvTerm watcher;
+	int rc;
+
+	if(currentpid(e, &watcher, err, nerr) < 0)
+		return -1;
+	s = e->host->aux;
+	lockrt(s, e->sched);
+	rc = nvprocdemonitor(&s->runtime, watcher, ref, err, nerr);
+	unlockrt(s);
+	return rc;
+}
+
+enum { DevInput, DevOutput, DevFiles, DevHandle, DevPorts, DevPort, DevEvent };
+enum { IoRead, IoWrite, IoOpen, IoClose, IoCreate, IoPacket, IoEvent, IoRewind };
+
+/* A write to a closed Plan 9 pipe also posts this note to the writer.
+ * Let the syscall return its error so the scheduler can publish it. */
+static void
+writenote(void*, char *msg)
+{
+	static char why[] = "sys: write on closed pipe";
+	int n = sizeof why-1;
+
+	noted(strncmp(msg,why,n)==0 && (msg[n]==0 || msg[n]==' ') ? NCONT : NDFLT);
+}
+
+/* The helper issues one host syscall, writes its private result slot and
+ * signals scheduler zero. It never holds a VM lock or allocates. Only the
+ * helper has the join pipe's write end; EOF acknowledges fd-group teardown. */
+static int
+starthelper(NvScheduler *s, NvDevice *dev, int exclude, int exclude2, char *err, int nerr)
+{
+	int p[2], pid, fd;
+	char path[64], c, why[ERRMAX];
+
+	fd = dev->fd;
+	if(pipe(p)<0)
+		goto bad;
+	pid = rfork(RFPROC|RFMEM|RFFDG|RFNOTEG|RFNOWAIT);
+	if(pid == 0){
+		close(p[0]);
+		if(exclude>=0) close(exclude);
+		if(exclude2>=0) close(exclude2);
+		notify(writenote);
+		for(;;){
+			while(semacquire(&dev->requestsem,1)<0)
+				;
+			switch(dev->op){
+			case IoEvent:
+				dev->transferred = nvportreadframe(fd,dev->bytes);
+				break;
+			case IoPacket:
+				dev->transferred = nvportpacket(fd,dev->bytes,dev->count);
+				break;
+			case IoOpen:
+				fd = open((char*)dev->bytes,dev->mode);
+				dev->transferred = fd;
+				break;
+			case IoCreate:
+				fd = create((char*)dev->bytes,ORDWR,0666);
+				dev->transferred = fd;
+				break;
+			case IoClose:
+				dev->transferred = close(fd);
+				fd = -1;
+				break;
+			case IoRewind:
+				dev->transferred = seek(fd,0,0) < 0 ? -1 : 0;
+				break;
+			case IoWrite:
+				dev->transferred = write(fd,dev->bytes,dev->count);
+				break;
+			case IoRead:
+				dev->transferred = read(fd,dev->bytes,dev->count);
+				break;
+			}
+			aswapl(&dev->ready,1);
+			semrelease(s->sched[0]->sem,1);
+		}
+	}
+	close(p[1]);
+	if(pid < 0){
+		close(p[0]);
+		goto bad;
+	}
+	snprint(path,sizeof path,"/proc/%d/ctl",pid);
+	dev->ctl = open(path,OWRITE|OCEXEC);
+	if(dev->ctl < 0){
+		postnote(PNPROC,pid,"kill");
+		while(read(p[0],&c,1)<0){
+			rerrstr(why,sizeof why);
+			if(strcmp(why,"interrupted")!=0) break;
+		}
+		close(p[0]);
+		goto bad;
+	}
+	dev->joinfd = p[0];
+	dev->helperpid = pid;
+	return 0;
+bad:
+	snprint(err,nerr,"io_error");
+	return -1;
+}
+
+static void
+stophelper(NvDevice *dev)
+{
+	char err[ERRMAX];
+
+	if(dev->ctl >= 0){
+		while(write(dev->ctl,"kill",4)<0){
+			rerrstr(err,sizeof err);
+			if(strcmp(err,"interrupted")!=0)
+				break;
+		}
+		close(dev->ctl);
+		dev->ctl = -1;
+	}
+}
+
+static void
+joinhelper(NvDevice *dev)
+{
+	char c, err[ERRMAX];
+
+	if(dev->joinfd >= 0){
+		while(read(dev->joinfd,&c,1)<0){
+			rerrstr(err,sizeof err);
+			if(strcmp(err,"interrupted")!=0)
+				break;
+		}
+		close(dev->joinfd);
+		dev->joinfd = -1;
+	}
+}
+
+static int
+parkdevice(NvScheduler *s, NvDevice *dev, char *err, int nerr)
+{
+	if(nvprocspawn(&s->runtime,&dev->pid,err,nerr)<0)
+		return -1;
+	if(nvprocdispatch(&s->runtime,dev->pid,err,nerr)<0 ||
+	   nvprocwait(&s->runtime,dev->pid,err,nerr)<0 || nvprocoffcpu(&s->runtime,dev->pid)!=0){
+		nvprocexit(&s->runtime,dev->pid);
+		dev->pid = NvNil;
+		return -1;
+	}
+	return 0;
+}
+
+/* Called while quiescent, before root spawn. The bare process slot is
+ * always parked: hostsend handles protocol messages under the machine gate. */
+static int
+adddevice(NvScheduler *s, int kind, int fd, NvTerm *pid, char *err, int nerr)
+{
+	NvDevice *dev;
+	char *tags[] = {"read","ok","error","eof","close","closed","io_busy","write","open","create","rdwr","not_owner","rewind"};
+	char *porttags[] = {"open_port","open_events","next_event","port_event","port_exit","packet","too_large","truncated"};
+	int i;
+
+	if(s->ndevice == nelem(s->devices) || s->rootvalid || s->runtime.nlive != s->nlivedevice){
+		snprint(err,nerr,"device must be configured before spawn");
+		return -1;
+	}
+	for(i=0; i<s->ndevice; i++)
+		if(s->devices[i]->kind==kind){
+			snprint(err,nerr,"device already configured");
+			return -1;
+		}
+	for(i=0; i<nelem(tags); i++)
+		if(nvatom(tags[i])==NvNil){
+			snprint(err,nerr,"system_limit");
+			return -1;
+		}
+	if(kind==DevPorts){
+		for(i=0; i<nelem(porttags); i++)
+			if(nvatom(porttags[i])==NvNil){
+				snprint(err,nerr,"system_limit");
+				return -1;
+			}
+	}
+	dev = mallocz(sizeof *dev,1);
+	if(dev==nil){
+		snprint(err,nerr,"out_of_memory");
+		return -1;
+	}
+	if(parkdevice(s,dev,err,nerr)<0){
+		free(dev);
+		return -1;
+	}
+	dev->fd = (kind==DevFiles || kind==DevPorts) ? -1 : dup(fd,-1);
+	if(kind!=DevFiles && kind!=DevPorts && dev->fd<0){
+		nvprocexit(&s->runtime,dev->pid);
+		free(dev);
+		snprint(err,nerr,"io_error");
+		return -1;
+	}
+	dev->ctl = dev->joinfd = -1;
+	dev->kind = kind;
+	s->devices[s->ndevice++] = dev;
+	s->nlivedevice++;
+	*pid = dev->pid;
+	return 0;
+}
+
+int
+nvschedinput(NvScheduler *s, int fd, NvTerm *pid, char *err, int nerr)
+{
+	return adddevice(s,DevInput,fd,pid,err,nerr);
+}
+
+int
+nvschedoutput(NvScheduler *s, int fd, NvTerm *pid, char *err, int nerr)
+{
+	return adddevice(s,DevOutput,fd,pid,err,nerr);
+}
+
+/* Allocate stable slots before schedulers start. A parked handle PID is
+ * created only when open is submitted and is retired before slot reuse. */
+static int
+devicepool(NvScheduler *s, int service, int kind, int count, NvTerm *pid, char *err, int nerr)
+{
+	NvDevice *slots[nelem(s->devices)];
+	int i;
+
+	for(i=0; i<count; i++){
+		slots[i] = mallocz(sizeof *slots[i],1);
+		if(slots[i]==nil){
+			snprint(err,nerr,"out_of_memory");
+			goto fail;
+		}
+		if(kind==DevPort && i<NvPortmax){
+			slots[i]->port = mallocz(sizeof(NvPort),1);
+			if(slots[i]->port==nil){
+				free(slots[i]);
+				snprint(err,nerr,"out_of_memory");
+				goto fail;
+			}
+			slots[i]->port->joinfd = -1;
+		}
+		slots[i]->kind = kind==DevPort && i>=NvPortmax ? DevEvent : kind;
+		slots[i]->fd = slots[i]->ctl = slots[i]->joinfd = -1;
+	}
+	if(adddevice(s,service,-1,pid,err,nerr)<0)
+		goto fail;
+	for(i=0; i<count; i++)
+		s->devices[s->ndevice++] = slots[i];
+	return 0;
+fail:
+	while(i>0){
+		i--;
+		free(slots[i]->port);
+		free(slots[i]);
+	}
+	return -1;
+}
+
+int
+nvschedfiles(NvScheduler *s, NvTerm *pid, char *err, int nerr)
+{
+	return devicepool(s,DevFiles,DevHandle,NvFilemax,pid,err,nerr);
+}
+
+int
+nvschedports(NvScheduler *s, NvTerm *pid, char *err, int nerr)
+{
+	return devicepool(s,DevPorts,DevPort,2*NvPortmax,pid,err,nerr);
+}
+
+static void
+retiredevice(NvScheduler *s, NvDevice *dev)
+{
+	nvprocexit(&s->runtime,dev->pid);
+	dev->pid = dev->owner = NvNil;
+	s->nlivedevice--;
+}
+
+/* Finalize the prepaid fragment in place, before any receiver can see it.
+ * nword continues to charge the allocated capacity, even for EOF. */
+static void
+devicereply(NvScheduler *s, NvDevice *dev, int from, NvTerm error)
+{
+	NvTerm *outer, *inner, *box;
+
+	outer = nvtupleelems(dev->reply->root);
+	if(dev->op==IoEvent) outer++; /* port_event, ref, result */
+	inner = nvtupleelems(outer[1]);
+	if(error!=NvNil){
+		inner[0] = nvatomlookup("error");
+		inner[1] = error;
+	}else if(dev->op==IoOpen || dev->op==IoCreate)
+		inner[1] = dev->pid;
+	else if(dev->op==IoClose || dev->op==IoRewind)
+		outer[1] = nvatomlookup("ok");
+	else if(dev->op==IoWrite)
+		inner[1] = nvint(nil,dev->transferred);
+	else if((dev->op==IoRead && dev->transferred==0) || (dev->op==IoEvent && dev->transferred==NvPortEof))
+		outer[1] = nvatomlookup("eof");
+	else{
+		box = NvBoxptr(inner[1]);
+		box[0] = NvHdr(Bbin,nvbinwords(dev->transferred)-1);
+		box[1] = dev->transferred;
+		memmove(box+2,dev->bytes,dev->transferred);
+	}
+	nvprocdeliver(&s->runtime,from,dev->client,dev->reply);
+	dev->reply = nil;
+	dev->client = NvNil;
+}
+
+static void
+closedevice(NvScheduler *s, NvDevice *dev, int from)
+{
+	stophelper(dev);
+	if(dev->reply != nil)
+		devicereply(s,dev,from,nvatomlookup("closed"));
+	retiredevice(s,dev);
+	aswapl(&dev->ready,0);
+}
+
+/* A cancelled helper can still be inside a syscall. Its slot remains
+ * unavailable until the private fd group and shared-memory writer are gone. */
+static NvDevice*
+newhandle(NvScheduler *s, int kind, char *err, int nerr)
+{
+	NvDevice *dev;
+	char path[64];
+	int i;
+
+	for(i=0; i<s->ndevice; i++){
+		dev = s->devices[i];
+		if(dev->kind!=kind || dev->pid!=NvNil || (dev->port!=nil && dev->port->joinfd>=0))
+			continue;
+		if(dev->ctl<0 && dev->joinfd>=0){
+			snprint(path,sizeof path,"/proc/%d",dev->helperpid);
+			if(access(path,AEXIST)==0)
+				continue;
+			joinhelper(dev);
+			aswapl(&dev->ready,0);
+			dev->requestsem = 0;
+		}
+		if(parkdevice(s,dev,err,nerr)<0)
+			return nil;
+		s->nlivedevice++;
+		return dev;
+	}
+	snprint(err,nerr,"system_limit");
+	return nil;
+}
+
+/* Keep the far end for exec. The helper must own only the near end
+ * of this pipe and neither end of the other port channel. */
+static int
+portchannel(NvScheduler *s, NvDevice *dev, int other, char *err, int nerr)
+{
+	int ends[2], rc;
+	if(pipe(ends)<0){
+		snprint(err,nerr,"io_error");
+		return -1;
+	}
+	dev->fd = ends[0];
+	rc = starthelper(s,dev,ends[1],other,err,nerr);
+	close(ends[0]);
+	dev->fd = -1;
+	if(rc<0){
+		close(ends[1]);
+		return -1;
+	}
+	return ends[1];
+}
+
+/* Both messages are prepaid before either child can run. The unique Ref
+ * ties an immediate exit to this open even before a proxy PID exists. */
+static int
+openport(NvScheduler *s, int from, NvTerm owner, NvTerm *v, char *err, int nerr)
+{
+	static uchar zeros[ERRMAX];
+	NvHeap h;
+	NvDevice *dev;
+	NvPort *p;
+	NvFrag *accepted;
+	NvTerm reply[3], pair[4], event[4];
+	NvDevice *events;
+	int stream, eventfd;
+
+	dev = newhandle(s,DevPort,err,nerr);
+	if(dev==nil) return -1;
+	p = dev->port;
+	accepted = nil;
+	events = nil;
+	stream = eventfd = -1;
+	if(nvportargs(p,v[3],v[4])<0){
+		snprint(err,nerr,"bad_argument");
+		goto fail;
+	}
+	nvheapinit(&h,0);
+	event[0] = NvHdr(Btuple,3);
+	event[1] = nvatomlookup("port_exit");
+	event[2] = v[2];
+	event[3] = nvbin(&h,zeros,sizeof zeros);
+	if(event[3]==NvNil){
+		snprint(err,nerr,"out_of_memory");
+		nvheapfree(&h);
+		goto fail;
+	}
+	if(nvprocreserve(&s->runtime,owner,(NvTerm)(uintptr)event,&p->notice,err,nerr)<0){
+		nvheapfree(&h);
+		goto fail;
+	}
+	nvheapfree(&h);
+	reply[0] = NvHdr(Btuple,2);
+	pair[0] = NvHdr(Btuple,2);
+	if(v[0]==nvatomlookup("open_events")){
+		events = newhandle(s,DevEvent,err,nerr);
+		if(events==nil) goto fail;
+		pair[0] = NvHdr(Btuple,3);
+		pair[3] = events->pid;
+	}
+	pair[1] = nvatomlookup("ok");
+	pair[2] = dev->pid;
+	reply[1] = v[2];
+	reply[2] = (NvTerm)(uintptr)pair;
+	if(nvprocreserve(&s->runtime,owner,(NvTerm)(uintptr)reply,&accepted,err,nerr)<0)
+		goto fail;
+	stream = portchannel(s,dev,-1,err,nerr);
+	if(stream<0) goto fail;
+	if(events!=nil){
+		eventfd = portchannel(s,events,stream,err,nerr);
+		if(eventfd<0) goto fail;
+		events->owner = owner;
+	}
+	if(nvportlaunch(p,stream,eventfd,s->sched[0]->sem)<0){
+		snprint(err,nerr,"io_error");
+		goto fail;
+	}
+	close(stream);
+	if(eventfd>=0) close(eventfd);
+	dev->owner = p->owner = owner;
+	nvprocdeliver(&s->runtime,from,owner,accepted);
+	return 0;
+fail:
+	if(stream>=0) close(stream);
+	if(eventfd>=0) close(eventfd);
+	stophelper(dev);
+	if(events!=nil) closedevice(s,events,from);
+	nvprocrelease(&s->runtime,owner,accepted);
+	nvprocrelease(&s->runtime,owner,p->notice);
+	p->notice = nil;
+	retiredevice(s,dev);
+	return -1;
+}
+
+static void
+portexit(NvScheduler *s, NvDevice *dev)
+{
+	NvPort *p = dev->port;
+	NvTerm *box;
+	int n;
+
+	nvportjoin(p);
+	if(p->notice!=nil){
+		n = strlen(p->status);
+		box = NvBoxptr(nvtupleelem(p->notice->root,2));
+		box[0] = NvHdr(Bbin,nvbinwords(n)-1);
+		box[1] = n;
+		memmove(box+2,p->status,n);
+		nvprocdeliver(&s->runtime,0,p->owner,p->notice);
+		p->notice = nil;
+	}
+	p->owner = NvNil;
+	if(dev->pid!=NvNil && dev->reply==nil)
+		closedevice(s,dev,0);
+}
+
+static void
+abandonport(NvScheduler *s, NvPort *p)
+{
+	if(p==nil) return;
+	nvportcancel(p);
+	nvprocrelease(&s->runtime,p->owner,p->notice);
+	p->notice = nil;
+	p->owner = NvNil;
+}
+
+static int
+devicerequest(NvScheduler *s, NvDevice *dev, NvExec *e, NvTerm msg, char *err, int nerr)
+{
+	static uchar zeros[NvIomax];
+	NvTerm *v, client, outer[4], inner[3], result;
+	NvHeap h;
+	vlong count;
+	int rc, op, mode, len, from;
+
+	from = ((NvSched*)e->sched)->index;
+	if(currentpid(e,&client,err,nerr)<0)
+		return -1;
+	if(msg==nvatomlookup("close")){
+		if((dev->kind==DevHandle || dev->kind==DevEvent) && dev->owner!=client)
+			goto foreign;
+		closedevice(s,dev,from);
+		return 0;
+	}
+	if(nvtermkind(msg)!=Vtuple || (len=nvtuplelen(msg))<3)
+		goto invalid;
+	v = nvtupleelems(msg);
+	if(v[1]!=client || nvtermkind(v[2])!=Vref)
+		goto invalid;
+	count = 0;
+	mode = OREAD;
+	if(dev->kind==DevPorts){
+		if(len!=5 || (v[0]!=nvatomlookup("open_port") && v[0]!=nvatomlookup("open_events"))) goto invalid;
+		return openport(s,from,client,v,err,nerr);
+	}
+	if(dev->kind==DevFiles){
+		if(len!=5 || v[0]!=nvatomlookup("open") || nvtermkind(v[3])!=Vbin)
+			goto invalid;
+		count = nvbinlen(v[3]);
+		if(count<1 || count>=NvIomax || memchr(nvbinbytes(v[3]),0,count)!=nil)
+			goto invalid;
+		op = IoOpen;
+		if(v[4]==nvatomlookup("create")) op = IoCreate;
+		else if(v[4]==nvatomlookup("write")) mode = OWRITE;
+		else if(v[4]==nvatomlookup("rdwr")) mode = ORDWR;
+		else if(v[4]!=nvatomlookup("read")) goto invalid;
+		dev = newhandle(s,DevHandle,err,nerr);
+		if(dev==nil)
+			return -1;
+	}else if(dev->kind==DevEvent){
+		if(client!=dev->owner) goto foreign;
+		if(len!=3 || v[0]!=nvatomlookup("next_event")) goto invalid;
+		op = IoEvent;
+	}else if(dev->kind==DevPort){
+		if(len!=4 || v[0]!=nvatomlookup("packet") || nvtermkind(v[3])!=Vbin)
+			goto invalid;
+		count = nvbinlen(v[3]);
+		if(count>NvIomax-2) goto invalid;
+		op = IoPacket;
+	}else if(len==3 && v[0]==nvatomlookup("rewind") && dev->kind==DevHandle){
+		if(dev->owner!=client) goto foreign;
+		op = IoRewind;
+	}else if(len==3 && v[0]==nvatomlookup("close") && dev->kind==DevHandle){
+		if(dev->owner!=client) goto foreign;
+		op = IoClose;
+	}else if(len==4 && v[0]==nvatomlookup("write") && dev->kind!=DevInput && nvtermkind(v[3])==Vbin){
+		op = IoWrite;
+		count = nvbinlen(v[3]);
+	}else if(len==4 && v[0]==nvatomlookup("read") && dev->kind!=DevOutput && nvtermkind(v[3])==Vint){
+		op = IoRead;
+		count = nvtermint(v[3]);
+	}else
+		goto invalid;
+	if(op!=IoClose && op!=IoRewind && op!=IoPacket && op!=IoEvent && (count<1 || count>NvIomax))
+		goto invalid;
+	if(dev->reply!=nil){
+		snprint(err,nerr,"io_busy");
+		return -1;
+	}
+	dev->op = op;
+	if(dev->ctl<0 && starthelper(s,dev,-1,-1,err,nerr)<0)
+		goto fail;
+	nvheapinit(&h,0);
+	result = (op==IoPacket || op==IoEvent) ? nvbin(&h,zeros,NvIomax-2) :
+		op==IoRead ? nvbin(&h,zeros,count) : nvint(nil,0);
+	rc = -1;
+	if(result==NvNil)
+		snprint(err,nerr,"out_of_memory");
+	else{
+		inner[0] = outer[0] = NvHdr(Btuple,2);
+		inner[1] = nvatomlookup("ok");
+		inner[2] = result;
+		outer[1] = v[2];
+		outer[2] = (NvTerm)(uintptr)inner;
+		if(op==IoEvent){
+			outer[0] = NvHdr(Btuple,3);
+			outer[3] = outer[2];
+			outer[2] = v[2];
+			outer[1] = nvatomlookup("port_event");
+		}
+		rc = nvprocreserve(&s->runtime,client,(NvTerm)(uintptr)outer,&dev->reply,err,nerr);
+	}
+	nvheapfree(&h);
+	if(rc<0)
+		goto fail;
+	dev->client = client;
+	if(op==IoOpen || op==IoCreate)
+		dev->owner = client;
+	dev->count = count;
+	dev->mode = mode;
+	if(op==IoOpen || op==IoCreate || op==IoWrite || op==IoPacket)
+		memmove(dev->bytes,nvbinbytes(v[3]),count);
+	if(op==IoOpen || op==IoCreate)
+		dev->bytes[count] = 0;
+	semrelease(&dev->requestsem,1);
+	return 0;
+fail:
+	if(op==IoOpen || op==IoCreate)
+		retiredevice(s,dev);
+	return -1;
+foreign:
+	snprint(err,nerr,"not_owner");
+	return -1;
+invalid:
+	snprint(err,nerr,"bad_argument");
+	return -1;
+}
+
+static int
 hostsend(NvExec *e, NvTerm pid, NvTerm value, char *err, int nerr)
 {
 	NvScheduler *s;
 	NvSched *sc;
-	int rc;
+	int i, rc;
 
 	s = e->host->aux;
 	sc = e->sched;
 	lockrt(s, sc);
-	rc = nvprocsendfrom(&s->runtime, sc == nil ? -1 : sc->index, pid, value, err, nerr);
+	for(i=0; i<s->ndevice; i++)
+		if(s->devices[i]->pid==pid && pid!=NvNil)
+			break;
+	if(i<s->ndevice)
+		rc = devicerequest(s,s->devices[i],e,value,err,nerr);
+	else
+		rc = nvprocsendfrom(&s->runtime, sc == nil ? -1 : sc->index, pid, value, err, nerr);
 	unlockrt(s);
 	return rc < 0 ? -1 : 0;
 }
@@ -173,6 +822,38 @@ hostspawn(NvExec *e, char *entry, NvTerm arg, NvTerm *pid, char *err, int nerr)
 	lockrt(s, e->sched);
 	rc = spawntimed(s, e->sched, entry, arg, pid, &e->work, err, nerr);
 	unlockrt(s);
+	return rc;
+}
+
+/* D093: a thief needs the same gate and shards to acquire the child.
+ * Allocate the parent's result before publishing either child or monitor. */
+static int
+hostspawnmonitor(NvExec *e, char *entry, NvTerm arg, NvTerm *out, char *err, int nerr)
+{
+	NvScheduler *s;
+	NvTerm watcher, pair, initial[2], *fields;
+	int rc;
+
+	if(currentpid(e, &watcher, err, nerr) < 0)
+		return -1;
+	initial[0] = initial[1] = NvNil;
+	pair = nvtuple(&e->heap, initial, 2);
+	if(pair == NvNil){
+		snprint(err,nerr,nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
+		return -1;
+	}
+	fields = nvtupleelems(pair);
+	s = e->host->aux;
+	lockrt(s, e->sched);
+	rc = spawntimed(s, e->sched, entry, arg, &fields[0], &e->work, err, nerr);
+	if(rc == 0){
+		rc = nvprocmonitor(&s->runtime, watcher, fields[0], &e->heap, &fields[1], err, nerr);
+		if(rc < 0)
+			nvprocexit(&s->runtime, fields[0]);
+	}
+	unlockrt(s);
+	if(rc == 0)
+		*out = pair;
 	return rc;
 }
 
@@ -345,7 +1026,7 @@ static uvlong
 prodnow(void *aux)
 {
 	USED(aux);
-	return uptime();
+	return clockns();
 }
 
 static void
@@ -355,7 +1036,7 @@ prodwait(void *aux, uvlong deadline)
 	vlong ms;
 
 	USED(aux);
-	now = uptime();
+	now = clockns();
 	if(deadline <= now)
 		return;
 	ms = (deadline-now+999999)/1000000;
@@ -488,6 +1169,9 @@ nvschedinit(NvScheduler *s, NvModule *m, NvLimits *limits, uvlong incarnation, u
 	s->host.self = hostself;
 	s->host.makeref = hostref;
 	s->host.send = hostsend;
+	s->host.monitor = hostmonitor;
+	s->host.demonitor = hostdemonitor;
+	s->host.spawnmonitor = hostspawnmonitor;
 	s->host.spawn = hostspawn;
 	s->host.recvbegin = hostrecvbegin;
 	s->host.recvnext = hostrecvnext;
@@ -516,11 +1200,27 @@ nvschedmemory(NvScheduler *s, NvMemstats *m)
 	NvProcess *p;
 	NvExec *e;
 	NvChunk *c;
+	NvMonitor *watch;
 	NvFrag *f;
 	ulong i;
 	int collecting;
 
 	memset(m, 0, sizeof *m);
+	for(i=0; i<s->ndevice; i++){
+		uvlong bytes = sizeof(NvDevice) + fragmentbytes(s->devices[i]->reply);
+		if(s->devices[i]->port!=nil)
+			bytes += sizeof(NvPort) + fragmentbytes(s->devices[i]->port->notice);
+		if(s->devices[i]->kind==DevPort || s->devices[i]->kind==DevEvent || s->devices[i]->kind==DevPorts)
+			m->portbytes += bytes;
+		else if(s->devices[i]->kind>=DevFiles)
+			m->filebytes += bytes;
+		else if(s->devices[i]->kind==DevOutput)
+			m->outputbytes += bytes;
+		else
+			m->inputbytes += bytes;
+	}
+	for(watch = s->runtime.monitors; watch != nil; watch = watch->next)
+		m->monitorbytes += sizeof *watch + fragmentbytes(watch->notice);
 	m->tablebytes = (uvlong)s->runtime.nchunk*NvProcchunk*sizeof(NvProcess);
 	for(i = 0; i < s->runtime.nrunq; i++)
 		m->timerbytes += (uvlong)s->runtime.runq[i]->captimer*sizeof(NvDeadline);
@@ -561,7 +1261,7 @@ nvschedmemory(NvScheduler *s, NvMemstats *m)
 	}
 	m->reportbytes += fragmentbytes(s->rootvalue) + fragmentbytes(s->lastexit);
 	m->totalbytes = m->tablebytes + m->timerbytes + m->execbytes + m->heapbytes + m->stackbytes +
-		m->adoptedbytes + m->mailboxbytes + m->reportbytes;
+		m->adoptedbytes + m->mailboxbytes + m->monitorbytes + m->inputbytes + m->outputbytes + m->filebytes + m->portbytes + m->reportbytes;
 }
 
 static void gcfoldall(NvScheduler *, NvSched *);
@@ -606,6 +1306,28 @@ gcdrain(NvScheduler *s, NvSched *sc, char *err, int nerr)
 	return 0;
 }
 
+/* Send every cancellation before waiting on any driver or I/O helper. */
+static void
+stopdevices(NvScheduler *s, int retire)
+{
+	NvDevice *dev;
+	int i;
+
+	for(i=0; i<s->ndevice; i++){
+		dev = s->devices[i];
+		abandonport(s,dev->port);
+		if(retire && dev->pid!=NvNil)
+			closedevice(s,dev,-1);
+		else
+			stophelper(dev);
+	}
+	for(i=0; i<s->ndevice; i++){
+		dev = s->devices[i];
+		nvportjoin(dev->port);
+		joinhelper(dev);
+	}
+}
+
 void
 nvschedfree(NvScheduler *s)
 {
@@ -618,6 +1340,15 @@ nvschedfree(NvScheduler *s)
 	for(i = 0; i < s->nsched; i++)
 		if(gcdrain(s, s->sched[i], err, sizeof err) < 0)
 			sysfatal("nervous: nvschedfree: sched %d: %s", i, err);
+	stopdevices(s,0);
+	for(i=0; i<s->ndevice; i++){
+		NvDevice *dev = s->devices[i];
+		free(dev->port);
+		if(dev->fd>=0) close(dev->fd);
+		if(dev->reply != nil)
+			nvfragfree(dev->reply);
+		free(dev);
+	}
 	nvruntimefree(&s->runtime);
 	if(s->lastexit != nil)
 		nvfragfree(s->lastexit);
@@ -689,10 +1420,10 @@ spawntimed(NvScheduler *s, NvSched *sc, char *entry, NvTerm arg, NvTerm *pid, Nv
 	uvlong start;
 	int rc;
 
-	start = sc->profile ? uptime() : 0;
+	start = sc->profile ? clockns() : 0;
 	rc = spawn(s, sc, entry, arg, pid, w, err, nerr);
 	if(sc->profile)
-		sc->spawnns += uptime()-start;
+		sc->spawnns += clockns()-start;
 	return rc;
 }
 
@@ -759,6 +1490,33 @@ enum {
 	NvGcholdpollms = 5,
 };
 
+/* notify changes only this kernel proc's callback. atnotify would edit
+ * libc's shared callback table and affect the caller and live siblings.
+ * Once retired, DEL must neither dereference the machine nor kill the
+ * child before it can release the credit its owner is waiting for. */
+static void
+retirednote(void *ureg, char *msg)
+{
+	USED(ureg);
+	noted(strcmp(msg, "interrupt") == 0 ? NCONT : NDFLT);
+}
+
+#ifdef NVSTOPTEST
+extern void nvstoptestretired(void);
+#endif
+
+static void
+childfinished(long *credit)
+{
+	if(notify(retirednote) < 0)
+		sysfatal("nervous: cannot retire child note handler: %r");
+	semrelease(credit, 1);
+#ifdef NVSTOPTEST
+	nvstoptestretired();
+#endif
+	_exits(nil);
+}
+
 /* D074: child gets only exec and shared signalling words, no runtime access.
  * Idle collection is a real nvexeccollect, not no-op nvexecgc (R3-F05).
  * Publication uses heap.lock; semrelease is its final shared-memory touch. */
@@ -780,8 +1538,7 @@ collectorchild(NvExec *e, int demand, long *gcsem, long *gchold)
 	lock(&e->heap.lock);
 	e->heap.owner = NvHeapIdle;
 	unlock(&e->heap.lock);
-	semrelease(gcsem, 1);
-	_exits(nil);
+	childfinished(gcsem);
 }
 
 static int
@@ -846,10 +1603,10 @@ collect(NvScheduler *s, NvSched *sc, NvExec *e, int demand, int allowoffload)
 		e->offlaunched = 0;
 	}
 	unlocklocal(s, sc);
-	start = sc->profile ? uptime() : 0;
+	start = sc->profile ? clockns() : 0;
 	doinline(sc, e, demand);
 	if(sc->profile)
-		sc->gcns += uptime()-start;
+		sc->gcns += clockns()-start;
 	locklocal(s, sc);
 	lock(&e->heap.lock);
 	e->heap.owner = NvHeapIdle;
@@ -1006,7 +1763,7 @@ idlestep(NvScheduler *s, NvSched *sc, char *err, int nerr)
 	int multi, havedeadline, allow, fired;
 
 	r = &s->runtime;
-	multi = s->nsched > 1;
+	multi = s->nsched > 1 || s->ndevice != 0;
 	sc->wakeatvalid = 0;
 	if(sc->gcidlestep != nil)
 		sc->gcidlestep(s);
@@ -1116,9 +1873,38 @@ step(NvScheduler *s, NvSched *sc, char *err, int nerr)
 	NvTerm pid;
 	ulong slot;
 	uvlong before, start;
-	int state, isroot, woke, kick;
+	int state, isroot, woke, kick, i;
+	NvDevice *dev;
 
 	r = &s->runtime;
+	for(i=0; sc->index==0 && i<s->ndevice; i++){
+		dev = s->devices[i];
+		if(dev->port!=nil && agetl(&dev->port->exited)){
+			lockrt(s,sc);
+			portexit(s,dev);
+			unlockrt(s);
+		}
+		if(agetl(&dev->ready)){
+			lockrt(s,sc);
+			if(aswapl(&dev->ready,0) && dev->reply!=nil){
+				NvTerm error = NvNil;
+				if(dev->transferred<0 && !(dev->op==IoEvent && dev->transferred==NvPortEof)){
+					char *why = "io_error";
+					if((dev->op==IoPacket || dev->op==IoEvent) && dev->transferred==NvPortTruncated) why = "truncated";
+					if((dev->op==IoPacket || dev->op==IoEvent) && dev->transferred==NvPortOversize) why = "too_large";
+					error = nvatomlookup(why);
+				}
+				devicereply(s,dev,0,error);
+				if(dev->op==IoEvent && dev->transferred<0)
+					closedevice(s,dev,0);
+				if(dev->op==IoPacket && (error!=NvNil || dev->port->joinfd<0))
+					closedevice(s,dev,0);
+				if(dev->op==IoClose || ((dev->op==IoOpen || dev->op==IoCreate) && dev->transferred<0))
+					retiredevice(s,dev);
+			}
+			unlockrt(s);
+		}
+	}
 	locklocal(s, sc);
 	if(r->nlive == 0){
 		unlocklocal(s, sc);
@@ -1164,10 +1950,10 @@ step(NvScheduler *s, NvSched *sc, char *err, int nerr)
 		unlockrt(s);
 	}
 	before = e->reductions;
-	start = sc->profile ? uptime() : 0;
+	start = sc->profile ? clockns() : 0;
 	state = nvexecrun(e, s->quantum);
 	if(sc->profile)
-		sc->execns += uptime()-start;
+		sc->execns += clockns()-start;
 	sc->reductions += e->reductions - before;
 	e->sched = nil;
 	sc->currentvalid = 0;
@@ -1224,9 +2010,11 @@ step(NvScheduler *s, NvSched *sc, char *err, int nerr)
 		}
 	}else if(state == NvFault){
 		s->faulted++;
+		s->lastfaultreason = e->faultreason;
 		snprint(s->lastfault, sizeof s->lastfault, "%s", e->fault);
 		if(isroot){
 			s->rootstate = NvRootFault;
+			s->rootfaultreason = e->faultreason;
 			snprint(s->rootfault, sizeof s->rootfault, "%s", e->fault);
 		}
 	}else if(state == NvExit){
@@ -1245,6 +2033,7 @@ step(NvScheduler *s, NvSched *sc, char *err, int nerr)
 			/* Once-per-root independent fragment, as in stage 1. */
 			if(nvfragcopy(s->lastexit->root, ~0ULL, &copy) < 0){
 				s->rootstate = NvRootFault;
+				s->rootfaultreason = nvatomlookup("system_limit");
 				snprint(s->rootfault, sizeof s->rootfault, "system_limit");
 			}else
 				s->rootvalue = copy;
@@ -1254,7 +2043,16 @@ step(NvScheduler *s, NvSched *sc, char *err, int nerr)
 		snprint(err, nerr, "bad execution state");
 		return NvSchedError;
 	}
-	if(nvprocexit(r, pid) != 1){
+	/* Retire the endpoint with its last program process. An abandoned
+	 * in-flight read closes it before a reused slot can receive a reply. */
+	for(i=0; i<s->ndevice; i++){
+		dev = s->devices[i];
+		if(dev->port!=nil && dev->port->owner==pid)
+			abandonport(s,dev->port);
+		if(dev->pid!=NvNil && (dev->client==pid || dev->owner==pid || r->nlive==s->nlivedevice+1))
+			closedevice(s,dev,sc->index);
+	}
+	if(nvprocexitreason(r, pid, state, state == NvExit ? s->lastexit->root : e->faultreason) != 1){
 		unlockrt(s);
 		snprint(err, nerr, "failed to exit completed process");
 		return NvSchedError;
@@ -1269,32 +2067,52 @@ nvschedstep(NvScheduler *s, char *err, int nerr)
 	return step(s, s->sched[0], err, nerr);
 }
 
+/* Dedicated R4 regression object only; production has no probe calls. */
+#ifdef NVSTOPTEST
+extern void nvstoptestpublish(int, int);
+extern void nvstoptestcredits(NvSched *);
+#else
+#define nvstoptestpublish(why, after)
+#define nvstoptestcredits(sc)
+#endif
+
+/* Ordinary publishers hold the machine gate; the interrupt handler cannot.
+ * The CAS, not acquisition of the gate, determines the winning reason. */
+static int
+publishstop(NvScheduler *s, int why)
+{
+	nvstoptestpublish(why, 0);
+	if(!acasl(&s->stopping, NvStopNone, why))
+		return 0;
+	nvstoptestpublish(why, 1);
+	return 1;
+}
+
 static void
-stopmachine(NvScheduler *s, int why, char *err)
+wakeall(NvScheduler *s)
 {
 	int i;
 
-	lockrt(s, nil);
-	if(s->stopping == NvStopNone){
-		s->stopping = why;
-		if(err != nil)
-			snprint(s->stoperr, sizeof s->stoperr, "%s", err);
-	}
 	for(i = 0; i < s->nsched; i++)
 		semrelease(s->sched[i]->sem, 1);
+}
+
+static void
+stopmachine(NvScheduler *s, int why, char *err)
+{
+	lockrt(s, nil);
+	if(publishstop(s, why) && err != nil)
+		snprint(s->stoperr, sizeof s->stoperr, "%s", err);
+	wakeall(s);
 	unlockrt(s);
 }
 
 void
 nvmachineinterrupt(NvScheduler *s)
 {
-	int i;
-
-	/* Note handler: no lock/allocation, unchanged interrupt protocol. */
-	if(s->stopping == NvStopNone)
-		s->stopping = NvStopInterrupt;
-	for(i = 0; i < s->nsched; i++)
-		semrelease(s->sched[i]->sem, 1);
+	/* Note context: the interrupted proc can already own the gate. */
+	acasl(&s->stopping, NvStopNone, NvStopInterrupt);
+	wakeall(s);
 }
 
 /* All shards held: owner transfer, both queues and GC exclusion atomic. */
@@ -1334,6 +2152,9 @@ machineidle(NvScheduler *s)
 
 	if(s->nidle != s->nsched)
 		return 0;
+	for(i=0; i<s->ndevice; i++)
+		if(s->devices[i]->reply!=nil || (s->devices[i]->port!=nil && s->devices[i]->port->notice!=nil))
+			return 0;
 	for(i = 0; i < s->nsched; i++){
 		sc = s->sched[i];
 		if(sc->gcoutstanding != 0 || sc->runq->ntimer != 0 || sc->runq->nrunnable != 0)
@@ -1349,19 +2170,32 @@ idle(NvScheduler *s, NvSched *sc)
 {
 	uvlong start, bit;
 	ulong ms, slot;
-	int rc;
+	int rc, i;
 
 	bit = 1ULL<<sc->index;
 	lockrt(s, sc);
-	if(s->stopping != NvStopNone || finddispatchable(s, sc, &slot) || trysteal(s, sc)){
+	if(agetl(&s->stopping) != NvStopNone || finddispatchable(s, sc, &slot) || trysteal(s, sc)){
 		unlockrt(s);
 		return;
 	}
 	/* Re-read behind the all-shard gate: a remote wake can remove a
 	 * timer between idlestep and here. Termination uses the heap itself. */
 	sc->wakeatvalid = nvprocnextdeadline(&s->runtime, sc->index, &sc->wakeat);
+	nvstoptestcredits(sc);
 	while(tsemacquire(sc->sem, 0) > 0)
 		;
+	for(i=0; sc->index==0 && i<s->ndevice; i++){
+		if(agetl(&s->devices[i]->ready) || (s->devices[i]->port!=nil && agetl(&s->devices[i]->port->exited))){
+			unlockrt(s);
+			return;
+		}
+	}
+	/* DEL may have supplied a credit that the stale-credit drain consumed.
+	 * After this check a new DEL leaves its credit for the actual wait. */
+	if(agetl(&s->stopping) != NvStopNone){
+		unlockrt(s);
+		return;
+	}
 	s->idlemask |= bit;
 	s->nidle++;
 	if(machineidle(s)){
@@ -1369,10 +2203,8 @@ idle(NvScheduler *s, NvSched *sc)
 		s->nidle--;
 		/* Commit the idle decision while the snapshot is still protected.
 		 * Do not drop the gate then reacquire it to set stopping. */
-		if(s->stopping == NvStopNone)
-			s->stopping = NvStopIdle;
-		for(rc = 0; rc < s->nsched; rc++)
-			semrelease(s->sched[rc]->sem, 1);
+		publishstop(s, NvStopIdle);
+		wakeall(s);
 		unlockrt(s);
 		return;
 	}
@@ -1381,9 +2213,11 @@ idle(NvScheduler *s, NvSched *sc)
 		ms = NvGcwaitms;
 	sc->sleeps++;
 	unlockrt(s);
-	start = uptime();
+	if(sc->beforewait != nil)
+		sc->beforewait(s, sc);
+	start = clockns();
 	rc = tsemacquire(sc->sem, ms);
-	sc->sleepns += uptime()-start;
+	sc->sleepns += clockns()-start;
 	lockrt(s, sc);
 	if(s->idlemask & bit){
 		s->idlemask &= ~bit;
@@ -1400,7 +2234,7 @@ schedproc(NvScheduler *s, NvSched *sc)
 	char err[256];
 	int rc;
 
-	while(s->stopping == NvStopNone){
+	while(agetl(&s->stopping) == NvStopNone){
 		rc = step(s, sc, err, sizeof err);
 		if(rc == NvSchedProgress)
 			continue;
@@ -1416,27 +2250,36 @@ schedproc(NvScheduler *s, NvSched *sc)
 	}
 	if(gcdrain(s, sc, err, sizeof err) < 0){
 		lockrt(s, sc);
-		s->stopping = NvStopError;
+		aswapl(&s->stopping, NvStopError);
 		snprint(s->stoperr, sizeof s->stoperr, "sched %d: %s", sc->index, err);
 		unlockrt(s);
 	}
 	if(sc->index != 0)
-		semrelease(s->finished, 1);
+		childfinished(s->finished);
 }
 
 enum {
 	NvFinishwaitms = 60000,
 };
 
+void
+nvmachineprepare(NvScheduler *s)
+{
+	s->stoperr[0] = 0;
+	s->idlemask = 0;
+	s->nidle = 0;
+	aswapl(&s->stopping, NvStopNone);
+	s->needsreset = 0;
+}
+
 int
 nvmachinerun(NvScheduler *s, char *err, int nerr)
 {
 	int i, started, pid, rc;
 
-	s->stopping = NvStopNone;
-	s->stoperr[0] = 0;
-	s->idlemask = 0;
-	s->nidle = 0;
+	if(s->needsreset)
+		nvmachineprepare(s);
+	s->needsreset = 1;
 	started = 0;
 	for(i = 1; i < s->nsched; i++){
 		pid = rfork(RFPROC|RFMEM|RFNOWAIT);
@@ -1457,7 +2300,8 @@ nvmachinerun(NvScheduler *s, char *err, int nerr)
 		if(rc == 0)
 			sysfatal("nervous: nvmachinerun: a scheduler proc never finished");
 	}
-	switch(s->stopping){
+	stopdevices(s,1);
+	switch(agetl(&s->stopping)){
 	case NvStopDone:
 		return NvSchedDone;
 	case NvStopIdle:

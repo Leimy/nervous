@@ -1,5 +1,7 @@
 # M10-T02 checkpoint-779643 review
 
+M10 closeout: the [R4 record](../milestones/R4-multicore-review.md) links the accepted guest results. The matched pre/post T02 comparison did not reproduce the broad N=1 slowdown. Earlier measurements and their recommendations below describe their individual checkpoints.
+
 Evidence: user-run `bench/runs/checkpoint-779643/`. Inspected the summary,
 build log, all three full regression logs, shard smoke log, raw small capture
 and comparison, and all three raw multicore captures and their tables.

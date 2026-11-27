@@ -1,0 +1,8 @@
+Nervous M10 checkpoint; working tree: /tmp/nervous/src
+Results: /tmp/nervous/m23-configurable-pool
+RUN build - /tmp/nervous/m23-configurable-pool/build.log
+command: mk nervous tests benchmarks
+PASS build
+RUN normal - /tmp/nervous/m23-configurable-pool/normal.log
+command: rc /tmp/nervous/src/tests/run.rc
+FAIL normal - rc 1406984: supervised-tcp

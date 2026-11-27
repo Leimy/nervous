@@ -30,6 +30,7 @@ enum {
 	Eself,
 	Emkref,
 	Espawn,
+	Espawnmonitor,
 	Esend,
 	Eexit,
 	Eunary,
@@ -57,7 +58,7 @@ enum {
  * Eif		left = condition, right = then block, list = at most one
  *		element holding the else branch (an Eblock or another Eif);
  *		list is nil when there is no else.
- * Espawn	text = statically named function, list = arguments.
+ * Espawn/Espawnmonitor	text = statically named function, list = arguments.
  * Esend	left = destination pid, right = message.
  * Eexit	left = reason.
  * Eself, Emkref	no operands.
@@ -105,6 +106,7 @@ struct Clause {
  * an Eblock.
  */
 struct Fn {
+	int exported;
 	Span span;
 	char *name;
 	Clause *clauses;
@@ -117,7 +119,15 @@ struct Comment {
 	Comment *next;
 };
 
+typedef struct Import Import;
+struct Import {
+	char *name;
+	Span span;
+	Import *next;
+};
+
 struct Program {
+	Import *imports;
 	Fn *fns;
 	Comment *comments;
 };
@@ -168,10 +178,13 @@ enum {
 	Ttupleopen,
 	Tmapopen,
 	Tcomment,
+	Tdot,
+	Tstring,
 };
 
 typedef struct Token Token;
 struct Token {
+	uchar *bytes; /* decoded bytes of a quoted literal */
 	int kind;
 	Span span;
 	char *text;

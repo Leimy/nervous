@@ -1,12 +1,12 @@
 # Multicore fixtures (milestone 10)
 
-Source fixtures that check milestone 10's required tests by their root value, so they run under the plain CLI at any `-p N`. `tests/run.rc` runs each at `-p 1`, `-p 2` and `-p 4`; `-p 1` exercises the same code with the lock off and pins the fixture itself (a fixture that fails at `-p 1` is a fixture bug, not a multicore one). Each fixture uses `after` to diagnose a missing reply. These are language-level waits, not an external watchdog: a scheduler deadlock can still hang the run. T02 adds pre-dispatch expiry under runnable load, but does not guarantee wall-clock execution of the timeout body.
+Source fixtures that check milestone 10's required tests by their root value, so they run under the plain CLI at any `-p N`. `tests/run.rc` runs each at `-p 1`, `-p 2` and `-p 4`; `-p 1` exercises the same code with the lock off and pins the fixture itself (a fixture that fails at `-p 1` is a fixture bug, not a multicore one). Missing replies are diagnosed by scheduler deadlock when the remaining processes have blocked. Timing semantics and wake eligibility have separate deterministic tests.
 
 | file | required test | property | pass value | failure values |
 |---|---|---|---|---|
-| `order.nv` | 2 | per-sender message order across schedulers (D036, D081) | `'ok` | `'receiver_died` (the receiver exited with `${'order_violation, pid, seq}`) |
-| `migrate.nv` | 3 | PID and heap stable across steals (D083) | `'ok` | `${'pid_changed, n}`, `${'lost, k}` |
-| `exitstorm.nv` | 6 | exit during cross-scheduler traffic; dead-pid sends dropped, none lost, no fault (D037) | `${'done, 20000}` | `${'lost, k}`; a `fault` line; `-s` `sent + dropped` not equal to `k*n + k` (a send neither accepted nor counted dropped) |
+| `order.nv` | 2 | per-sender message order across schedulers (D036, D081) | `'ok` | deadlock (the receiver exited with `${'order_violation, pid, seq}`) |
+| `migrate.nv` | 3 | PID and heap stable across steals (D083) | `'ok` | `${'pid_changed, n}`, deadlock if workers finish without reporting |
+| `exitstorm.nv` | 6 | exit during cross-scheduler traffic; dead-pid sends dropped, none lost, no fault (D037) | `${'done, 20000}` | deadlock or a `fault` line; `-s` `sent + dropped` not equal to `k*n + k` (a send neither accepted nor counted dropped) |
 
 Each file's header comment says how to run it by hand with other sizes and what `nervous -s` should show.
 
@@ -16,8 +16,30 @@ Each file's header comment says how to run it by hand with other sizes and what 
 - `migrate.nv` compares each worker's `self` at the end of its churn against the PID its parent got from `spawn`, so a steal that changed identity, or corrupted the register holding `me` across a heap move, fails it. It does not by itself prove steals happened: check `steals N taken` in `-s`, which at the default sizes is non-zero at `-p 2` and `-p 4` in practice but is scheduling-dependent, so the suite does not assert it.
 - `exitstorm.nv` proves the sender side of exit-during-traffic: no flooder faults or hangs when its target dies, and every post-exit send is counted as dropped. It cannot see fragment leaks from source; that check is `nvschedmemory` after stop, which needs a C fixture (below).
 
-## Not here yet
+## Regression commands
 
-- **Required test 4 (a wakeup issued just before sleep is not lost)** needs a deterministic hold point that parks a scheduler between setting its idle bit and `tsemacquire`, in the style of `nvschedgchold`. That is a new `NvSched` test hook plus a C fixture (`mctest.c`); it is not written yet because it cannot be validated without a run. The argument for why the window is closed is in `lib/sched.c`'s `idle()` comment and D085; the `order.nv`/`migrate.nv` runs exercise it statistically at `-p 2/4` (thousands of idle/wake cycles per run, per `-s` `sleeps`), which is evidence, not proof.
-- **Required test 5 (timer and message wakeups do not double-enqueue)** now has deterministic API-order coverage in `tests/process/ptest.c:deadlineheap`: timer then send and send then timer while the receiver is still oncpu, one deferred enqueue, and migration/reblock on another owner. T02 preserves atomicity through the owner's shard and the all-shard remote-send gate. `schedtest.c:multideadlines` exercises real scheduler procs, but does not pin a concurrent timer/send race; R4 must assess that remaining coverage.
-- **Fragment-leak check for `exitstorm`**: `nvschedmemory` after `nvmachinerun` returns, from a C fixture; goes with `mctest.c`.
+From the project root on 9front, run `mk tests && rc tests/run.rc`. The suite includes:
+
+- The deterministic idle/wake barrier in `tests/process/schedtest` (both lock modes).
+- The DEL/no-orphans check in `rc tests/multicore/del.rc`. It uses a private note group, requires a live collector observation, and checks the group twice after exit.
+- The source-level exitstorm above and `tests/multicore/exitstormtest tests/multicore/exitstorm.nv`, which also checks send totals, process outcomes, empty mailboxes/adopted lists after join, and balanced fragment allocations and frees after teardown. Only the accounting binary includes the fragment counters.
+
+- Required test 5 runs in `tests/process/schedtest` as `timersend`.
+  A logical clock and two semaphores order a real remote send against
+  the owner's pre-dispatch expiry poll. A FIFO helper keeps the receiver
+  from rescanning until both effects can be checked. In both lock modes
+  the receiver is enqueued once, loses its timer index, and returns the
+  matching message. The existing `ptest` covers deferred wake while the
+  receiver is still on CPU, plus migration and reblocking.
+
+## M12 local monitors
+
+`monitor.nv` registers before releasing each target, matches by Ref, and checks FIFO order and normal, fault, explicit exit and stale-PID outcomes. The aggregate runs it at N=1/2/4. The core process suite covers reserved mailbox credit, remote wake, allocation failure, slot reuse and shutdown accounting.
+
+## M13 immediate child exit
+
+`tests/multicore/spawn-monitor.nv` checks monitored spawn at one, two and four schedulers. The scheduler fixture also forces the child to exit between consecutive parent instructions and checks rollback when the parent cannot reserve a notification. Both run through `rc tests/run.rc`.
+
+## M14 monitor cancellation
+
+`demonitor.nv` checks cancellation before and racing child exit and uses a second monitor to establish that retirement completed. The core process fixture forces both orderings and checks restored capacity and fragment counts. The aggregate includes both tests.

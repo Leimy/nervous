@@ -1,0 +1,31 @@
+import port;
+
+fn client(driver, parent, value) {
+	${'ok, <<got:8>>} = port.call(driver, <<value:8>>);
+	parent ! ${value, got}
+}
+
+fn double(bytes, 0) { bytes }
+fn double(bytes, n) { double(<<bytes/binary, bytes/binary>>, n-1) }
+
+fn main(input, output) {
+	driver = port.start(input, output);
+	${'ok, <<255:8, 0:8, 190:8>>} = port.call(driver, <<0:8, 255:8, 65:8>>);
+	${'ok, <<>>} = port.call(driver, <<>>);
+	block = double(<<0:8>>, 12);
+	${'error, 'too_large} = port.call(driver, block);
+	<<payload:4094/binary, _:2/binary>> = block;
+	${'ok, <<255:8, _:4092/binary, 255:8>>} = port.call(driver, payload);
+	spawn client(driver, self, 7);
+	spawn client(driver, self, 2);
+	receive { ${2, 253} => 'ok };
+	receive { ${7, 248} => 'ok };
+	'ok
+}
+
+fn truncated(input, output) {
+	driver = port.start(input, output);
+	${'error, 'truncated} = port.call(driver, <<0:8>>);
+	${'error, 'closed} = port.call(driver, <<>>);
+	'ok
+}

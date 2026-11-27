@@ -1,0 +1,221 @@
+import io;
+import dist;
+import port;
+import node_table;
+import node_session;
+import node_watch;
+
+fn valid(s) when is_binary(s) {n=port.packet_size(s); n>0 and n<=127}
+fn valid(_){'false}
+fn compare(<<>>,<<>>) {0}
+fn compare(<<>>,b) {0-1}
+fn compare(a,<<>>) {1}
+fn compare(<<x:8,a/binary>>,<<x:8,b/binary>>) {compare(a,b)}
+fn compare(<<x:8,_/binary>>,<<y:8,_/binary>>) {if x<y {0-1} else {1}}
+fn request(pid,msg) {
+    r=mkref; w=monitor(pid);
+    pid ! ${'call,self,r,msg};
+    receive {
+        ${r,result} => {
+            if demonitor(w)=='false {receive {${'down,w,pid,_,_} => 'ok}} else {'ok};
+            result
+        };
+        ${'down,w,pid,_,_} => ${'error,'noconnection}
+    }
+}
+fn directory(t) {
+    receive {
+        'shutdown => 'ok;
+        ${'call,p,r,${'publish,name,target}} => {
+            if valid(name) and is_pid(target) {
+                match node_table.get(t,name) {
+                    'none => {w=monitor(target); p ! ${r,'ok}; directory(node_table.put(t,name,${target,w}))};
+                    _ => {p ! ${r,${'error,'in_use}}; directory(t)}
+                }
+            } else {p ! ${r,${'error,'bad_name}}; directory(t)}
+        };
+        ${'resolve,p,r,name} => {
+            v=match node_table.get(t,name){${target,_} => target; _ => 'none};
+            p ! ${r,v}; directory(t)
+        };
+        ${'down,w,p,_,_} => directory(node_table.drop(t,node_table.key(t,${p,w})))
+    }
+}
+fn pinned('discover,result){result}
+fn pinned(id,${'ok,s,id}){${'ok,s,id}}
+fn pinned(id,${'ok,s,other}){${'error,'stale_registration}}
+fn pinned(id,err){err}
+fn notify('none,result){'ok}
+fn notify(${${p,r,pin},tail},result){p ! ${r,pinned(pin,result)}; notify(tail,result)}
+fn bywire('none,wire){'none}
+fn bywire(${${name,${s,w,wire,key,id}},tail},wire){${s,key}}
+fn bywire(${_,tail},wire){bywire(tail,wire)}
+fn bysession('none,s,w){'none}
+fn bysession(${${name,${s,w,wire,key,id}},tail},s,w){name}
+fn bysession(${_,tail},s,w){bysession(tail,s,w)}
+fn relay(wire,ww,s,sw,key){
+    receive {
+        ${'remote,wire,msg} => {s ! ${key,msg}; relay(wire,ww,s,sw,key)};
+        ${'down,ww,wire,_,_} => exit 'noconnection;
+        ${'down,sw,s,_,_} => dist.disconnect(wire)
+    }
+}
+fn dial(files,addr,name,id,wanted,pin,manager) {
+    mw=monitor(manager);
+    match dist.connect(files,addr,'discover,self) {
+        ${'ok,wire,ww,_} => {
+            expected=if pin=='discover {'none} else {pin};
+            wire ! ${"N27",${name,id},${wanted,expected}};
+            receive {
+                ${'remote,wire,${"welcome",wanted,<<other:16/binary>>}} => {
+                    if pin!='discover and pin!=other {dist.disconnect(wire); exit 'stale_registration} else {'ok};
+                    manager ! ${'outbound,self,wanted,other,wire};
+                    receive {
+                        ${'adopt,s,key} => relay(wire,ww,s,monitor(s),key);
+                        'cancel => dist.disconnect(wire);
+                        ${'down,mw,manager,_,_} => dist.disconnect(wire)
+                    }
+                };
+                ${'remote,wire,"busy"} => {dist.disconnect(wire); exit 'busy};
+                ${'remote,wire,"stale"} => {dist.disconnect(wire); exit 'stale_registration};
+                ${'remote,wire,"yield"} => {
+                    dist.disconnect(wire);
+                    receive {'cancel => 'ok; ${'down,mw,manager,_,_} => 'ok; after 10000000000 => exit 'noconnection}
+                };
+                ${'remote,wire,_} => {dist.disconnect(wire); exit 'wrong_node};
+                ${'down,ww,wire,_,_} => exit 'noconnection;
+                ${'down,mw,manager,_,_} => dist.disconnect(wire);
+                'cancel => dist.disconnect(wire);
+                after 10000000000 => {dist.disconnect(wire); exit 'noconnection}
+            }
+        };
+        _ => exit 'noconnection
+    }
+}
+fn pendingname('none,p,w){'none}
+fn pendingname(${${name,${p,w,waiters}},tail},p,w){name}
+fn pendingname(${_,tail},p,w){pendingname(tail,p,w)}
+fn admit(cfg,peers,pending,name,id,wire,dialer) {
+    ${_,local,boot,dir}=cfg;
+    key=mkref;
+    first=if dialer=='none {2} else {1};
+    ${s,w}=spawn_monitor node_session.run(wire,dir,self,key,first);
+    if dialer=='none {wire ! ${"welcome",local,boot}} else {dialer ! ${'adopt,s,key}};
+    match node_table.get(pending,name){
+        ${p,pw,waiters} => {
+            if p!=dialer {p ! 'cancel} else {'ok};
+            notify(waiters,${'ok,s,id})
+        };
+        _ => 'ok
+    };
+    manage(cfg,node_table.put(peers,name,${s,w,wire,key,id}),node_table.drop(pending,name))
+}
+fn full(peers,pending){node_table.size(peers)+node_table.size(pending)>=4}
+fn begin(cfg,peers,pending,name,addr,p,r,pin) {
+    ${files,local,id,_}=cfg;
+    match node_table.get(peers,name){
+        ${s,_,_,_,other} => {p ! ${r,pinned(pin,${'ok,s,other})}; manage(cfg,peers,pending)};
+        'none => match node_table.get(pending,name){
+            ${d,w,queue} => {
+                if node_table.size(queue)>=32 {p ! ${r,${'error,'busy}}; manage(cfg,peers,pending)}
+                else {manage(cfg,peers,node_table.put(pending,name,${d,w,${${p,r,pin},queue}}))}
+            };
+            'none => if full(peers,pending) {p ! ${r,${'error,'busy}}; manage(cfg,peers,pending)} else {
+                ${d,w}=spawn_monitor dial(files,addr,local,id,name,pin,self);
+                manage(cfg,peers,node_table.put(pending,name,${d,w,${${p,r,pin},'none}}))
+            }
+        }
+    }
+}
+fn incoming(cfg,peers,pending,name,other,wanted,expected,wire){
+    ${_,local,boot,_}=cfg;
+    if bywire(peers,wire)!='none or wanted!=local or name==local or valid(name)=='false {
+        wire ! "wrong_node"; dist.disconnect(wire); manage(cfg,peers,pending)
+    } else if expected!='none and expected!=boot {
+        wire ! "stale"; dist.disconnect(wire); manage(cfg,peers,pending)
+    } else if node_table.get(peers,name)!='none or (node_table.get(pending,name)=='none and full(peers,pending)) {
+        wire ! "busy"; dist.disconnect(wire); manage(cfg,peers,pending)
+    } else if node_table.get(pending,name)!='none and compare(local,name)<0 {
+        wire ! "yield"; dist.disconnect(wire); manage(cfg,peers,pending)
+    } else {admit(cfg,peers,pending,name,other,wire,'none)}
+}
+fn manage(cfg,peers,pending) {
+    ${files,local,boot,dir}=cfg;
+    receive {
+        'shutdown => exit 'noconnection;
+        ${'call,p,r,${'connect,name,addr,pin}} => {
+            if valid(name) and name!=local {begin(cfg,peers,pending,name,addr,p,r,pin)}
+            else {p ! ${r,${'error,'bad_name}}; manage(cfg,peers,pending)}
+        };
+        ${'call,p,r,${'peer,name}} => {
+            v=match node_table.get(peers,name){${s,_,_,_,other} => ${'ok,s,other}; _ => 'none};
+            p ! ${r,v}; manage(cfg,peers,pending)
+        };
+        ${'remote,wire,${"N27",${name,<<other:16/binary>>},${wanted,expected}}} => {
+            incoming(cfg,peers,pending,name,other,wanted,expected,wire)
+        };
+        ${'outbound,p,name,other,wire} => match node_table.get(pending,name) {
+            ${p,_,_} => admit(cfg,peers,pending,name,other,wire,p);
+            _ => {p ! 'cancel; manage(cfg,peers,pending)}
+        };
+        ${'remote,wire,msg} => {
+            match bywire(peers,wire){${s,key} => s ! ${key,msg}; _ => dist.disconnect(wire)};
+            manage(cfg,peers,pending)
+        };
+        ${'down,w,p,_,why} => match pendingname(pending,p,w) {
+            'none => manage(cfg,node_table.drop(peers,bysession(peers,p,w)),pending);
+            name => {
+                ${_,_,queue}=node_table.get(pending,name);
+                notify(queue,${'error,why}); manage(cfg,peers,node_table.drop(pending,name))
+            }
+        }
+    }
+}
+fn trim(<<10:8>>,acc){acc}
+fn trim(<<>>,acc){acc}
+fn trim(<<c:8,b/binary>>,acc){trim(b,<<acc/binary,c:8>>)}
+fn lifetime(manager,dir,listener) {
+    w=monitor(listener);
+    receive {${'down,w,listener,_,_} => {manager ! 'shutdown; dir ! 'shutdown}}
+}
+export fn start(files,name,address,output) {
+    if valid(name) {
+        id=dist.incarnation(files);
+        dir=spawn directory('none);
+        manager=spawn manage(${files,name,id,dir},'none,'none);
+        match dist.listen(files,address,manager) {
+            ${'ok,listener,w,bound} => {
+                spawn lifetime(manager,dir,listener);
+                demonitor(w);
+                if output=='none {'ok} else {'ok=io.iowriteall(output,bound)};
+                ${manager,dir,listener,id,trim(bound,""),name}
+            };
+            err => {manager ! 'shutdown; dir ! 'shutdown; exit err}
+        }
+    } else {exit 'bad_name}
+}
+export fn publish(${_,dir,_,_,_,_},name,target){request(dir,${'publish,name,target})}
+export fn connect(${m,_,_,_,_,_},name,addr){request(m,${'connect,name,addr,'discover})}
+export fn peer(${m,_,_,_,_,_},name){request(m,${'peer,name})}
+export fn lookup(session,name,target){
+    if valid(name) {node_session.lookup(session,name,target)} else {${'error,'bad_name}}
+}
+export fn disconnect(session){session ! 'disconnect; 'ok}
+
+export fn connect_pinned(${m,_,_,_,_,_},name,addr,<<id:16/binary>>){request(m,${'connect,name,addr,id})}
+
+export fn lookup_monitor(s,name){
+    if valid(name) {node_watch.lookup(s,name)} else {${'error,'bad_name}}
+}
+export fn open_monitored(watch,target){
+    r=mkref; w=monitor(watch);
+    watch ! ${'binding,self,r};
+    receive {
+        ${r,s,id} => {
+            if demonitor(w)=='false {receive {${'down,w,watch,_,_} => 'ok}} else {'ok};
+            node_session.lookup(s,id,target)
+        };
+        ${'down,w,watch,_,_} => ${'error,'noproc}
+    }
+}
+export fn unwatch(watch){watch ! ${'unwatch,self}; 'ok}

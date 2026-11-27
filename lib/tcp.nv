@@ -1,0 +1,140 @@
+import io;
+
+// Source library for the 9front TCP filesystem. Addresses are numeric
+// host!port binaries, as accepted by /net/tcp control files.
+fn tcpclone() { <<47:8, 110:8, 101:8, 116:8, 47:8, 116:8, 99:8, 112:8, 47:8, 99:8, 108:8, 111:8, 110:8, 101:8>> }
+fn tcpdir(id) { <<47:8, 110:8, 101:8, 116:8, 47:8, 116:8, 99:8, 112:8, 47:8, id/binary>> }
+fn tcpdata(dir) { <<dir/binary, 47:8, 100:8, 97:8, 116:8, 97:8>> }
+export fn tcplocal(dir) { <<dir/binary, 47:8, 108:8, 111:8, 99:8, 97:8, 108:8>> }
+export fn tcpincoming(dir) { <<dir/binary, 47:8, 108:8, 105:8, 115:8, 116:8, 101:8, 110:8>> }
+
+// A control command is one write. A partial command cannot be retried
+// by treating its suffix as a new command.
+fn tcpcommand(ctl, bytes) {
+	match io.iowrite(ctl, bytes) {
+		${'ok, n} => match bytes {
+			<<_:n/binary>> => 'ok;
+			_ => ${'error, 'short_write}
+		};
+		err => err
+	}
+}
+
+fn tcpchannel(files, ctl, dir) {
+	result = io.ioopen(files, tcpdata(dir), 'rdwr);
+	io.ioclose(ctl);
+	result
+}
+
+fn tcpsetup(files, cmd, opening) {
+	match io.ioopen(files, tcpclone(), 'rdwr) {
+		${'ok, ctl} => match io.ioread(ctl, 32) {
+			${'ok, id} => match tcpcommand(ctl, cmd) {
+				'ok => if opening == 'listen {
+					${'ok, ${self, ctl, tcpdir(id)}}
+				} else { tcpchannel(files, ctl, tcpdir(id)) };
+				err => { io.ioclose(ctl); err }
+			};
+			err => { io.ioclose(ctl); err }
+		};
+		err => err
+	}
+}
+
+fn connectcmd(address) { <<"connect "/binary, address/binary>> }
+
+export fn tcpconnect(files, address) {
+    tcpsetup(files, connectcmd(address), 'connect)
+}
+
+// Open both ends of a fresh local conversation before starting a blocking
+// dial. The opener can then cancel either operation from a timed receive.
+export fn tcpprepare(files) {
+    match io.ioopen(files,tcpclone(),'rdwr) {
+        ${'ok,ctl} => {
+            result = match io.ioread(ctl,32) {
+                ${'ok,id} => io.ioopen(files,tcpdata(tcpdir(id)),'rdwr);
+                err => err
+            };
+            match result {
+                ${'ok,dev} => ${'ok,ctl,dev};
+                err => { io.ioclose(ctl); err }
+            }
+        };
+        err => err
+    }
+}
+export fn tcpdial(ctl,address) { tcpcommand(ctl,connectcmd(address)) }
+
+export fn tcplisten(files, address) {
+	tcpsetup(files, <<97:8, 110:8, 110:8, 111:8, 117:8, 110:8, 99:8, 101:8, 32:8, address/binary>>, 'listen)
+}
+
+// The announcing actor serializes accepts and closes. Validate the control
+// PID generation before using its kernel conversation directory.
+export fn tcpaccept_offer(files, listener) {
+	${owner, ctl, dir} = listener;
+	if owner == self {
+		watch = monitor(ctl);
+		if demonitor(watch) == 'true { tcpofferdir(files, dir) }
+		else { receive { ${'down, watch, ctl, _, _} => ${'error, 'closed} } }
+	} else { ${'error, 'not_owner} }
+}
+
+fn tcpofferdir(files, dir) {
+	match io.ioopen(files, tcpincoming(dir), 'rdwr) {
+		${'ok, incoming} => match io.ioread(incoming, 32) {
+			${'ok, id} => ${'ok, incoming, tcpdata(tcpdir(id))};
+			err => { io.ioclose(incoming); err }
+		};
+		err => err
+	}
+}
+
+export fn tcpclose(listener) {
+	${owner, ctl, dir} = listener;
+	if owner == self { io.ioclose(ctl) } else { ${'error, 'not_owner} }
+}
+
+// The open control file pins this conversation until data is open.
+export fn tcpaccept(files, listener) {
+	match tcpaccept_offer(files, listener) {
+		${'ok, incoming, path} => {
+			result = io.ioopen(files, path, 'rdwr);
+			io.ioclose(incoming);
+			result
+		};
+		err => err
+	}
+}
+
+// Supply a numeric host!port on stdin, without a trailing newline.
+fn address(input, acc) {
+	match io.ioread(input, 128) {
+		'eof => ${'ok, acc};
+		${'ok, bytes} => {
+			next = <<acc/binary, bytes/binary>>;
+			match next {
+				<<_:128/binary, _/binary>> => ${'error, 'address_too_long};
+				_ => address(input, next)
+			}
+		};
+		err => err
+	}
+}
+
+export fn readaddress(input) { address(input, <<>>) }
+
+// Independent data handles allow a blocked read and an outbound write at once.
+// The caller owns the returned handles and the runtime closes them on exit.
+export fn tcpprepareduplex(files) {
+    ${'ok,ctl}=io.ioopen(files,tcpclone(),'rdwr);
+    ${'ok,id}=io.ioread(ctl,32);
+    ${input,output}=tcpopenpair(files,tcpdata(tcpdir(id)));
+    ${ctl,input,output}
+}
+export fn tcpopenpair(files,path) {
+    ${'ok,input}=io.ioopen(files,path,'read);
+    ${'ok,output}=io.ioopen(files,path,'write);
+    ${input,output}
+}

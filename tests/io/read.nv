@@ -1,0 +1,10 @@
+// The embedding supplies a local PID backed by a native read helper.
+fn main(device) {
+	ref = mkref;
+	device ! ${'read, self, ref, 4};
+	spawn peer(self);
+	result = receive { ${ref, value} => value };
+	receive { 'peer_ran => result }
+}
+
+fn peer(parent) { parent ! 'peer_ran }

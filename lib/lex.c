@@ -70,6 +70,8 @@ lexinit(Lexer *l, char *name, char *src, long n)
 void
 tokenfree(Token *t)
 {
+	free(t->bytes);
+	t->bytes = nil;
 	free(t->text);
 	t->text = nil;
 }
@@ -130,6 +132,67 @@ static struct {
 	 */
 };
 
+static int
+hexval(int c)
+{
+	if(c >= '0' && c <= '9') return c-'0';
+	if(c >= 'a' && c <= 'f') return c-'a'+10;
+	if(c >= 'A' && c <= 'F') return c-'A'+10;
+	return -1;
+}
+
+static Token
+quoted(Lexer *l, long start, int line, int col)
+{
+	Token t;
+	int c, a, b;
+	long i, n;
+
+	for(;;){
+		c = get(l);
+		if(c < 0 || c == '\n' || c == '\r' || c == 0)
+			break;
+		if(c == '"'){
+			t = tok(l,Tstring,line,col);
+			t.text = copytext(l,start);
+			t.bytes = malloc(l->p-start);
+			if(t.bytes == nil) sysfatal("out of memory");
+			for(i=1,n=0; i<l->p-start-1; i++){
+				c = (uchar)t.text[i];
+				if(c == '\\'){
+					switch(c=t.text[++i]){
+					case 'n': c='\n'; break;
+					case 'r': c='\r'; break;
+					case 't': c='\t'; break;
+					case '\\': case '"': break;
+					case 'x':
+						a = hexval(t.text[i+1]);
+						b = a < 0 ? -1 : hexval(t.text[i+2]);
+						if(b < 0) goto badescape;
+						c = a*16+b;
+						i += 2;
+						break;
+					default:
+						goto badescape;
+					}
+				}
+				t.bytes[n++] = c;
+			}
+			t.ival = n;
+			return t;
+		}
+		if(c == '\\' && (peek(l)<1 || peek(l)=='\n' || peek(l)=='\r'))
+			break;
+		if(c == '\\') get(l);
+	}
+	snprint(l->err,sizeof l->err,"unterminated string literal");
+	return tok(l,Tbad,line,col);
+badescape:
+	tokenfree(&t);
+	snprint(l->err,sizeof l->err,"invalid string escape");
+	return tok(l,Tbad,line,col);
+}
+
 Token
 lexnext(Lexer *l)
 {
@@ -161,6 +224,7 @@ lexnext(Lexer *l)
 		t.text = copytext(l, p);
 		return t;
 	}
+	if(c == '"' && !l->compat) return quoted(l,p,line,col);
 	if(isdigit(c)){
 		v = c-'0';
 		while(isdigit(peek(l))){
@@ -214,6 +278,7 @@ lexnext(Lexer *l)
 		if(peek(l) == '>'){ get(l); return tok(l, Tbinclose, line, col); }
 		if(peek(l) == '='){ get(l); return tok(l, Tge, line, col); }
 		return tok(l, Tgt, line, col);
+	case '.': if(!l->compat) return tok(l, Tdot, line, col); break;
 	case '{': return tok(l, Tlbrace, line, col);
 	case '}': return tok(l, Trbrace, line, col);
 	case '(': return tok(l, Tlparen, line, col);
@@ -248,7 +313,7 @@ tokname(int k)
 		"and", "or", "not", "when",
 		"<<", ">>",
 		"{", "}", "(", ")", ",", ";", ":", "=>", "=", "!", "==", "!=", "<", "<=", ">", ">=",
-		"+", "-", "*", "/", "%", "${", "#{", "comment",
+		"+", "-", "*", "/", "%", "${", "#{", "comment", ".", "string",
 	};
 	if(k == Tbad) return "invalid token";
 	if(k < 0 || k >= nelem(n)) return "token";

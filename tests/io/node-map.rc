@@ -1,0 +1,81 @@
+#!/bin/rc
+# Run from the built project root. Use an absolute fresh evidence directory.
+rfork e
+if(! ~ $#* 1 2 || ! ~ $1 /*) exit usage
+root=`{pwd}
+work=$1
+host=$*(2-)
+remote=/tmp/nervous-map-peer-$pid
+mkdir $work && cd $work || exit work
+ip=`{awk '$3=="4u"{print $1;exit}' /net/ipselftab}
+echo -n $ip^'!0' >local.bind
+bin=$root/nervous
+$bin -L $root/lib -c $root/tests/io/node-map.nv >program.nvb || exit compile
+fn peer {
+    @{cd / && rcpu -h $host -c rc /mnt/term^$work/peer.rc $1 $remote $work $2} </dev/null
+}
+if(~ $#host 1){
+    ip=$host
+    @{cd $root && tar czf $work/native.tgz mkfile include/*.h cmd/nervous/*.h cmd/nervous/*.c lib/*.c} &&
+        cp $root/tests/io/mapper-peer.rc peer.rc && peer build none >remote-build.log || exit build
+}
+port=0
+if(~ $"nervous_map_test_default 1) port=7510
+echo -n $ip^'!'^$port >mapper.bind
+fn start {
+    echo -n >$1^.addr
+    echo -n >$1^.log
+    if(~ $#host 1){peer start $1 >$1^.control >[2=1] &}
+    if not {$bin -I -O -D -X program.nvb $1 <$1^.bind >$1^.addr >[2]$1^.log &}
+    echo $apid >$1^.pid
+}
+fn stop {
+    if(test -s $1^.pid){
+        p=`{cat $1^.pid}
+        if(~ $#host 1 && ! ~ $1 client) peer stop $1
+        if not if(test -e /proc/$p) echo -n interrupt >/proc/$p/note
+        wait $p
+        echo -n >$1^.pid
+    }
+}
+fn ready {
+    left=80
+    while(! test -s $1 || ! grep -s $2 $1){
+        if(~ $left 0){
+            for(role in client server mapper) stop $role
+            echo failure $1 $2 in $work >[1=2]
+            exit timeout
+        }
+        left=`{echo $left - 1 | hoc}
+        sleep 0.25
+    }
+}
+start mapper
+ready mapper.addr '!'
+address=`{cat mapper.addr}
+label=$ip
+if(~ $#host 0 && ~ `{ndb/query sys $sysname ip} $ip) label=$sysname
+echo -n $address^'@'^$label >server.bind
+start server
+ready server.log registered
+$bin -I -O -D -X program.nvb client <server.bind >client.addr >[2]client.log &
+echo $apid >client.pid
+ready client.log connected
+stop mapper
+echo ok >mapper_down
+ready client.log mapper_independent
+echo -n $address >mapper.bind
+start mapper
+ready mapper.addr '!'
+echo ok >mapper_up
+ready client.log rediscovered
+stop server
+ready client.log name_free
+start server
+ready server.log registered
+echo ok >node_up
+ready client.log new_incarnation
+for(role in client server mapper) stop $role
+if(~ $#host 1) peer clean none || exit cleanup
+cat client.log
+exit ''

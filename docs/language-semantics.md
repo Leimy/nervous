@@ -12,7 +12,7 @@
 > - Every function takes one semantic argument tuple, so clauses of different arities may coexist under one name (`docs/semantics.md`, "Functions"); Section 12's "all clauses have the same arity" does not hold.
 > - Binary integer segments take only the widths 8, 16, 32, and 64 (D078), not arbitrary bit widths; `/binary` sizes are bytes; the rest segment takes no modifiers and must be last.
 > - Duration literals (`5s`, `10ms`, Section 19) are not implemented. `after` takes an integer nanosecond count or `'infinity` (D049).
-> - Lists, maps/records, floats, `@` whole-value binding, links, and monitors are not implemented; Sections 1, 5, 6, 7, and 22 describe intended design.
+> - Lists, maps/records, floats, `@` whole-value binding, and links are not implemented. M12 implements one-shot local monitors; Sections 1, 5, 6, 7, and 22 describe intended design.
 
 ## 1. Terms
 

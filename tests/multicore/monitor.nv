@@ -1,0 +1,36 @@
+// Each target waits for its watcher to finish registering.
+fn worker(parent) {
+	receive {
+		'finish => parent ! 'before;
+		'break => 1 / 0;
+		'leave => exit ${'because, 42}
+	}
+}
+
+fn down(ref, target) {
+	receive {
+		${'down, ref, target, kind, detail} => ${kind, detail};
+		after 2000000000 => 'missing
+	}
+}
+
+fn main() {
+	p = spawn worker(self);
+	a = monitor(p);
+	b = monitor(p);
+	p ! 'finish;
+	receive { msg => 'before = msg };
+	${'normal, 'none} = down(a, p);
+	${'normal, 'none} = down(b, p);
+	q = spawn worker(self);
+	stale = monitor(p);
+	${'noproc, 'none} = down(stale, p);
+	c = monitor(q);
+	q ! 'break;
+	${'fault, 'divide_by_zero} = down(c, q);
+	r = spawn worker(self);
+	d = monitor(r);
+	r ! 'leave;
+	${'exit, ${'because, 42}} = down(d, r);
+	receive { _ => 'duplicate; after 0 => 'ok }
+}

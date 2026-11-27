@@ -1,0 +1,14 @@
+fn tree(n) {
+	if n == 0 { 1 } else { ${tree(n - 1), tree(n - 1)} }
+}
+fn worker() {
+	keep = tree(17);
+	churn(keep, 0)
+}
+fn churn(keep, i) {
+	if i == 100000000 { keep } else { churn(keep, i + 1) }
+}
+fn start(n) {
+	if n == 0 { worker() } else { spawn worker(); start(n - 1) }
+}
+fn main() { start(7) }

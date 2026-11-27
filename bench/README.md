@@ -1,6 +1,26 @@
 # Benchmarks
 
-Test-evidence correction (T04e): historical environment-prefixed suite passes did not prove full CLI stress, because test runners used `rfork E`. The CLI/environment repair compiles; corrected normal/stress runs are pending in STATUS. Existing benchmark measurements are unchanged; this correction does not turn them into stress measurements.
+M23 verified three workers on the direct home LAN, including interruption of the amd64 worker after it accepted a range. The local and LAN fixtures verify every range count. [LAN evidence](runs/m23-configurable-pool/lan-proof.txt) · [Checkpoint](runs/m23-configurable-pool/summary.txt)
+
+M22 reused one connection per worker. The direct-LAN two-worker comparison measured 1.74× speedup over M21 at 25 candidates per chunk. The clean checkpoint passed all modes, with zero count changes and 12 historical cost flags against T01. [Matched timings](runs/m22-persistent-connections/lan-summary.md) · [Checkpoint](runs/m22-persistent-connections/summary.txt)
+
+On the direct home LAN, counting through 250,000 first benefited at 100 candidates per chunk, and reached 1.31× at 62,500. The local worker had the lower median throughout the 10,000-candidate workload. [Matched timings and audit](runs/m21-home-lan/README.md)
+
+The M21 three-VM example counted 1,229 primes through 10,000 in 40 chunks. The clean guest checkpoint passed all regression modes and benchmark commands. The small suite recorded zero count changes and 12 cost flags against T01. The two-host café run measured up to 1.32× speedup. [Matched measurements](runs/m21-cafe-250k/README.md). [Checkpoint](runs/m21-worker-pool/summary.txt) · [Prime-count run](runs/m21-worker-pool/prime-10000.log)
+
+The M20 checkpoint exercises TCP frame deadlines in normal, inline-stress and offload-stress modes. The small benchmark compares general runtime costs against T01. [Checkpoint summary](runs/m20-frame-deadlines/summary.txt) · [Comparison](runs/m20-frame-deadlines/small-compare.log)
+
+The M19 checkpoint passed all three regression modes, shard smoke and the benchmark commands. The six small shapes had zero count changes and 11 cost flags against T01. [Checkpoint summary](runs/m19-driver-deadlines/summary.txt) · [Historical comparison](runs/m19-driver-deadlines/small-compare.log)
+
+The M18 clean checkpoint passed normal, inline-stress and offload-stress suites, shard smoke and all benchmark commands. The historical T01 comparison recorded zero count changes and 12 cost flags across six small shapes. These measurements do not isolate TCP-service throughput. [M18 summary](runs/m18-tcp-service/summary.txt) · [Comparison](runs/m18-tcp-service/small-compare.log)
+
+The M17 clean guest checkpoint passed all regression modes and benchmark commands. The six small shapes had zero count changes and 12 cost flags against T01. [M17 summary](runs/m17-driver-services/summary.txt) · [Comparison](runs/m17-driver-services/small-compare.log)
+
+The actor-opened port checkpoint passed the build, all three regression modes, shard smoke tests and benchmark commands. Across six small shapes, comparison with T01 reported zero count changes and 12 cost flags. This comparison spans several milestones and does not isolate the cost of opening a port. [Checkpoint summary](runs/open-port-verified/summary.txt) · [Small comparison](runs/open-port-verified/small-compare.log)
+
+M10 closeout: the [R4 record](../milestones/R4-multicore-review.md) links the accepted guest results. The matched pre/post T02 comparison did not reproduce the broad N=1 slowdown. Earlier measurements and their recommendations below describe their individual checkpoints.
+
+Test-evidence correction (T04e): historical environment-prefixed suite passes did not prove full CLI stress, because test runners used `rfork E`. The repaired runners passed all three modes in the M10/R4 acceptance checkpoint. Existing benchmark measurements are unchanged; this correction does not turn them into stress measurements.
 
 These measure the scheduler and message passing. They are deliberately not in `tests/run.rc`: they take seconds to minutes, and their output is numbers to compare, not pass/fail. Run them with
 
@@ -522,3 +542,5 @@ The `-p` runs below were made once each, by the user, to accept correctness -- t
 | cpubound 4 x 700000 | 4 | 0.886 s | 0.60 s | 5600000 | 4 | 1 / 2 / 3 / 2 | ~650K total | no speedup; sched 2 got 0 dispatches |
 
 Read, briefly, since T03 will do it properly: (1) every shape is *slower* at N>1 than N=1, and the rows say where the time goes -- about 8 lock acquisitions per ring hop (the D081 stage-1 lock, uncontended: 0 ns waited, so it is the acquisition itself and the cache traffic, not queueing) plus one idle/kick/sleep cycle per cross-scheduler hop; that is the stage-2 number D081/D088 said to measure before splitting anything. (2) `cpubound.nv` cannot show a speedup as written: 215385 collections for 215393 dispatches -- each worker's 11-word live set plus one 3-word tuple per iteration fills D069's 64-word minimum space every ~20 iterations, so the fixture measures dispatch+collect, not CPU. T03 needs a variant with a bigger live set (or a measured case for a larger minimum space) before `-p` can be judged on CPU-bound work. (3) Ring at `-p 2` was 1.93 s in round 1 with ~120K steals; `NvStealmin = 2` (D083 amendment) took the steals to 18 and the wall to 1.30 s. (4) sieve `-p 4` in round 2 slept 118 times per scheduler; round 3's own-queue re-check (D085 amendment) took that to 3-6.
+
+[Journaled counter load, latency and recovery](counter-load.md)

@@ -360,19 +360,45 @@ parseif(Parser *p, Span sp)
 	return e;
 }
 
+static char*
+callname(Parser *p)
+{
+	char *name, *full;
+
+	name = xstrdup(p->tok.text);
+	next(p);
+	if(!take(p,Tdot))
+		return name;
+	if(p->tok.kind!=Tident){
+		error(p,p->tok.span,"function name expected after .");
+		free(name);
+		return nil;
+	}
+	full = smprint("%s.%s",name,p->tok.text);
+	if(full==nil) sysfatal("out of memory");
+	free(name);
+	next(p);
+	if(p->tok.kind!=Tlparen){
+		error(p,p->tok.span,"qualified name requires a call");
+		free(full);
+		return nil;
+	}
+	return full;
+}
+
 static Expr *
-parsespawn(Parser *p, Span sp)
+parsespawn(Parser *p, Span sp, int kind)
 {
 	Expr *e;
 
-	e = exprnew(Espawn, sp);
+	e = exprnew(kind, sp);
 	if(p->tok.kind != Tident){
 		error(p, p->tok.span, "spawn requires a function name, found %s", tokname(p->tok.kind));
 		exprfree(e);
 		return nil;
 	}
-	e->text = xstrdup(p->tok.text);
-	next(p);
+	e->text = callname(p);
+	if(e->text==nil){ exprfree(e); return nil; }
 	if(!expect(p, Tlparen) || parseitems(p, &e->list, Trparen, 0) < 0 || !expect(p, Trparen)){
 		exprfree(e);
 		return nil;
@@ -555,6 +581,33 @@ parsebinagg(Parser *p, Span sp)
 	return e;
 }
 
+/* Constant segments also let the existing exact binary matcher handle
+ * string patterns. Keep the source spelling for the formatter. */
+static Expr *
+parsestring(Parser *p)
+{
+	Expr *e, *seg;
+	Exprs **tail;
+	long i, left;
+	int n, j;
+
+	e = exprnew(Ebinagg,p->tok.span);
+	e->text = xstrdup(p->tok.text);
+	tail = &e->list;
+	for(i=0; i<p->tok.ival; ){
+		left = p->tok.ival-i;
+		n = left>=4 ? 4 : (left>=2 ? 2 : 1);
+		seg = exprnew(Ebinseg,e->span);
+		seg->ival = (Binsegint<<8) | (n<<2);
+		seg->left = exprnew(Eint,e->span);
+		for(j=0; j<n; j++)
+			seg->left->ival = seg->left->ival*256+p->tok.bytes[i++];
+		tail = &exprappend(tail,seg)->next;
+	}
+	next(p);
+	return e;
+}
+
 static Expr *
 parseprimary(Parser *p)
 {
@@ -564,6 +617,7 @@ parseprimary(Parser *p)
 
 	sp = p->tok.span;
 	switch(p->tok.kind){
+	case Tstring: return parsestring(p);
 	case Tint:
 		e = exprnew(Eint, sp);
 		e->ival = p->tok.ival;
@@ -575,8 +629,12 @@ parseprimary(Parser *p)
 		next(p);
 		return e;
 	case Tident:
-		name = xstrdup(p->tok.text);
-		next(p);
+		name = callname(p);
+		if(name==nil) return nil;
+		if(!p->compat && p->tok.kind == Tident && strcmp(name, "spawn_monitor") == 0){
+			free(name);
+			return parsespawn(p, sp, Espawnmonitor);
+		}
 		if(take(p, Tlparen)){
 			e = exprnew(Ecall, sp);
 			e->text = name;
@@ -626,7 +684,7 @@ parseprimary(Parser *p)
 		return parseif(p, sp);
 	case Tspawn:
 		next(p);
-		return parsespawn(p, sp);
+		return parsespawn(p, sp, Espawn);
 	case Tself:
 		next(p);
 		return exprnew(Eself, sp);
@@ -911,6 +969,8 @@ parseprogrammode(Parser *p, char *name, char *src, long n, int compat)
 {
 	Program *pr;
 	Fn *f, *last;
+	Import **tail, *im;
+	int exported;
 	Clause *c;
 	Span sp;
 
@@ -924,8 +984,30 @@ parseprogrammode(Parser *p, char *name, char *src, long n, int compat)
 	if(pr == nil)
 		sysfatal("out of memory");
 	last = nil;
+	tail = &pr->imports;
+	while(!compat && p->tok.kind==Tident && strcmp(p->tok.text,"import")==0){
+		sp = p->tok.span;
+		next(p);
+		if(p->tok.kind!=Tident){
+			error(p,p->tok.span,"module name expected");
+			break;
+		}
+		for(im=pr->imports; im!=nil; im=im->next)
+			if(strcmp(im->name,p->tok.text)==0)
+				error(p,sp,"duplicate import %s",im->name);
+		im = mallocz(sizeof *im,1);
+		if(im==nil) sysfatal("out of memory");
+		im->name = xstrdup(p->tok.text);
+		im->span = sp;
+		*tail = im;
+		tail = &im->next;
+		next(p);
+		if(!expect(p,Tsemi)) break;
+	}
 	while(p->tok.kind != Teof && p->err[0] == 0){
 		sp = p->tok.span;
+		exported = !compat && p->tok.kind==Tident && strcmp(p->tok.text,"export")==0;
+		if(exported) next(p);
 		if(!expect(p, Tfn))
 			break;
 		if(p->tok.kind != Tident){
@@ -936,6 +1018,7 @@ parseprogrammode(Parser *p, char *name, char *src, long n, int compat)
 		if(f == nil)
 			sysfatal("out of memory");
 		f->span = sp;
+		f->exported = exported;
 		f->name = xstrdup(p->tok.text);
 		next(p);
 		if(compat){
@@ -953,6 +1036,7 @@ parseprogrammode(Parser *p, char *name, char *src, long n, int compat)
 		}
 		/* Adjacent declarations of one name are that function's clauses. */
 		if(last != nil && strcmp(last->name, f->name) == 0){
+			last->exported |= f->exported;
 			clauseappend(&last->clauses, f->clauses);
 			f->clauses = nil;
 			fnfree(f);

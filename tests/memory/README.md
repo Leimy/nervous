@@ -130,13 +130,13 @@ observation happens, not the mechanism itself.
 
 ## Limits of the evidence
 
-Latest evidence: checkpoint-779643's normal, stress-inline and stress-offload
+Earlier T02 evidence: checkpoint-779643's normal, stress-inline and stress-offload
 logs were inspected and all pass, including the new collecting-owner deadline
 test. Earlier checkpoint-20674 also passed, before T02. C fixtures keep their
 own explicit GC settings; suite environment variants primarily change CLI
 execution. T04e fixed the historical `rfork E` inheritance defect using
 `rfork e` and a CLI collection-count canary; that repair is accepted, not
-awaiting a first run. The current user pause is recorded in ../../RESUME.md.
+awaiting a first run. The later M10/R4 three-mode acceptance is recorded in ../../milestones/R4-multicore-review.md.
 
 gctest/autotest are inline-only tests. offloadtest (M08-T04c, D074) is
 the off-process ownership/wakeup/teardown correctness suite; it does not

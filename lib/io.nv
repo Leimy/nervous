@@ -1,0 +1,69 @@
+// File and stream calls exported by the io module.
+// Every wait is selective. A stale or retired PID completes with 'closed.
+fn ioawait(dev, ref, watch) {
+	receive {
+		${ref, value} => {
+			if demonitor(watch) == 'false {
+				receive { ${'down, watch, dev, _, _} => 'ok }
+			} else { 'ok };
+			value
+		};
+		${'down, watch, dev, _, _} => ${'error, 'closed}
+	}
+}
+
+export fn ioopen(files, path, mode) {
+	ref = mkref;
+	watch = monitor(files);
+	files ! ${'open, self, ref, path, mode};
+	ioawait(files, ref, watch)
+}
+
+export fn ioread(dev, n) {
+	ref = mkref;
+	watch = monitor(dev);
+	dev ! ${'read, self, ref, n};
+	ioawait(dev, ref, watch)
+}
+
+export fn iowrite(dev, bytes) {
+	ref = mkref;
+	watch = monitor(dev);
+	dev ! ${'write, self, ref, bytes};
+	ioawait(dev, ref, watch)
+}
+
+export fn ioclose(dev) {
+	ref = mkref;
+	watch = monitor(dev);
+	dev ! ${'close, self, ref};
+	ioawait(dev, ref, watch)
+}
+
+export fn iowriteall(dev, <<>>) { 'ok }
+export fn iowriteall(dev, <<chunk:4096/binary, rest/binary>>) {
+	match writechunk(dev, chunk) {
+		'ok => iowriteall(dev, rest);
+		err => err
+	}
+}
+export fn iowriteall(dev, bytes) { writechunk(dev, bytes) }
+
+fn writechunk(dev, bytes) {
+	match iowrite(dev, bytes) {
+		${'ok, 0} => ${'error, 'short_write};
+		${'ok, n} => match bytes {
+			<<_:n/binary>> => 'ok;
+			<<_:n/binary, rest/binary>> => writechunk(dev, rest)
+		};
+		err => err
+	}
+}
+
+// Rewind an owned file handle before reading a connection-server reply.
+export fn iorewind(dev) {
+    ref=mkref;
+    watch=monitor(dev);
+    dev ! ${'rewind,self,ref};
+    ioawait(dev,ref,watch)
+}

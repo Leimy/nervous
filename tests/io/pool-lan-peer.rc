@@ -1,0 +1,37 @@
+#!/bin/rc
+# Called by pool-lan.rc through rcpu. The worker uses its native /net.
+rfork e
+action=$1
+dir=$2
+local=/mnt/term^$3
+host=$4
+if(~ $action build){
+    mkdir $dir && cd $dir && cp $local/native.tgz . && tar xzf native.tgz &&
+        mk nervous >build.log >[2=1] && cp $local/prime.nvb $local/held.nvb . || exit build
+    echo -n $host^'!0' >address
+    echo $sysname $objtype
+    sha1sum prime.nvb held.nvb
+    exit ''
+}
+cd $dir || exit cwd
+switch($action){
+case normal loss
+    echo $pid >worker.pid
+    bc=prime.nvb
+    if(~ $action loss) bc=held.nvb
+    exec ./nervous -p 1 -I -O -D -X $bc worker <address >$local/$action/remote.addr >[2]worker.log
+case stop
+    p=`{cat worker.pid}
+    if(test -e /proc/$p && grep -s $dir/worker.log /proc/$p/fd)
+        echo -n interrupt >/proc/$p/note
+case accepted
+    grep -s '^\$\{''accepted, 2, 21\}$' worker.log
+case collect
+    cp worker.log $local/$5/remote.log
+case clean
+    p=`{cat worker.pid}
+    if(test -e /proc/$p && grep -s $dir/worker.log /proc/$p/fd) exit worker-live
+    test -f native.tgz && test -f build.log && cd / && rm -r $dir || exit cleanup
+case *
+    exit usage
+}

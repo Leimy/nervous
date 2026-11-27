@@ -1,0 +1,44 @@
+import port;
+
+// Version 1 never interns names received over the network. Binary tags
+// are available to applications building their own message vocabulary.
+fn append(acc,part) {
+    if port.packet_size(acc)+port.packet_size(part)>4093 { exit 'message_too_large }
+    else { <<acc/binary,part/binary>> }
+}
+fn put(_,_,0) { exit 'message_too_deep }
+fn put(x,a,d) when is_int(x) { append(a,<<1:8,x:64/signed>>) }
+fn put(x,a,d) when is_binary(x) {
+    n=port.packet_size(x);
+    append(append(a,<<2:8,n:16>>),x)
+}
+fn put('ok,a,d) { append(a,<<3:8>>) }
+fn put('error,a,d) { append(a,<<4:8>>) }
+fn put('true,a,d) { append(a,<<5:8>>) }
+fn put('false,a,d) { append(a,<<6:8>>) }
+fn put('none,a,d) { append(a,<<7:8>>) }
+fn put(${},a,d) { append(a,<<8:8>>) }
+fn put(${x},a,d) { put(x,append(a,<<9:8>>),d-1) }
+fn put(${x,y},a,d) { put(y,put(x,append(a,<<10:8>>),d-1),d-1) }
+fn put(${x,y,z},a,d) { put(z,put(y,put(x,append(a,<<11:8>>),d-1),d-1),d-1) }
+fn put(_,_,_) { exit 'unsupported_message }
+export fn encode(x) { put(x,"",32) }
+
+fn get(_,0) { exit 'bad_frame }
+fn get(<<1:8,x:64/signed,r/binary>>,d) { ${x,r} }
+fn get(<<2:8,n:16,x:n/binary,r/binary>>,d) { ${x,r} }
+fn get(<<3:8,r/binary>>,d) { ${'ok,r} }
+fn get(<<4:8,r/binary>>,d) { ${'error,r} }
+fn get(<<5:8,r/binary>>,d) { ${'true,r} }
+fn get(<<6:8,r/binary>>,d) { ${'false,r} }
+fn get(<<7:8,r/binary>>,d) { ${'none,r} }
+fn get(<<8:8,r/binary>>,d) { ${${},r} }
+fn get(<<9:8,r/binary>>,d) { ${x,a}=get(r,d-1); ${${x},a} }
+fn get(<<10:8,r/binary>>,d) { ${x,a}=get(r,d-1); ${y,b}=get(a,d-1); ${${x,y},b} }
+fn get(<<11:8,r/binary>>,d) {
+    ${x,a}=get(r,d-1); ${y,b}=get(a,d-1); ${z,c}=get(b,d-1); ${${x,y,z},c}
+}
+fn get(_,_) { exit 'bad_frame }
+export fn decode(b) {
+    match get(b,32) { ${v,<<>>} => v; _ => exit 'bad_frame }
+}

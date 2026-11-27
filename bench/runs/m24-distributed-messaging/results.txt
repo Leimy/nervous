@@ -1,0 +1,50 @@
+M24 distributed messaging on 9front
+client limb arm64
+server
+zombie amd64
+final-local
+'cut_ready
+'noconnection
+${'reconnected, 37}
+${'remote_down, 'exit}
+${'remote_down, 'noproc}
+'restart_ready
+'stale_pid
+${'replacement, 0}
+'ok
+d5e2ed3d86a557a0d23abfaf6b68d5cce2be6238	final-local/program.nvb
+final-inline
+'cut_ready
+'noconnection
+${'reconnected, 37}
+${'remote_down, 'exit}
+${'remote_down, 'noproc}
+'restart_ready
+'stale_pid
+${'replacement, 0}
+'ok
+d5e2ed3d86a557a0d23abfaf6b68d5cce2be6238	final-inline/program.nvb
+final-offload
+'cut_ready
+'noconnection
+${'reconnected, 37}
+${'remote_down, 'exit}
+${'remote_down, 'noproc}
+'restart_ready
+'stale_pid
+${'replacement, 0}
+'ok
+d5e2ed3d86a557a0d23abfaf6b68d5cce2be6238	final-offload/program.nvb
+final-lan
+'cut_ready
+'noconnection
+${'reconnected, 37}
+${'remote_down, 'exit}
+${'remote_down, 'noproc}
+'restart_ready
+'stale_pid
+${'replacement, 0}
+'ok
+d5e2ed3d86a557a0d23abfaf6b68d5cce2be6238	final-lan/program.nvb
+During development, the aggregate passed in normal, inline-GC stress and offloaded-GC stress modes.
+Final focused runs also exercise explicit close and four-session admission.

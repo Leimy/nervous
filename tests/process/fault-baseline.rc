@@ -1,0 +1,22 @@
+#!/bin/rc
+# Run from the project root, using its working-tree binary.
+rfork e
+tmp=/tmp/nervous-faults-$pid
+mkdir $tmp || exit setup
+fn fail {
+	echo FAIL $* diagnostics in $tmp >[1=2]
+	exit fault-baseline
+}
+for(p in 1 2 4){
+	for(name in fault exit exit-tuple){
+		./nervous -p $p -r tests/process/cli/$name.nv main >$tmp/out >[2]$tmp/err
+		if(~ $status '') fail $name -p $p unexpected success
+		if(test -s $tmp/out || ! cmp -s tests/process/cli/$name.err $tmp/err)
+			fail $name -p $p output
+	}
+	./nervous -p $p -r examples/isolation.nv main >$tmp/out >[2]$tmp/err || fail isolation -p $p status
+	if(test -s $tmp/err || ! cmp -s tests/process/cli/isolation.out $tmp/out)
+		fail isolation -p $p output
+}
+rm -rf $tmp
+echo ok - fault and exit diagnostics and child fault isolation at 1, 2 and 4 schedulers

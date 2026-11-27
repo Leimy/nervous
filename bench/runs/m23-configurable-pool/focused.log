@@ -1,0 +1,13 @@
+ok - prime pool source normal counted 25 in five chunks
+ok - prime pool source interrupt counted 25 in five chunks
+ok - prime pool source later counted 25 in five chunks
+ok - prime pool source timeout counted 25 in five chunks
+ok - configured pool source three returned 168 with exact range accounting
+ok - configured pool source two-loss returned 25 with exact range accounting
+ok - configured pool source eight returned 168 with exact range accounting
+ok - prime pool saved normal counted 25 in five chunks
+ok - prime pool saved interrupt counted 25 in five chunks
+ok - prime pool saved later counted 25 in five chunks
+ok - configured pool saved three returned 168 with exact range accounting
+ok - configured pool saved two-loss returned 25 with exact range accounting
+ok - configured pool saved eight returned 168 with exact range accounting

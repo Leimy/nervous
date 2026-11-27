@@ -1,0 +1,142 @@
+import port_service;
+import port;
+import io;
+
+fn strings() {
+	"" = <<>>;
+	<<0:8, 255:8, 34:8, 92:8, 10:8, 13:8, 9:8>> = "\x00\xff\"\\\n\r\t";
+	"é" = <<195:8, 169:8>>;
+	long = "01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789";
+	"01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789" = long;
+	<<_:320/binary>> = long;
+	'ok
+}
+
+fn closed(pid) {
+	w = monitor(pid);
+	pid ! 'close;
+	receive { ${'down, w, pid, 'normal, _} => 'ok; after 5000000000 => exit 'close_timeout }
+}
+
+fn journal(ports) {
+	s = port_service.start(ports, "./driver", ${"journal"}, 1);
+	${'error, _} = port.call(s, "crash");
+	${'ok, <<255:8>>} = port.call(s, "\x00");
+	${'error, _} = port.call(s, "crash");
+	${'error, 'restart_limit} = port.call(s, "anything");
+	closed(s);
+	receive { _ => exit 'duplicate_reply; after 0 => 'ok }
+}
+
+fn event(ref) {
+	receive { ${'port_event, ref, value} => value; after 5000000000 => exit 'missing_event }
+}
+fn status(ref) {
+	receive { ${'port_exit, ref, value} => value; after 5000000000 => exit 'missing_exit }
+}
+
+fn events(ports) {
+	${'ok, driver, ref, input} = port.open_events(ports, "./driver", ${"events"});
+	${'ok, "ready"} = event(ref);
+	${'ok, <<255:8>>} = port.call(driver, "\x00");
+	driver ! 'close;
+	"" = status(ref);
+	receive { ${'port_event, ref, _} => exit 'unarmed_event; after 0 => 'ok };
+	port.next_event(input, ref);
+	${'ok, ""} = event(ref);
+	port.next_event(input, ref);
+	'eof = event(ref);
+	'ok
+}
+
+fn broken(ports) {
+	${'ok, driver, ref, input} = port.open_events(ports, "./driver", ${"broken_event"});
+	"" = status(ref);
+	${'error, 'truncated} = event(ref);
+	'ok
+}
+
+fn main(ports) {
+	'ok = strings();
+	'ok = events(ports);
+	'ok = broken(ports);
+	'ok = last_event(ports);
+	journal(ports)
+}
+
+fn waiting(s, parent) { parent ! port.call(s, "block") }
+
+fn interrupt_call(input, ports) {
+	s = port_service.start(ports, "./driver", ${"stall"}, 1);
+	spawn waiting(s, self);
+	// The rc peer releases stdin after the C driver publishes its OS PID.
+	${'ok, "!"} = io.ioread(input, 1);
+	'ok = closed(s);
+	receive { ${'error, 'closed} => 'ok; after 5000000000 => exit 'lost_call }
+}
+
+fn pending_events(ports) {
+	${'ok, driver, ref, events} = port.open_events(ports, "./driver", ${"stall"});
+	port.call(driver, "block")
+}
+
+fn polite(ports) {
+	s = port_service.start(ports, "./driver", ${"good"}, 0);
+	${'ok, ""} = port.call(s, "");
+	closed(s)
+}
+
+fn ready_service(s) {
+	receive {
+		${'service_event, s, generation, token, ${'ok, "ready"}} => ${generation, token};
+		after 5000000000 => exit 'missing_ready
+	}
+}
+fn client(s, parent) { parent ! port.call(s, "wait") }
+fn supervised_events(files, ports) {
+	s = port_service.start_events(ports, "./driver", ${"sideband"}, 1);
+	${first, token} = ready_service(s);
+	port_service.next_event(first, token);
+	spawn client(s, self);
+	receive {
+		${'service_event, s, first, token, ${'ok, "seen"}} => 'ok;
+		after 5000000000 => exit 'blocked_event
+	};
+	${'ok, fd} = io.ioopen(files, "release", 'create);
+	'ok = io.ioclose(fd);
+	receive { ${'ok, <<136:8,158:8,150:8,139:8>>} => 'ok; after 5000000000 => exit 'lost_reply };
+	${'error, _} = port.call(s, "crash");
+	${'ok, ""} = port.call(s, "");
+	${second, next} = ready_service(s);
+	'false = first == second;
+	'false = token == next;
+	closed(s)
+}
+
+fn last_event(ports) {
+	s = port_service.start_events(ports, "./driver", ${"last_event"}, 0);
+	receive {
+		${'service_event, s, generation, token, ${'ok, "last"}} => 'ok;
+		after 5000000000 => exit 'lost_final_event
+	};
+	closed(s)
+}
+
+fn invalid_deadline(ports, duration) {
+	port_service.start(ports, "./driver", ${}, 1, duration)
+}
+fn rejected(ports, duration) {
+	${p, w} = spawn_monitor invalid_deadline(ports, duration);
+	receive { ${'down, w, p, 'fault, 'function_clause} => 'ok; after 1000000000 => exit 'accepted_deadline }
+}
+fn timed(ports) {
+	'ok = rejected(ports, -1);
+	'ok = rejected(ports, 1000000000000000001);
+	'ok = rejected(ports, 'invalid);
+	service = port_service.start_events(ports, "./driver", ${"journal"}, 1, 250000000);
+	${'error, 'timeout} = port.call(service, "block");
+	${'ok, <<255:8>>} = port.call(service, "\x00");
+	${'error, 'timeout} = port.call(service, "block");
+	${'error, 'restart_limit} = port.call(service, "unused");
+	closed(service)
+}

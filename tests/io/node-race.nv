@@ -1,0 +1,64 @@
+import tcp;
+import io;
+import node;
+
+fn file(files,path) {
+    match io.ioopen(files,path,'read) {
+        ${'ok,d} => {
+            v=io.ioread(d,128); io.ioclose(d);
+            match v {${'ok,b} => b; _ => retry(files,path)}
+        };
+        _ => retry(files,path)
+    }
+}
+fn retry(files,path){receive {'stop => exit 'stop; after 25000000 => file(files,path)}}
+fn clean(<<10:8,_/binary>>,acc){acc}
+fn clean(<<>>,acc){acc}
+fn clean(<<c:8,b/binary>>,acc){clean(b,<<acc/binary,c:8>>)}
+fn echoer(){receive {${'remote,p,msg} => {p ! msg; echoer()}}}
+fn also_connect(h,name,addr,caller,r){caller ! ${r,node.connect(h,name,addr)}}
+fn participant(input,output,files,name,other,relay) {
+    ${'ok,bind}=tcp.readaddress(input);
+    h=node.start(files,name,bind,output);
+    'ok=node.publish(h,"echo",spawn echoer());
+    addr=clean(file(files,relay),"");
+    r=mkref;
+    spawn also_connect(h,other,addr,self,r);
+    ${'ok,s,id}=node.connect(h,other,addr);
+    receive {${r,${'ok,s,id}} => 'ok; after 5000000000 => exit 'different_sessions};
+    ${'ok,s,id}=node.peer(h,other);
+    ${'ok,p,_}=node.lookup(s,"echo",self);
+    eprint('admitted);
+    file(files,"check");
+    p ! name;
+    receive {${'remote,p,name} => eprint('echo_ok); after 5000000000 => exit 'timeout}
+}
+fn a(input,output,files){participant(input,output,files,"a@limb","b@limb","ab.addr")}
+fn b(input,output,files){participant(input,output,files,"b@limb","a@limb","ba.addr")}
+
+fn pump(src,dst){
+    match io.ioread(src,4094){${'ok,data} => {'ok=io.iowriteall(dst,data); pump(src,dst)}; _ => 'closed}
+}
+fn bridge(input,output,files,destination){
+    ${'ok,addr}=tcp.readaddress(input);
+    ${'ok,l}=tcp.tcplisten(files,addr);
+    ${_,_,dir}=l;
+    ${'ok,dev}=io.ioopen(files,tcp.tcplocal(dir),'read);
+    ${'ok,bound}=io.ioread(dev,128);
+    io.ioclose(dev); 'ok=io.iowriteall(output,bound);
+    ${'ok,pin,path}=tcp.tcpaccept_offer(files,l);
+    ${rin,rout}=tcp.tcpopenpair(files,path); io.ioclose(pin);
+    tcp.tcpclose(l);
+    eprint('accepted);
+    file(files,"go");
+    to=clean(file(files,destination),"");
+    ${ctl,lin,lout}=tcp.tcpprepareduplex(files);
+    'ok=tcp.tcpdial(ctl,to); io.ioclose(ctl);
+    ${x,xw}=spawn_monitor pump(rin,lout);
+    ${y,yw}=spawn_monitor pump(lin,rout);
+    receive {${'down,xw,x,_,_} => 'ok; ${'down,yw,y,_,_} => 'ok};
+    eprint('retired)
+}
+fn ab(input,output,files){bridge(input,output,files,"b.addr")}
+fn ba(input,output,files){bridge(input,output,files,"a.addr")}
+

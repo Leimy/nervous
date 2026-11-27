@@ -1,0 +1,2 @@
+Direct TCP, limb arm64 observer and zombie amd64 server. Observer saw noconnection. Server confirmed both saved child PIDs and shutdown. Journal was exactly one plus byte. Local inline and offload stress fixtures passed, including lifecycle at 1, 2 and 4 schedulers.
+Installed checkout: full normal aggregate passed. Focused mixed-host, inline stress and offloaded stress reruns passed.

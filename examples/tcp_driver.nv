@@ -1,0 +1,139 @@
+import io;
+import tcp;
+import port;
+import port_service;
+
+// A TCP read can end anywhere in a frame. Never consume the following frame.
+fn exact(dev, 0, acc) { ${'ok, acc} }
+fn exact(dev, left, acc) {
+	match io.ioread(dev, left) {
+		${'ok, bytes} => exact(dev, left-port.packet_size(bytes), <<acc/binary, bytes/binary>>);
+		end => end
+	}
+}
+
+fn reply(dev, ${'ok, bytes}) {
+	n = port.packet_size(bytes);
+	io.iowriteall(dev, <<0:8, n:16, bytes/binary>>)
+}
+fn reply(dev, ${'error, _}) { io.iowriteall(dev, <<1:8, 0:16>>) }
+
+fn readframe(dev) {
+	match exact(dev, 2, "") {
+		${'ok, <<n:16>>} when n <= 4094 => exact(dev, n, "");
+		${'ok, _} => ${'error, 'bad_length};
+		end => end
+	}
+}
+
+// One monitored read covers the whole header and payload. Only the handler
+// owns the data handle and may cancel its helper while a read is outstanding.
+fn reader(dev) { exit readframe(dev) }
+
+fn frame(dev, 'infinity) { readframe(dev) }
+fn frame(dev, duration) {
+	${pid, watch} = spawn_monitor reader(dev);
+	receive {
+		${'down, watch, pid, 'exit, result} => result;
+		${'down, watch, pid, _, _} => ${'error, 'reader_exit};
+		after duration => {
+			dev ! 'close;
+			receive { ${'down, watch, pid, _, _} => 'frame_timeout }
+		}
+	}
+}
+
+fn session(dev, service, duration) {
+	match frame(dev, duration) {
+		${'ok, bytes} => match reply(dev, port.call(service, bytes)) {
+			'ok => session(dev, service, duration);
+			err => err
+		};
+		end => end
+	}
+}
+
+fn handler(files, path, config, listener, token) {
+	${service, duration} = config;
+	${'ok, dev} = io.ioopen(files, path, 'rdwr);
+	listener ! ${'opened, token};
+	match session(dev, service, duration) {
+		'frame_timeout => 'ok;
+		_ => io.ioclose(dev)
+	}
+}
+
+fn offer(files, listener, config, count) {
+	match tcp.tcpaccept_offer(files, listener) {
+		${'ok, incoming, path} => {
+			token = mkref;
+			${pid, watch} = spawn_monitor handler(files, path, config, self, token);
+			active = receive {
+				${'opened, token} => count+1;
+				${'down, watch, pid, _, _} => count
+			};
+			io.ioclose(incoming);
+			acceptloop(files, listener, config, active)
+		};
+		err => err
+	}
+}
+
+// Four sessions leave room in the file-service pool for the control file,
+// an incoming conversation, and a handler opening its data file.
+fn acceptloop(files, listener, config, 4) {
+	receive { ${'down, _, _, _, _} => acceptloop(files, listener, config, 3) }
+}
+fn acceptloop(files, listener, config, count) {
+	receive {
+		${'down, _, _, _, _} => acceptloop(files, listener, config, count-1);
+		after 0 => offer(files, listener, config, count)
+	}
+}
+
+fn local(files, dir) {
+	${'ok, fd} = io.ioopen(files, tcp.tcplocal(dir), 'read);
+	address = io.ioread(fd, 128);
+	io.ioclose(fd);
+	address
+}
+
+export fn serve(output, files, ports, address, driver, args, restarts) {
+	serve(output, files, ports, address, driver, args, restarts, 'infinity)
+}
+fn serve(output, files, ports, address, driver, args, restarts, timeout) {
+	serve(output, files, ports, address, driver, args, restarts, timeout, 'infinity)
+}
+fn serve(output, files, ports, address, driver, args, restarts, timeout, frame_ns)
+	when frame_ns == 'infinity or (is_int(frame_ns) and frame_ns >= 0 and frame_ns <= 1000000000000000000) {
+	${'ok, listener} = tcp.tcplisten(files, address);
+	${owner, ctl, dir} = listener;
+	${'ok, bound} = local(files, dir);
+	service = port_service.start(ports, driver, args, restarts, timeout);
+	'ok = io.iowriteall(output, bound);
+	result = acceptloop(files, listener, ${service, frame_ns}, 0);
+	tcp.tcpclose(listener);
+	service ! 'close;
+	result
+}
+
+fn main(input, output, files, ports) {
+	${'ok, address} = tcp.readaddress(input);
+	serve(output, files, ports, address, "./driver", ${}, 1)
+}
+
+// Run this entry from the project root after mk tests.
+fn demo(input, output, files, ports) {
+	${'ok, address} = tcp.readaddress(input);
+	serve(output, files, ports, address, "./tests/port/driver", ${"good"}, 1)
+}
+
+// timed takes the restart budget, driver-call timeout and optional whole-frame timeout in ns.
+fn timed(input, output, files, ports, restarts, timeout) {
+	${'ok, address} = tcp.readaddress(input);
+	serve(output, files, ports, address, "./driver", ${}, restarts, timeout)
+}
+fn timed(input, output, files, ports, restarts, timeout, frame_ns) {
+	${'ok, address} = tcp.readaddress(input);
+	serve(output, files, ports, address, "./driver", ${}, restarts, timeout, frame_ns)
+}

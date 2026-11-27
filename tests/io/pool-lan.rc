@@ -1,0 +1,85 @@
+#!/bin/rc
+# From the built project root: rc tests/io/pool-lan.rc HOST FRESH-ABSOLUTE-WORKDIR
+rfork e
+if(! ~ $#* 2 || ! ~ $2 /*) exit usage
+host=$1
+work=$2
+root=`{pwd}
+remote=/tmp/nervous-pool-lan-$pid
+mkdir $work || exit existing-work
+tar czf $work/native.tgz mkfile include/*.h cmd/nervous/*.h cmd/nervous/*.c lib/*.c || exit archive
+$root/nervous -L lib -c examples/prime_pool.nv >$work/prime.nvb &&
+    $root/nervous -L lib -c tests/io/held-worker.nv >$work/held.nvb &&
+    cp tests/io/pool-lan-peer.rc $work/peer.rc || exit compile
+fn peer {
+    @{cd / && rcpu -h $host -c rc /mnt/term^$work/peer.rc $1 $remote $work $host $*(2-)} </dev/null
+}
+peer build >$work/remote-build.log || exit remote-build
+awk '$3=="4u"{printf "%s!0",$1;exit}' /net/ipselftab >$work/address
+test -s $work/address || exit local-address
+fn stoplocal {
+    if(test -e /proc/$1) echo -n interrupt >/proc/$1/note
+    wait $1
+}
+fn failed {
+    for(p in $localpids) stoplocal $p
+    peer stop
+    echo failure $1 - evidence $work and $host^!^$remote >[1=2]
+    exit pool-lan
+}
+fn ready {
+    ticks=(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
+    while(! test -s $1 && ! ~ $#ticks 0){sleep 1; ticks=$ticks(2-)}
+    test -s $1 || failed $1
+}
+fn check {
+    scenario=$1
+    cd $work && mkdir $scenario && cd $scenario || exit case-dir
+    localpids=()
+    for(i in a b){
+        $root/nervous -p 1 -I -O -D -X ../prime.nvb worker <../address >$i^.addr >[2]$i^.log &
+        localpids=($localpids $apid)
+    }
+    peer $scenario >control.log >[2=1] &
+    session=$apid
+    for(f in remote.addr a.addr b.addr) ready $f
+    for(f in remote.addr a.addr b.addr){cat $f >>peers; echo >>peers}
+    $root/nervous -p 1 -I -D -X ../prime.nvb main 1000 20 60000000000 <peers >result >[2]coord.log &
+    coordinator=$apid
+    localpids=($localpids $coordinator)
+    if(~ $scenario loss){
+        ticks=(1 2 3 4 5 6 7 8 9 10)
+        while(! peer accepted && ! ~ $#ticks 0){sleep 1; ticks=$ticks(2-)}
+        peer accepted || failed accepted
+        peer stop || failed interrupt
+    }
+    ready result
+    grep -s '^\$\{''ok, 168\}$' result || failed count
+    wait $coordinator
+    if(~ $scenario normal) peer stop || failed stop
+    wait $session
+    peer collect $scenario || failed collect
+    for(p in $localpids) stoplocal $p
+    for(f in a.log b.log remote.log){
+        n=`{grep -c '^''connection$' $f}
+        ~ $n 1 || failed connections
+    }
+    grep -s computed a.log && grep -s computed b.log || failed local-work
+    if(~ $scenario loss){
+        n=`{wc -l <coord.log}
+        ~ $n 1 && grep -s '^\$\{''unknown, 2, 21\}$' coord.log &&
+            grep -s interrupted remote.log || failed recovery
+    }
+    if not {
+        grep -s computed remote.log || failed remote-work
+        if(test -s coord.log) failed retry
+    }
+    awk -F'[, } ]+' '/computed/{print $2,$3,$4}' a.log b.log remote.log | sort >actual
+    awk -f $root/tests/io/prime-journal.awk 1000 </dev/null | sort >expected
+    cmp actual expected || failed journal
+    echo ok - $scenario three workers on two hosts, 50 exact chunks, 168 primes
+}
+check normal || exit normal
+check loss || exit loss
+peer clean || exit remote-clean
+exit ''

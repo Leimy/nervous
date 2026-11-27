@@ -674,6 +674,25 @@ compilebinagg(Fcomp *f, Expr *e)
 	Expr *s;
 	int n, i, cur, d, pc, *val, *size;
 
+	/* Literal segments have no effects. Reuse the two temporary registers
+	 * so ordinary paths and messages can exceed the register count. */
+	if(e->text != nil){
+		int k, tmp;
+		cur = newreg(f,e);
+		if(cur<0 || emit(f,Obinalloc,cur,0,0)<0) return -1;
+		if(e->list == nil) return cur;
+		tmp = newreg(f,e);
+		if(tmp<0) return -1;
+		for(x=e->list; x!=nil; x=x->next){
+			s = x->expr;
+			k = constant(f->compiler,Kint,s->left->ival,nil);
+			if(k<0 || emit(f,Oloadk,tmp,k,0)<0) return -1;
+			pc = emit(f,Obinappint,cur,cur,tmp);
+			if(pc<0) return -1;
+			f->func->insn[pc].d = s->ival & 255;
+		}
+		return cur;
+	}
 	n = exprcount(e->list);
 	val = mallocz((n+1)*sizeof *val, 1);
 	size = mallocz((n+1)*sizeof *size, 1);
@@ -744,6 +763,17 @@ compileintrinsic(Fcomp *f, Expr *e)
 		a = compileexpr(f,e->list->expr,0);
 		d = newreg(f,e);
 		if(a < 0 || d < 0 || emit(f, Oistype, d, a, kind) < 0) return -1;
+		return d;
+	}
+	if(strcmp(e->text,"monitor") == 0 || strcmp(e->text,"demonitor") == 0){
+		int op;
+
+		op = strcmp(e->text,"monitor") == 0 ? Omonitor : Odemonitor;
+		if(exprcount(e->list) != 1)
+			return seterr(f,e,op == Omonitor ? "monitor expects one pid" : "demonitor expects one ref");
+		a = compileexpr(f,e->list->expr,0);
+		d = newreg(f,e);
+		if(a < 0 || d < 0 || emit(f,op,d,a,0) < 0) return -1;
 		return d;
 	}
 	if(strcmp(e->text, "print") != 0 && strcmp(e->text, "eprint") != 0)
@@ -847,7 +877,7 @@ compilespawn(Fcomp *f, Expr *e)
 	if(a < 0 || emit(f,Otuple,a,first,count) < 0) return -1;
 	d = newreg(f,e);
 	k = constant(f->compiler,Kfunc,0,e->text);
-	if(d < 0 || k < 0 || emit(f,Ospawn,d,k,a) < 0) return -1;
+	if(d < 0 || k < 0 || emit(f,e->kind == Espawn ? Ospawn : Ospawnmonitor,d,k,a) < 0) return -1;
 	return d;
 }
 
@@ -1124,7 +1154,7 @@ compileexpr(Fcomp *f, Expr *e, int tail)
 		d = newreg(f, e);
 		if(d < 0 || emit(f, Omakeref, d, 0, 0) < 0) return -1;
 		return d;
-	case Espawn:
+	case Espawn: case Espawnmonitor:
 		return compilespawn(f, e);
 	case Esend:
 		return compilesend(f, e);
@@ -1214,10 +1244,10 @@ compilefunction(Compiler *c, Fn *source, NvFunc *out)
  * lexer keeps them out of function names. Only the call-shaped I/O
  * intrinsics still need a compiler-level reservation.
  */
-static int
-reserved(char *s)
+int
+nvreserved(char *s)
 {
-	return strcmp(s,"print") == 0 || strcmp(s,"eprint") == 0 || typetest(s) >= 0;
+	return strcmp(s,"demonitor") == 0 || strcmp(s,"monitor") == 0 || strcmp(s,"print") == 0 || strcmp(s,"eprint") == 0 || typetest(s) >= 0;
 }
 
 static int
@@ -1226,7 +1256,7 @@ validatemodule(NvModule *m, char *err, int nerr)
 	int i, j, found;
 
 	for(i = 0; i < m->nfunc; i++)
-		if(reserved(m->func[i].name)){
+		if(nvreserved(m->func[i].name)){
 			snprint(err,nerr,"reserved intrinsic %s",m->func[i].name);
 			return -1;
 		}

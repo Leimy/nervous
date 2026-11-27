@@ -1,0 +1,67 @@
+#!/bin/rc
+rfork e
+root=$1
+work=$2/modules
+mkdir $work && cd $work || exit setup
+bin=$root/nervous
+fn reject {
+	$bin -c app.nv >actual >[2]reason
+	if(~ $status '') exit accepted-invalid-module
+	grep -s $1 reason || { cat reason >[1=2]; exit wrong-diagnostic }
+}
+echo 'fn local() { 7 }
+export fn value() { local() }' >leaf.nv
+echo 'import leaf;
+fn local() { 2 }
+export fn run(parent) { parent ! (leaf.value() + local()) }' >mid.nv
+echo 'import mid;
+import leaf;
+fn local() { 100 }
+fn main() {
+    spawn mid.run(self);
+    receive { x => x + local() + leaf.value() }
+}' >app.nv
+$bin -f mid.nv >round.nv && $bin -f round.nv >again.nv && cmp round.nv again.nv || exit format
+$bin -c app.nv >app.nvb || exit link
+mv leaf.nv leaf.saved && mv mid.nv mid.saved || exit hide
+out=`{$bin -X app.nvb main} || exit run
+if(! ~ $out 116) exit scope
+mv leaf.saved leaf.nv && mv mid.saved mid.nv || exit restore
+echo 'import mid; fn main() { mid.local() }' >app.nv
+reject 'not exported'
+echo 'import mid; fn main() { leaf.value() }' >app.nv
+reject 'missing import'
+echo 'import gone; fn main() { 1 }' >app.nv
+reject 'gone.nv'
+echo 'import mid; export fn value() { 1 }' >leaf.nv
+echo 'import mid; fn main() { 1 }' >app.nv
+reject 'import cycle'
+echo ok - module scope, exports, transitive imports, cycle and saved bytecode
+
+driver=$root/tests/port/driver
+client=$root/tests/port/client.nv
+$bin -L $root/lib -c $client >client.nvb || exit port-compile
+for(n in 1 2 4){
+	$root/nvport $driver good -- $bin -I -O -p $n -X client.nvb main >raw >[2]result || exit port-run
+	if(test -s raw) exit port-stdout
+	grep -s '^''ok$' result || exit port-result
+}
+$root/nvport $driver truncate -- $bin -I -O -X client.nvb truncated >raw >[2]result || exit port-truncate
+grep -s '^''ok$' result || exit truncated-result
+$root/nvport $driver fail -- $bin -I -O -X client.nvb truncated >raw >[2]result
+if(~ $status '') exit lost-driver-status
+grep -s driver_failed result || exit wrong-driver-status
+echo ok - external C port, concurrent clients, split frame, EOF and driver status
+$root/nvport $driver stall -- $bin -I -O -p 2 -X client.nvb main >raw >[2]interrupted &
+launcher=$apid
+for(try in 1 2 3 4 5){
+	if(! test -s driver.pid) sleep 1
+}
+if(! test -s driver.pid){ echo -n interrupt >/proc/$launcher/note; wait $launcher; exit port-readiness }
+child=`{cat driver.pid}
+echo -n interrupt >/proc/$launcher/note || exit port-interrupt
+wait $launcher
+if(test -e /proc/$child) exit surviving-driver
+grep -s interrupted interrupted || exit missing-interrupt
+echo ok - DEL during a pending packet reaped the C driver
+exit ''
