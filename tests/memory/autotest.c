@@ -177,6 +177,20 @@ loops(void)
 }
 
 static void
+atomnames(void)
+{
+	char *names[] = {"bad_argument", "out_of_memory", "exit_limited", "autotest_dynamic"};
+	NvTerm t;
+	int i;
+
+	for(i = 0; i < nelem(names); i++){
+		t = nvatom(names[i]);
+		check(nvtermkind(t) == Vatom && strcmp(nvtermatom(t), names[i]) == 0,
+			"builtin and dynamic atom name round trips");
+	}
+}
+
+static void
 requests(void)
 {
 	NvModule m;
@@ -588,6 +602,7 @@ void
 main(void)
 {
 	tablegrowth();
+	atomnames();
 	requests();
 	guardlimit();
 	receivetake();

@@ -1,0 +1,43 @@
+#!/bin/rc
+rfork en
+job=$1
+scripts=$2
+fn build {
+	switch($kind){
+	case sysbuild
+		rc $scripts/sysbuild.rc $work
+	case nervous
+		mkdir src scratch scratch/src && tar tf $job/source.tar >/dev/null || exit snapshot
+		@{cd src && tar xf $job/source.tar} || exit extract
+		# Keep the suite's absolute /tmp artifacts inside this job.
+		bind -c $work/src $work/scratch/src && bind -c $work/scratch /tmp && cd /tmp/src || exit test-namespace
+		mk tests && rc tests/run.rc
+	case *
+		exit unknown-job
+	}
+}
+fn run {
+	if(! ~ $sysname zombie || ! ~ $objtype amd64) exit wrong-worker
+	kind=`{cat $job/spec} || exit read-spec
+	~ $kind nervous sysbuild || exit unknown-job
+	work=/tmp/nervous-m29-$kind-$pid
+	mkdir -m 700 $work && cd $work || exit workspace
+	echo worker $sysname $objtype workspace $work
+	@{rfork n; build}
+	why=$status
+	cd / || exit cleanup
+	if(~ $why '' || ~ $kind sysbuild){
+		rm -rf $work || exit cleanup
+	}
+	if not {
+		rm -rf $work/src || exit cleanup
+		echo regression diagnostics $work/scratch
+	}
+	exit $why
+}
+@{run}
+why=$status
+if(~ $why '') echo succeeded >$job/result.tmp || exit write-result
+if not echo failed $why >$job/result.tmp || exit write-result
+mv $job/result.tmp $job/result || exit publish
+exit ''

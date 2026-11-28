@@ -57,6 +57,8 @@ Sections 23-31 (the abstract machine) were not split out. `bytecode.md` supersed
 
 ## Development handoff
 
+[Running queued builds](../milestones/29-build-queue.md) covers the rc client, worker and two-host acceptance.
+
 M25 and M26 share one bidirectional connection between a pair of named nodes. A per-host mapper locates the node, and its registry resolves service names to monitored actor proxies. [Node sessions](../milestones/25-node-sessions.md) · [Starting and using the mapper](../milestones/26-node-mapper.md)
 
 M23 accepts a configurable set of TCP workers and can reassign multiple unfinished ranges to a survivor. [Configurable worker pool](../milestones/23-configurable-pool.md)

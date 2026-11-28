@@ -1,4 +1,4 @@
-// The probe releases the peer through stdin only after the output pipe fills.
+// The probe releases the peer through stdin after the sink has received and held the stdout write.
 fn peer(input, parent) {
 	ref = mkref;
 	input ! ${'read, self, ref, 1};

@@ -1,0 +1,12 @@
+#!/bin/rc
+rfork e
+root=`{pwd}
+for(job in $nqspool/j*){
+	if(test -f $job/spec && ! test -d $job/claim){
+		mkdir $job/claim || exit claim
+		# A transport status is never a build status. Only the worker publishes result.
+		@{cd / && rcpu -h $nqhost -c rc /mnt/term^$root/queue/worker.rc /mnt/term^$job /mnt/term^$root/queue </dev/null} >[2=1] | cat >$job/log
+		if(! test -f $job/result) echo 'worker completion unconfirmed' >>$job/log
+	}
+}
+exit ''

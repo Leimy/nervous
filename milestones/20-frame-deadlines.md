@@ -17,3 +17,5 @@ Four peers complete an initial exchange. Three then stall in the header, across 
 
 The aggregate includes this case for source and saved bytecode at one, two and four schedulers. [Rerun instructions](../tests/README.md#tcp-frame-deadlines) · [Guest checkpoint](../bench/runs/m20-frame-deadlines/summary.txt)
 
+
+The probe uses elapsed milliseconds from a single fast-tick baseline for the 600, 1250, 1700 and 2600 ms offsets. The snapshot must show exactly one of the four original workers alive at or after 2600 ms and strictly before 3250 ms. Both the three-field and four-field kernel bintime layouts expose the counter and frequency.

@@ -1,0 +1,64 @@
+#!/bin/rc
+rfork e
+fn usage {
+	echo 'usage: rc queue/nq.rc init|submit kind|status id|log id|once|serve' >[1=2]
+	exit usage
+}
+root=`{pwd}
+if(! test -f $root/queue/service.nv) exit run-from-project-root
+if(! ~ $#nqspool 1) exit set-nqspool
+switch($nqspool){
+case /*; ;
+case *; exit absolute-spool-required
+}
+if(~ $#* 0) usage
+switch($1){
+case init
+	~ $#* 1 || usage
+	mkdir -m 700 $nqspool || exit mkdir
+	touch $nqspool/lock && chmod 600 $nqspool/lock && chmod +l $nqspool/lock || exit lock
+case submit
+	~ $#* 2 && ~ $2 nervous sysbuild || usage
+	test -f $nqspool/lock || exit uninitialized
+	# Reserve a unique increasing slot, even with concurrent submitters.
+	id=`{ls -d $nqspool/j* >[2]/dev/null | sed 's;^.*/j;;' | sort | tail -1}
+	if(~ $#id 0) id=0
+	fn nextid { echo $1 | awk '$1 < 999999999 {printf "%09d\n", $1+1}' }
+	id=`{nextid $id}
+	while(! ~ $#id 0 && ! mkdir $nqspool/j$id >[2]/dev/null){
+		test -d $nqspool/j$id || exit reserve
+		id=`{nextid $id}
+	}
+	~ $#id 1 || exit queue-full
+	job=$nqspool/j$id
+	if(~ $2 nervous){
+		git/fs </dev/null >/dev/null >[2]/dev/null || exit git
+		rev=`{cat .git/fs/HEAD/hash} || exit revision
+		echo $rev >$job/revision && @{cd .git/fs/object/$rev/tree && tar cf $job/source.tar .} || exit snapshot
+	}
+	echo $2 >$job/spec.tmp && mv $job/spec.tmp $job/spec || exit publish
+	echo j$id
+case status log
+	~ $#* 2 || usage
+	switch($2){
+	case j[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]; ;
+	case *; exit invalid-id
+	}
+	job=$nqspool/$2
+	test -f $job/spec || exit unknown-id
+	if(~ $1 log){
+		if(test -f $job/log) cat $job/log
+		if not exit ''
+	}
+	if not if(test -f $job/result) cat $job/result
+	if not if(test -d $job/claim) echo claimed-outcome-unconfirmed
+	if not echo queued
+case once serve
+	~ $#* 1 || usage
+	test -f $nqspool/lock || exit uninitialized
+	if(! ~ $#nqhost 1) exit set-nqhost
+	# Exclusive-open file releases automatically when the coordinator exits.
+	exec $root/nervous -p 1 -P -L $root/lib -r $root/queue/service.nv $1 <[8]$nqspool/lock
+case *
+	usage
+}

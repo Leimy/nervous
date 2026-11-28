@@ -1,5 +1,7 @@
 # Current State
 
+M29 passed the full suite on arm64 and amd64. A Nervous actor dispatches queued jobs through authenticated `rcpu`. The system rebuild runs in a private root on the worker. [Queue and acceptance record](../milestones/29-build-queue.md)
+
 M28 demonstrates local one-for-one supervision with a remote observer. [Experiment and regression](../milestones/28-local-supervision.md)
 
 M27 adds atomic lookup and monitoring of a remote actor. A watch survives an individual channel failure and stays bound to the original actor across service replacement. [Process monitor API and regression](../milestones/27-process-monitors.md)

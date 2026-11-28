@@ -4,69 +4,131 @@
 #include <thread.h>
 #include <9p.h>
 
-enum { Drain, Close, Del, Broken };
+enum { Drain, Close, Del, Broken, Short };
+
+/* These belong to the private server process. srv dispatches serially. */
+static int testmode, arrived, nwrites, completed;
+static Req *pending;
+static uchar payload[] = {0, 255, 65};
+
+static void
+sinkwrite(Req *r)
+{
+	if(strcmp(r->fid->file->name, "release")==0){
+		if(testmode!=Drain || pending==nil || r->ifcall.count!=1)
+			sysfatal("unexpected drain");
+		pending->ofcall.count = sizeof payload;
+		respond(pending, nil);
+		pending = nil;
+		completed++;
+		r->ofcall.count = 1;
+		respond(r, nil);
+		return;
+	}
+	if(++nwrites!=1 || r->ifcall.count!=sizeof payload ||
+	   memcmp(r->ifcall.data,payload,sizeof payload)!=0)
+		sysfatal("unexpected stdout request");
+	if(testmode==Short){
+		r->ofcall.count = 2;
+		respond(r, nil);
+		completed++;
+		return;
+	}
+	/* The write cannot return until release or flush answers this request. */
+	pending = r;
+	if(write(arrived,"W",1)!=1) sysfatal("arrival: %r");
+}
+
+static void
+sinkflush(Req *r)
+{
+	if(pending!=nil && r->oldreq==pending){
+		if(testmode!=Close && testmode!=Del) sysfatal("unexpected stdout flush");
+		respond(pending, "interrupted");
+		pending = nil;
+		completed++;
+	}
+	respond(r, nil);
+}
+
+static int
+startsink(int mode, int *event)
+{
+	int p[2], notifyfd[2], pid;
+	Srv s;
+	File *f;
+
+	if(pipe(p)<0 || pipe(notifyfd)<0) sysfatal("sink pipes: %r");
+	pid = rfork(RFPROC|RFFDG|RFNOTEG);
+	if(pid<0) sysfatal("sink fork: %r");
+	if(pid==0){
+		close(p[0]); close(notifyfd[0]);
+		testmode = mode;
+		arrived = notifyfd[1];
+		memset(&s,0,sizeof s);
+		s.infd = s.outfd = p[1];
+		s.write = sinkwrite;
+		s.flush = sinkflush;
+		s.tree = alloctree(nil,nil,0555,nil);
+		f = createfile(s.tree->root,"sink",nil,0222,nil);
+		if(f==nil) sysfatal("create sink: %r");
+		closefile(f);
+		f = createfile(s.tree->root,"release",nil,0222,nil);
+		if(f==nil) sysfatal("create release: %r");
+		closefile(f);
+		srv(&s);
+		exits(nwrites==1 && completed==1 && pending==nil ? nil : "incomplete stdout request");
+	}
+	close(p[1]); close(notifyfd[1]);
+	*event = notifyfd[0];
+	if(mount(p[0],-1,"/mnt/temp",MREPL,"")<0) sysfatal("mount sink: %r");
+	return pid;
+}
 
 static void
 one(char *bin, char *flag, char *file, char *nproc, int mode)
 {
-	Dir d, *st;
 	Waitmsg *w;
-	char text[256], *want;
-	uchar payload[] = {0,255,65}, got[3], command;
-	int p[2], r, wr, signal[2], report[2], pid, n, total, i;
+	char text[256], *want, seen;
+	uchar command;
+	int p[2], wr, signal[2], report[2], pid, n, total, server, event, release;
 
-	if(pipe(p)<0 || pipe(signal)<0 || pipe(report)<0)
-		sysfatal("pipe setup: %r");
-	r = p[0];
-	wr = p[1];
-	if(mode!=Broken){
-		if(write(wr,"P",1)!=1) sysfatal("prefill: %r");
-		nulldir(&d);
-		d.length = 1;
-		if(dirfwstat(r,&d)<0) sysfatal("pipe limit: %r");
+	server = event = -1;
+	if(mode==Broken){
+		if(pipe(p)<0) sysfatal("broken pipe: %r");
+		close(p[0]);
+		wr = p[1];
+	}else{
+		server = startsink(mode, &event);
+		wr = open("/mnt/temp/sink",OWRITE);
 	}
+	if(wr<0 || pipe(signal)<0 || pipe(report)<0) sysfatal("stdio setup: %r");
 	pid = rfork(RFPROC|RFFDG|RFNOTEG);
 	if(pid<0) sysfatal("fork: %r");
 	if(pid==0){
 		dup(signal[0],0); dup(wr,1); dup(report[1],2);
-		close(r); close(wr); close(signal[0]); close(signal[1]); close(report[0]); close(report[1]);
-		if(mode==Broken){
-			char go;
-			if(read(0,&go,1)!=1) sysfatal("start: %r");
+		close(wr); close(signal[0]); close(signal[1]); close(report[0]); close(report[1]);
+		if(event>=0) close(event);
+		if(mode==Broken || mode==Short)
 			execl(bin,"nervous","-O","-p",nproc,flag,file,"writeonly",nil);
-		}else
+		else
 			execl(bin,"nervous","-O","-I","-p",nproc,flag,file,"gated","37",nil);
 		sysfatal("exec: %r");
 	}
 	close(wr); close(signal[0]); close(report[1]);
-	if(mode==Broken)
-		close(r);
-	else{
-		/* Seeing the payload queued beyond the blocked prefix proves the
-		 * write reached kernel flow control. Leave every byte queued. */
-		n = -1;
-		for(i=0; i<10000; i++){
-			st = dirfstat(r);
-			if(st==nil) sysfatal("stat sink: %r");
-			n = st->length;
-			free(st);
-			if(n==1+sizeof payload) break;
-			sleep(1);
-		}
-		if(n!=1+sizeof payload) sysfatal("write never reached full pipe, queued %d",n);
-	}
-	command = mode==Close;
-	if(write(signal[1],&command,1)!=1) sysfatal("release peer: %r");
-	close(signal[1]);
-	if(mode!=Broken){
+	if(mode!=Broken && mode!=Short){
+		if(read(event,&seen,1)!=1 || seen!='W') sysfatal("write never reached sink");
+		command = mode==Close;
+		if(write(signal[1],&command,1)!=1) sysfatal("release peer: %r");
 		if(readn(report[0],text,10)!=10 || memcmp(text,"'progress\n",10)!=0)
 			sysfatal("peer failed to progress while output blocked");
 	}
+	close(signal[1]);
 	switch(mode){
 	case Drain:
-		if(read(r,text,1)!=1 || text[0]!='P') sysfatal("prefill mismatch");
-		if(readn(r,got,sizeof got)!=sizeof got || memcmp(got,payload,sizeof got)!=0)
-			sysfatal("wrong output bytes");
+		release = open("/mnt/temp/release",OWRITE);
+		if(release<0 || write(release,"D",1)!=1) sysfatal("drain: %r");
+		close(release);
 		want = "${37, ${'ok, 3}}\n";
 		break;
 	case Close: want = "${37, ${'error, 'closed}}\n"; break;
@@ -74,6 +136,7 @@ one(char *bin, char *flag, char *file, char *nproc, int mode)
 		if(postnote(PNGROUP,pid,"interrupt")<0) sysfatal("DEL: %r");
 		want = "scheduler: interrupted\n";
 		break;
+	case Short: want = "${'ok, 2}\n"; break;
 	default: want = "${'error, 'io_error}\n"; break;
 	}
 	total = 0;
@@ -85,78 +148,16 @@ one(char *bin, char *flag, char *file, char *nproc, int mode)
 		sysfatal("N=%s mode=%d result [%s] expected [%s], status %s",nproc,mode,text,want,w ? w->msg : "missing");
 	free(w);
 	close(report[0]);
-	if(mode!=Broken) close(r);
-	print("ok - stdout %s N=%s %s\n",flag,nproc,mode==Drain ? "peer progress, bytes and count" : mode==Close ? "close while full" : mode==Del ? "DEL while full" : "closed pipe error");
-}
-
-/* A private 9P sink accepts the first two bytes of a three-byte write.
- * An implicit retry or a fabricated full count must fail the probe. */
-static int nwrites;
-
-static void
-shortwrite(Req *r)
-{
-	static uchar payload[] = {0,255,65};
-
-	if(++nwrites!=1 || r->ifcall.count!=sizeof payload ||
-	   memcmp(r->ifcall.data,payload,sizeof payload)!=0){
-		respond(r,"unexpected write");
-		return;
+	if(server>=0){
+		close(event);
+		if(unmount(nil,"/mnt/temp")<0) sysfatal("unmount sink: %r");
+		w = wait();
+		if(w==nil || w->pid!=server || w->msg[0]!=0) sysfatal("stdout sink status");
+		free(w);
 	}
-	r->ofcall.count = 2;
-	respond(r,nil);
-}
-
-static void
-shortcase(char *bin, char *file)
-{
-	Srv srvinfo;
-	File *sink;
-	Waitmsg *w;
-	int p[2], report[2], server, child, fd, n;
-	char msg[32];
-
-	if(rfork(RFNAMEG)<0 || pipe(p)<0) sysfatal("private 9P pipe: %r");
-	server = rfork(RFPROC|RFFDG|RFNOTEG);
-	if(server<0) sysfatal("9P fork: %r");
-	if(server==0){
-		close(p[0]);
-		memset(&srvinfo,0,sizeof srvinfo);
-		srvinfo.infd = srvinfo.outfd = p[1];
-		srvinfo.write = shortwrite;
-		srvinfo.tree = alloctree(nil,nil,0555,nil);
-		sink = createfile(srvinfo.tree->root,"sink",nil,0222,nil);
-		if(sink==nil) sysfatal("create sink: %r");
-		closefile(sink);
-		srv(&srvinfo);
-		exits(nwrites==1 ? nil : "write count");
-	}
-	close(p[1]);
-	if(mount(p[0],-1,"/mnt/temp",MREPL,"")<0) sysfatal("mount short sink: %r");
-	fd = open("/mnt/temp/sink",OWRITE);
-	if(fd<0 || pipe(report)<0) sysfatal("short sink: %r");
-	child = rfork(RFPROC|RFFDG);
-	if(child<0) sysfatal("short writer fork: %r");
-	if(child==0){
-		dup(fd,1); dup(report[1],2);
-		close(fd); close(report[0]); close(report[1]);
-		execl(bin,"nervous","-O","-r",file,"writeonly",nil);
-		sysfatal("exec: %r");
-	}
-	close(fd); close(report[1]);
-	n = readn(report[0],msg,sizeof msg-1);
-	close(report[0]);
-	if(n<0) sysfatal("short result: %r");
-	msg[n] = 0;
-	w = wait();
-	if(w==nil || w->pid!=child || w->msg[0]!=0 || strcmp(msg,"${'ok, 2}\n")!=0)
-		sysfatal("short write result [%s]",msg);
-	free(w);
-	if(unmount(nil,"/mnt/temp")<0) sysfatal("unmount short sink: %r");
-	w = wait();
-	if(w==nil || w->pid!=server || w->msg[0]!=0) sysfatal("short sink status");
-	free(w);
-	print("ok - short host write reported two of three bytes, one request\n");
+	print("ok - stdout %s N=%s %s\n",flag,nproc,
+		mode==Drain ? "peer progress, bytes and count" : mode==Close ? "close during write" :
+		mode==Del ? "DEL during write" : mode==Short ? "short count without retry" : "closed pipe error");
 }
 
 void
@@ -165,6 +166,7 @@ main(int argc, char **argv)
 	char *ns[] = {"1","2","4"};
 	int i;
 	if(argc!=4) sysfatal("usage: outputprobe nervous source bytecode");
+	if(rfork(RFNAMEG)<0) sysfatal("private namespace: %r");
 	alarm(60000);
 	for(i=0; i<nelem(ns); i++){
 		one(argv[1],"-r",argv[2],ns[i],Drain);
@@ -173,6 +175,6 @@ main(int argc, char **argv)
 		one(argv[1],"-r",argv[2],ns[i],Del);
 		one(argv[1],"-r",argv[2],ns[i],Broken);
 	}
-	shortcase(argv[1],argv[2]);
+	one(argv[1],"-r",argv[2],ns[0],Short);
 	exits(nil);
 }

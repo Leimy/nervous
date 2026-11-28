@@ -1,0 +1,13 @@
+#!/bin/rc
+~ $1 -h && ~ $2 fixture && ~ $3 -c && ~ $4 rc || exit fixture-argv
+job=`{echo $6 | sed 's;^/mnt/term;;'}
+echo attempted
+switch(`{basename $job}){
+case j000000001
+	echo succeeded >$job/result.tmp
+case j000000002
+	echo failed fixture >$job/result.tmp
+case *
+	exit disconnect
+}
+mv $job/result.tmp $job/result

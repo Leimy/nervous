@@ -1,0 +1,62 @@
+#!/bin/rc
+rfork en
+root=$1
+work=$2
+cd $root || exit root
+mkdir $work $work/bin || exit mkdir
+nqspool=$work/jobs
+nqhost=fixture
+fn nq { rc queue/nq.rc $* }
+# Substitute only the transport in this private namespace.
+cp tests/queue/transport.rc $work/bin/rcpu && chmod +x $work/bin/rcpu && bind -b $work/bin /bin || exit transport
+nq init || exit init
+a=`{nq submit sysbuild} || exit submit
+b=`{nq submit sysbuild} || exit submit
+c=`{nq submit sysbuild} || exit submit
+~ `{nq status $b} queued || exit queued
+@{
+	if(nq once >/dev/null >[2]/dev/null) exit second-coordinator
+	exit ''
+} <[7]$nqspool/lock || exit exclusive-use
+nq once || exit run
+aresult=`{nq status $a}
+bresult=`{nq status $b}
+cresult=`{nq status $c}
+~ $"aresult succeeded && ~ $"bresult 'failed fixture' && ~ $"cresult claimed-outcome-unconfirmed || exit outcomes
+nq once || exit restart
+for(id in $a $b $c){
+	~ `{nq log $id | grep -c attempted} 1 || exit duplicate
+}
+nq submit sysbuild >$work/first &
+one=$apid
+nq submit sysbuild >$work/second &
+two=$apid
+wait $one
+wait $two
+first=`{cat $work/first}
+second=`{cat $work/second}
+~ $#first 1 && ~ $#second 1 && ! ~ $first $second || exit allocation
+~ `{nq status $first} queued && ~ `{nq status $second} queued || exit concurrent-submit
+# Start the normal service with queued work, then add a job between passes.
+rc queue/nq.rc serve >$work/serve.log >[2=1] &
+service=$apid
+fn attempted {
+	for(t in 1 2 3 4 5 6 7 8 9 10){
+		if(test -f $nqspool/$1/log && grep -s attempted $nqspool/$1/log) exit ''
+		sleep 1
+	}
+	exit deadline
+}
+@{attempted $second}
+ready=$status
+if(~ $ready ''){
+	later=`{nq submit sysbuild}
+	@{attempted $later}
+	ready=$status
+}
+if(test -e /proc/$service) echo -n interrupt > /proc/$service/note
+wait $service
+~ $ready '' || exit serve
+if(nq status ../lock >[2]/dev/null) exit traversal
+cd $root && rm -rf $work || exit cleanup
+echo ok - M29 queue publication, worker outcomes, transport loss and restart

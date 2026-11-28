@@ -1,0 +1,54 @@
+#!/bin/rc
+# The caller allocates an empty worker-owned directory for each run.
+rfork en
+work=$1
+cd $work || exit workspace
+root=$work/root
+mkdir $root && cd $root || exit private-root
+echo preparing private system checkout
+meta=/dist/9front/.git
+mkdir .git .git/fs .git/refs .git/objects || exit private-git
+cp $meta/HEAD $meta/config .git && dircp $meta/refs .git/refs && dircp $meta/objects .git/objects || exit git-copy
+git/fs </dev/null >/dev/null >[2]/dev/null || exit git-fs
+tree=.git/fs/HEAD/tree
+echo base `{cat .git/fs/HEAD/hash}
+dircp $tree . || exit checkout
+@{cd $tree && walk -f} | sed 's/^/T NOQID 0 /' >.git/INDEX9 || exit index
+# Bootstrap tools and prebuilt libraries are also private, including all ar destinations.
+for(d in bin lib){
+	mkdir -p amd64/$d && dircp /amd64/$d amd64/$d || exit bootstrap-copy
+}
+mkdir -p bin dev env fd net proc srv tmp usr/dave dist/9front/.git mnt/factotum mnt/temp n || exit mounts
+bind -c .git dist/9front/.git || exit news-path
+for(d in dev fd net proc mnt/factotum){
+	bind /$d $root/$d || exit device-bind
+}
+for(d in env srv){
+	bind -c /$d $root/$d || exit writable-device-bind
+}
+bind $root/amd64/bin $root/bin && bind -a $root/rc/bin $root/bin || exit bin-bind
+# Tools in nested command directories need their rc implementation as well.
+for(d in $root/rc/bin/*){
+	if(test -d $d && test -d $root/amd64/bin/`{basename $d})
+		bind -a $d $root/bin/`{basename $d} || exit bin-union
+}
+for(d in . .git sys/src acme amd64/lib amd64/bin rc/bin dist/9front/.git){
+	echo $work >$root/$d/.m29-private || exit marker
+}
+bind -c $root / && cd / || exit private-bind
+for(d in / /.git /sys/src /acme /amd64/lib /amd64/bin /rc/bin /dist/9front/.git){
+	if(! ~ `{cat $d/.m29-private} $work) exit wrong-root
+}
+if(test -e /mnt/term) exit namespace
+home=/usr/dave
+path=(/bin .)
+echo private namespace verified
+echo phase sysupdate
+sysupdate || exit $status
+cd /sys/src || exit cd
+echo phase mk clean
+mk clean || exit $status
+echo phase mk all
+mk all || exit $status
+echo rebuild complete
+exit ''

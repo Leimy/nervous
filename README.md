@@ -1,5 +1,7 @@
 # Nervous
 
+The build queue runs Nervous regressions or an isolated 9front rebuild on an authenticated CPU server. [Using the queue](milestones/29-build-queue.md)
+
 M28 demonstrates local one-for-one supervision with a remote observer. [Experiment and regression](milestones/28-local-supervision.md)
 
 M27 adds atomic lookup and monitoring of a remote actor. A watch survives an individual channel failure and stays bound to the original actor across service replacement. [Process monitor API and regression](milestones/27-process-monitors.md)

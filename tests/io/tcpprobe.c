@@ -196,12 +196,32 @@ exchange(int fd, char *s)
 	expect(fd,0,&want,1);
 }
 
+/* Older kernels expose fast ticks and frequency but lack the uptime field. */
+typedef struct {
+	uvlong start, hz;
+} Frameclock;
+
+static vlong
+elapsedms(Frameclock *clock)
+{
+	uvlong now, ticks;
+
+	now = fastticks(nil);
+	if(now == ~(uvlong)0 || now < clock->start)
+		sysfatal("invalid frame clock reading: %r");
+	ticks = now - clock->start;
+	if(ticks > ~(uvlong)0 / 1000)
+		sysfatal("frame clock interval overflow");
+	return ticks * 1000 / clock->hz;
+}
+
 static void
-atms(vlong start, int ms)
+atms(Frameclock *clock, int ms)
 {
 	vlong left;
-	left = start + (vlong)ms*1000000 - uptime();
-	if(left>0) sleep((left+999999)/1000000);
+
+	while((left = ms - elapsedms(clock)) > 0)
+		sleep(left);
 }
 
 static void
@@ -210,7 +230,8 @@ frames(int vm, char *address)
 	int fd[5], workers[4], i, count, driver;
 	char buf[64];
 	uchar big[4096];
-	vlong start;
+	Frameclock clock;
+	vlong observed;
 
 	for(i=0; i<4; i++)
 		fd[i] = connectto(address);
@@ -219,7 +240,9 @@ frames(int vm, char *address)
 		s[0] = 'a'+i;
 		exchange(fd[i],s);
 	}
-	start = uptime();
+	clock.start = fastticks(&clock.hz);
+	if(clock.start == ~(uvlong)0 || clock.hz == 0)
+		sysfatal("cannot start frame clock: %r");
 	count = dataworkers(vm,workers);
 	if(count!=4) sysfatal("expected four data workers, found %d",count);
 	if(readtext("driver.pid",buf,sizeof buf)<=0 || (driver=atoi(buf))<=0)
@@ -231,24 +254,25 @@ frames(int vm, char *address)
 	   write(fd[2],"\0\20x",3)!=3) sysfatal("incomplete frames: %r");
 	fd[4] = connectto(address);
 	request(fd[4],"q");
-	atms(start,600);
+	atms(&clock,600);
 	exchange(fd[3],"h");
 	if(readtext("accepted",buf,sizeof buf)!=5 || strcmp(buf,"abcdh")!=0)
 		sysfatal("fifth connection bypassed capacity or incomplete frame dispatched: %s",buf);
-	atms(start,1250);
+	atms(&clock,1250);
 	if(write(fd[1],"\20x",2)!=2 || write(fd[2],"y",1)!=1) sysfatal("late header/body: %r");
 	exchange(fd[3],"h");
-	atms(start,1700);
+	atms(&clock,1700);
 	if(write(fd[2],"z",1)!=1) sysfatal("late trickle: %r");
 	exchange(fd[3],"h");
 
 	/* A sliding deadline on B or C would keep its original helper past
 	 * 3.25 seconds. Check at 2.6 seconds, with scheduling margin. */
-	atms(start,2600);
+	atms(&clock,2600);
 	count = 0;
 	for(i=0; i<4; i++) count += alive(workers[i]);
-	if(count!=1 || uptime()-start>=3250000000LL)
-		sysfatal("whole-frame expiry: %d original workers live at %lld ms",count,(uptime()-start)/1000000);
+	observed = elapsedms(&clock);
+	if(count!=1 || observed<2600 || observed>=3250)
+		sysfatal("whole-frame expiry: %d original workers live at %lld ms",count,observed);
 	for(i=0; i<3; i++){
 		if(read(fd[i],buf,1)>0) sysfatal("unexpected response to partial frame %d",i);
 		close(fd[i]);
@@ -272,7 +296,7 @@ frames(int vm, char *address)
 	if(readtext("accepted",buf,sizeof buf)!=11 || strcmp(buf,"abcdhhhqkvm")!=0)
 		sysfatal("maximum frame missing from journal");
 	close(fd[3]); close(fd[4]);
-	print("three stalled sockets closed, three original data workers gone, active and fifth clients served; driver %d journal abcdhhhqkvm\n",driver);
+	print("three stalled sockets closed, three original data workers gone at %lld ms, active and fifth clients served; driver %d journal abcdhhhqkvm\n",observed,driver);
 	if(postnote(PNGROUP,vm,"interrupt")<0) sysfatal("DEL: %r");
 }
 

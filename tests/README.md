@@ -1,5 +1,7 @@
 # Tests
 
+`tests/run.rc` includes the M29 queue regression. It checks concurrent submission, exclusive dispatch and restart after an unconfirmed worker outcome. [Focused test and two-host results](../milestones/29-build-queue.md#regression)
+
 M28 demonstrates local one-for-one supervision with a remote observer. [Experiment and regression](../milestones/28-local-supervision.md)
 
 M27 adds atomic lookup and monitoring of a remote actor. A watch survives an individual channel failure and stays bound to the original actor across service replacement. [Process monitor API and regression](../milestones/27-process-monitors.md)
@@ -127,7 +129,7 @@ tests/io/outputprobe ./nervous tests/io/stdout.nv /tmp/nervous-stdout-$pid.nvb
 rm /tmp/nervous-stdout-$pid.nvb
 ```
 
-The suite runs these cases automatically. A full pipe holds the write while a peer reads stdin and emits a progress marker. The probe checks the raw payload, reported count, close, DEL and broken-pipe error at N=1/2/4. A private 9P sink exercises a positive short write.
+The private 9P sink holds the stdout write until a peer reads stdin and emits its progress marker. The probe checks the three payload bytes, releases the write and verifies the reported count. Close and DEL must flush a pending write. A real closed pipe exercises the error path at N=1/2/4, and a short 9P reply checks that the VM reports two bytes without retrying.
 
 ## M15 files, TCP and device lifetimes
 

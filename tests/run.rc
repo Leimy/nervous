@@ -73,6 +73,8 @@ echo ok - token ring message passing
 
 tmp=/tmp/nervous-cli-$pid
 mkdir $tmp || exit mkdir
+rc $testroot/queue/run.rc $root $tmp/queue || exit build-queue
+
 $bin -c $testroot/io/read.nv >$tmp/read.nvb && $testroot/io/readtest $tmp/read.nvb || {
 	echo FAIL: message I/O fixture, bytecode in $tmp/read.nvb >[1=2]
 	exit message-io

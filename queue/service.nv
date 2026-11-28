@@ -1,0 +1,14 @@
+import port;
+
+// A pass visits only the jobs visible when the port was opened.
+fn once(ports) {
+    ${'ok, _, r} = port.open_port(ports, "/bin/rc", ${"queue/dispatch.rc"});
+    receive {
+        ${'port_exit, r, <<>>} => 'ok;
+        ${'port_exit, r, why} => exit ${'dispatch, why}
+    }
+}
+fn serve(ports) {
+    'ok = once(ports);
+    receive { 'stop => 'ok; after 1000000000 => serve(ports) }
+}

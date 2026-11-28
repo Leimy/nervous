@@ -289,9 +289,15 @@ nvtermint(NvTerm t)
 char *
 nvtermatom(NvTerm t)
 {
-	if((t>>2) >= NvBuiltinbase)
-		return builtinname[(t>>2)-NvBuiltinbase];
-	return atomtext[t>>2];
+	uvlong id;
+	ulong slot;
+
+	/* Builtins start at 2^32. The low word is the slot in either table. */
+	id = t >> 2;
+	slot = (ulong)id;
+	if(id >= NvBuiltinbase)
+		return builtinname[slot];
+	return atomtext[slot];
 }
 
 uvlong
