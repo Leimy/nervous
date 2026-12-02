@@ -1,0 +1,78 @@
+import decimal;
+import intmap;
+import lines;
+
+// Each read returns one prescribed chunk, independently of stdin buffering.
+fn device(chunks) {
+    receive { ${'read,caller,ref,_} => match chunks {
+        ${chunk,tail} => { caller ! ${ref,${'ok,chunk}}; device(tail) };
+        'end => { caller ! ${ref,'eof}; 'ok };
+        'broken => { caller ! ${ref,${'error,'broken}}; 'ok }
+    } }
+}
+fn line_tests() {
+    d=spawn device(${"one\r",${"\n\npar",${"t",${" two\rthree\nfour",'end}}}});
+    ${'ok,"one",r1}=lines.next(lines.reader(d));
+    ${'ok,"",r2}=lines.next(r1);
+    ${'ok,"part two",r3}=lines.next(r2);
+    ${'ok,"three",r4}=lines.next(r3);
+    ${'ok,"four",r5}=lines.next(r4);
+    'eof=lines.next(r5);
+    e=spawn device('end); 'eof=lines.next(lines.reader(e));
+    t=spawn device(${"x\n",'end});
+    ${'ok,"x",r6}=lines.next(lines.reader(t)); 'eof=lines.next(r6);
+    bad=spawn device(${"partial",'broken});
+    ${'error,'broken}=lines.next(lines.reader(bad));
+    'ok
+}
+fn numbers() {
+    ${'ok,0}=decimal.parse("-000");
+    ${'ok,42}=decimal.parse("+0042");
+    ${'ok,-17}=decimal.parse("-17");
+    ${'ok,9223372036854775807}=decimal.parse("9223372036854775807");
+    ${'ok,min}=decimal.parse("-9223372036854775808");
+    'true=min==(-9223372036854775807-1);
+    ${'error,'overflow}=decimal.parse("9223372036854775808");
+    ${'error,'overflow}=decimal.parse("-9223372036854775809");
+    ${'error,'invalid_integer}=decimal.parse("");
+    ${'error,'invalid_integer}=decimal.parse("+");
+    ${'error,'invalid_integer}=decimal.parse("12x");
+    ${'error,'invalid_integer}=decimal.parse(" 1");
+    'ok
+}
+fn fill(m,0) { m }
+fn fill(m,n) { fill(intmap.put(m,n,n*n),n-1) }
+fn check(_,0) { 'ok }
+fn check(m,n) {
+    ${'ok,v}=intmap.get(m,n);
+    'true=v==n*n;
+    check(m,n-1)
+}
+// Check the cached heights and balance factor after each rotation family.
+fn verify('empty) { 0 }
+fn verify(${_,_,h,l,r}) {
+    a=verify(l); b=verify(r);
+    'true=(a-b <= 1 and b-a <= 1);
+    want=if a>b { a+1 } else { b+1 };
+    'true=h==want;
+    h
+}
+fn three(a,b,c) {
+    m=intmap.put(intmap.put(intmap.put(intmap.new(),a,a),b,b),c,c);
+    2=verify(m);
+    ${'ok,1}=intmap.get(m,1); ${'ok,2}=intmap.get(m,2); ${'ok,3}=intmap.get(m,3);
+    'ok
+}
+fn maps() {
+    'ok=three(1,2,3); 'ok=three(3,2,1); 'ok=three(3,1,2); 'ok=three(1,3,2);
+    m=fill(intmap.new(),127);
+    'ok=check(m,127);
+    7=verify(m);
+    'none=intmap.get(m,-7);
+    m2=intmap.put(intmap.put(m,-7,'none),1,"changed");
+    ${'ok,'none}=intmap.get(m2,-7);
+    ${'ok,"changed"}=intmap.get(m2,1);
+    ${'ok,1}=intmap.get(m,1);
+    'ok
+}
+fn main() { 'ok=numbers(); 'ok=maps(); line_tests() }

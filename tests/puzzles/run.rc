@@ -1,0 +1,33 @@
+#!/bin/rc
+rfork e
+root=$1
+tmp=$2
+bin=$root/nervous
+sample=$root/tests/puzzles/sonar.in
+mkdir $tmp || exit mkdir
+echo '${7, 5}' >$tmp/want
+$bin -I -L $root/lib -r $root/examples/sonar.nv main <$sample >$tmp/out &&
+    cmp $tmp/want $tmp/out || exit sonar-source
+$bin -L $root/lib -c $root/examples/sonar.nv >$tmp/sonar.nvb &&
+    $bin -I -X $tmp/sonar.nvb main <$sample >$tmp/out &&
+    cmp $tmp/want $tmp/out || exit sonar-bytecode
+# A long decimal field spanning reads, CRLF, an empty line and EOF mid-line.
+awk 'BEGIN{for(i=0;i<300;i++)printf "0"; printf "1\r\n\n2\n3\n4"}' >$tmp/long
+echo '${3, 1}' >$tmp/want
+$bin -I -X $tmp/sonar.nvb main <$tmp/long >$tmp/out &&
+    cmp $tmp/want $tmp/out || exit sonar-boundary
+echo '''ok' >$tmp/want
+$bin -L $root/lib -r $root/tests/puzzles/helpers.nv main >$tmp/out &&
+    cmp $tmp/want $tmp/out || exit puzzle-helpers
+# ID n occurs n times. The top three multiply to 24, the bottom three to 6.
+awk 'BEGIN{for(n=1;n<=4;n++)for(i=0;i<n;i++)print n}' >$tmp/dusty.in
+echo 'Part 1: 24
+Part 2: 6' >$tmp/answers
+$bin -I -O -L $root/lib -r $root/examples/dusty_shed.nv main <$tmp/dusty.in >$tmp/out >[2]$tmp/result &&
+    cmp $tmp/answers $tmp/out && cmp $tmp/want $tmp/result || exit dusty-output
+$bin -L $root/lib -c $root/examples/dusty_shed.nv >$tmp/dusty.nvb &&
+    $bin -I -O -X $tmp/dusty.nvb main <$tmp/dusty.in >$tmp/out >[2]$tmp/result &&
+    cmp $tmp/answers $tmp/out && cmp $tmp/want $tmp/result || exit dusty-bytecode
+echo ok - dusty shed formatted answers from source and bytecode
+echo ok - sonar sample from source and bytecode, line boundaries, signed decimals and persistent integer maps
+exit ''

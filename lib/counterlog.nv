@@ -1,0 +1,231 @@
+// Commands use the original 25-byte NVC1 format. A compact journal starts
+// with one snapshot (NVS1 through NVS3), followed by commands and retirements.
+import io;
+import intmap;
+import counterseq;
+import port;
+
+fn adler(<<>>, a, b) { b * 65536 + a }
+fn adler(<<byte:8, rest/binary>>, a, b) {
+    next = (a + byte) % 65521;
+    adler(rest, next, (b + next) % 65521)
+}
+fn checksum(data, seed) { adler(data, seed % 65536, seed / 65536) }
+
+fn write(fd, data) {
+    match io.iowriteall(fd, data) {
+        'ok => 'ok;
+        err => exit ${'journal_write_failed, err}
+    }
+}
+fn frame(fd, magic, payload) {
+    write(fd, <<magic/binary, payload/binary, (checksum(payload, 1)):32>>)
+}
+export fn append(fd, id, cmd) {
+    ${kind, operand} = cmd;
+    opcode = if kind == 'set { 0 } else { 1 };
+    key = if id == 'none { 0 } else { id };
+    magic = if key < 0 { "NVO1" } else { "NVC1" };
+    frame(fd, magic, <<opcode:8, key:64/signed, operand:64/signed>>)
+}
+
+export fn done(fd, client, seq) {
+    frame(fd, "NVD1", <<0:8, client:32, seq:32, 0:64>>)
+}
+export fn retire(fd, id) {
+    frame(fd, "NVR1", <<0:8, id:64, 0:64>>)
+}
+
+fn exact(_, 0, data) { ${'ok, data} }
+fn exact(fd, left, data) {
+    match io.ioread(fd, left) {
+        ${'ok, bytes} => exact(fd, left - port.packet_size(bytes), <<data/binary, bytes/binary>>);
+        'eof => if data == "" { 'eof } else { ${'short, data} };
+        err => exit ${'journal_read_failed, err}
+    }
+}
+fn invalid() { exit 'invalid_counter_journal }
+
+fn command(magic, <<op:8, key:64/signed, operand:64/signed>>) {
+    valid = if magic == "NVC1" { key >= 0 } else { counterseq.is_slot(key) };
+    if op > 1 or valid == 'false { invalid() } else {
+        kind = if op == 0 { 'set } else { 'add };
+        id = if key == 0 { 'none } else { key };
+        ${'ok, id, ${kind, operand}}
+    }
+}
+fn receipt_code('set, 'ok) { 0 }
+fn receipt_code('add, 'ok) { 1 }
+fn receipt_code('add, ${'error, "counter overflow"}) { 2 }
+
+fn entry_bytes(id, ${'retired, hi}) when id < 0 {
+    <<5:8, ((0 - id) / 4294967296):32, (hi - id):32>>
+}
+fn entry_bytes(id, ${'retired, hi}) {
+    if id == hi { <<3:8, id:64>> } else { <<4:8, id:64, hi:64>> }
+}
+fn entry_bytes(id, ${${kind, operand}, outcome}) {
+    <<(receipt_code(kind, outcome)):8, id:64/signed, operand:64/signed>>
+}
+fn save_receipts(fd, 'end, count, sum) {
+    write(fd, <<255:8, count:64, sum:32, "END1"/binary>>)
+}
+fn save_receipts(fd, ${id, entry, iter}, count, sum) {
+    data = entry_bytes(id, entry);
+    write(fd, data);
+    save_receipts(fd, intmap.next(iter), count + 1, checksum(data, sum))
+}
+
+// The high endpoint advances the ordering check past a whole retired range.
+fn entry(<<5:8, client:32, seq:32>>, 'v3) {
+    if counterseq.valid(client, seq) {
+        hi = counterseq.key(client, seq);
+        ${counterseq.base(client), hi, ${'retired, hi}}
+    } else { invalid() }
+}
+fn entry(<<3:8, id:64/signed>>, format) when format != 'v1 and id > 0 {
+    ${id, id, ${'retired, id}}
+}
+fn entry(<<4:8, id:64/signed, hi:64/signed>>, format) when format != 'v1 and id > 0 and hi > id {
+    ${id, hi, ${'retired, hi}}
+}
+fn entry(<<code:8, id:64/signed, operand:64/signed>>, format) when code <= 2 {
+    if id > 0 or (format == 'v3 and counterseq.is_slot(id)) {
+        kind = if code == 0 { 'set } else { 'add };
+        outcome = if code == 2 { ${'error, "counter overflow"} } else { 'ok };
+        ${id, id, ${${kind, operand}, outcome}}
+    } else { invalid() }
+}
+fn entry(_, _) { invalid() }
+
+fn read_entry(fd) {
+    match exact(fd, 1, "") {
+        ${'ok, <<code:8>>} => {
+            n = if code == 3 or code == 5 { 8 } else { 16 };
+            match exact(fd, n, "") {
+                ${'ok, tail} => ${'ok, <<code:8, tail/binary>>};
+                _ => 'unsealed
+            }
+        };
+        _ => 'unsealed
+    }
+}
+fn load_receipts(fd, format, value, version, seen, last, count, sum, size) {
+    match read_entry(fd) {
+        ${'ok, <<255:8, n:64, check:32, 69:8, 78:8, 68:8, 49:8>>} =>
+            if n == count and check == sum {
+                ${'snapshot, ${value, version, seen}, size + 17}
+            } else { invalid() };
+        ${'ok, data} => {
+            ${id, hi, item} = entry(data, format);
+            if id <= last { invalid() } else {
+                next = intmap.put(seen, id, item);
+                load_receipts(fd, format, value, version, next, hi, count + 1,
+                    checksum(data, sum), size + port.packet_size(data))
+            }
+        };
+        _ => 'unsealed
+    }
+}
+fn load_header(fd, format, <<value:64/signed, version:32, 0:32, 0:8>>) {
+    load_receipts(fd, format, value, version, intmap.new(), -9223372036854775807, 0, 1, 25)
+}
+fn load_header(_, _, _) { invalid() }
+fn decode(fd, <<magic:4/binary, data:17/binary, sum:32>>) {
+    if checksum(data, 1) != sum { invalid() } else {
+        match magic {
+            "NVC1" => command(magic, data);
+            "NVO1" => command(magic, data);
+            "NVD1" => match data {
+                <<0:8, client:32, seq:32, 0:64>> =>
+                    if counterseq.valid(client, seq) { ${'done, client, seq} } else { invalid() };
+                _ => invalid()
+            };
+            "NVR1" => match data {
+                <<0:8, id:64/signed, 0:64>> when id > 0 => ${'retire, id};
+                _ => invalid()
+            };
+            "NVS1" => load_header(fd, 'v1, data);
+            "NVS2" => load_header(fd, 'v2, data);
+            "NVS3" => load_header(fd, 'v3, data);
+            _ => invalid()
+        }
+    }
+}
+export fn next(fd) {
+    match exact(fd, 25, "") {
+        ${'ok, record} => decode(fd, record);
+        ${'short, <<78:8, 86:8, 83:8, _/binary>>} => 'unsealed;
+        ${'short, _} => 'incomplete;
+        other => other
+    }
+}
+
+fn skip(_, 0) { 'ok }
+fn skip(fd, left) {
+    n = if left < 2048 { left } else { 2048 };
+    match io.ioread(fd, n) {
+        ${'ok, bytes} => skip(fd, left - port.packet_size(bytes));
+        err => exit ${'journal_seek_failed, err}
+    }
+}
+export fn resume(fd, offset) {
+    'ok = io.iorewind(fd);
+    skip(fd, offset)
+}
+
+fn open(files, path, mode) {
+    match io.ioopen(files, path, mode) {
+        ${'ok, fd} => fd;
+        err => exit ${'journal_open_failed, path, err}
+    }
+}
+fn copy(src, dst) {
+    match io.ioread(src, 4096) {
+        ${'ok, data} => { write(dst, data); copy(src, dst) };
+        'eof => 'ok;
+        err => exit ${'journal_read_failed, err}
+    }
+}
+fn clear_pending(files) {
+    fd = open(files, "counter.pending", 'create);
+    'ok = io.ioclose(fd)
+}
+// A sealed pending image is authoritative until installation completes.
+// Keep it intact throughout replacement, including a repeated installation.
+fn install(files, src) {
+    'ok = io.iorewind(src);
+    dst = open(files, "counter.journal", 'create);
+    copy(src, dst);
+    'ok = io.ioclose(src);
+    clear_pending(files);
+    dst
+}
+export fn open_journal(files) {
+    src = open(files, "counter.pending", 'read);
+    match next(src) {
+        ${'snapshot, _, _} => {
+            'eof = io.ioread(src, 1);
+            dst = install(files, src);
+            'ok = io.iorewind(dst);
+            dst
+        };
+        'eof => { 'ok = io.ioclose(src); open(files, "counter.journal", 'rdwr) };
+        'incomplete => discard(files, src);
+        'unsealed => discard(files, src);
+        _ => invalid()
+    }
+}
+fn discard(files, src) {
+    'ok = io.ioclose(src);
+    clear_pending(files);
+    open(files, "counter.journal", 'rdwr)
+}
+export fn compact(files, journal, state) {
+    ${value, version, seen} = state;
+    pending = open(files, "counter.pending", 'create);
+    frame(pending, "NVS3", <<value:64/signed, version:32, 0:32, 0:8>>);
+    save_receipts(pending, intmap.next(intmap.iterator(seen)), 0, 1);
+    'ok = io.ioclose(journal);
+    install(files, pending)
+}

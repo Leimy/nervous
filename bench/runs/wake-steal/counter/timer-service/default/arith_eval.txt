@@ -1,0 +1,8 @@
+{module,arithmetic}=code:ensure_loaded(arithmetic),
+lists:foreach(fun(B) ->
+  Sizes=case B rem 2 of 0 when B>0 -> [7000000,700000]; _ -> [700000,7000000] end,
+  lists:foreach(fun(N) ->
+    {Us,Ans}=timer:tc(arithmetic,run,[N]), true=(Ans=:=2*N),
+    io:format("~p ~p ~p~n",[B,N,Us])
+  end,Sizes)
+end,lists:seq(0,12)),halt().

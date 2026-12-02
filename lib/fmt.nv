@@ -1,0 +1,99 @@
+// Format into a binary, or write that binary to a Nervous output device.
+// Arguments form a chain of ${value, rest} pairs ending in 'end.
+import io;
+
+export fn bytes(template, args) when is_binary(template) {
+	render(template, args, "")
+}
+
+fn bytes(_, _) {
+	${'error, 'bad_format}
+}
+
+export fn write(dev, template, args) {
+	match bytes(template, args) {
+		${'ok, data} => io.iowriteall(dev, data);
+		err => err;
+	}
+}
+
+fn render(<<>>, 'end, out) {
+	${'ok, out}
+}
+
+fn render(<<>>, _, _) {
+	${'error, 'extra_args}
+}
+
+fn render(<<37:8, 37:8, rest/binary>>, args, out) {
+	render(rest, args, <<out/binary, 37:8>>)
+}
+
+fn render(<<37:8, verb:8, rest/binary>>, args, out) {
+	if verb == 100 or verb == 120 or verb == 99 or verb == 115 {
+		match args {
+			${value, tail} => match field(verb, value) {
+				${'ok, data} => render(rest, tail, <<out/binary, data/binary>>);
+				err => err;
+			}
+			'end => ${'error, 'missing_arg};
+			_ => ${'error, 'bad_args};
+		}
+	} else {
+		${'error, 'bad_format}
+	}
+}
+
+fn render(<<37:8>>, _, _) {
+	${'error, 'bad_format}
+}
+
+fn render(<<c:8, rest/binary>>, args, out) {
+	render(rest, args, <<out/binary, c:8>>)
+}
+
+fn field(100, n) when is_int(n) {
+	${'ok, number(n, 10)}
+}
+
+fn field(120, n) when is_int(n) {
+	${'ok, number(n, 16)}
+}
+
+fn field(99, n) when is_int(n) and n >= 0 and n <= 255 {
+	${'ok, <<n:8>>}
+}
+
+fn field(115, data) when is_binary(data) {
+	${'ok, data}
+}
+
+fn field(_, _) {
+	${'error, 'bad_arg}
+}
+
+// Keeping the quotient nonpositive also covers the smallest signed integer.
+fn number(n, base) {
+	if n < 0 {
+		data = digits(n, base, "");
+		<<45:8, data/binary>>
+	} else {
+		digits(0 - n, base, "")
+	}
+}
+
+fn digits(n, base, suffix) {
+	digit = 0 - n % base;
+	c = if digit < 10 {
+		48 + digit
+	} else {
+		87 + digit
+	};
+	data = <<c:8, suffix/binary>>;
+	q = n / base;
+	if q == 0 {
+		data
+	} else {
+		digits(q, base, data)
+	}
+}

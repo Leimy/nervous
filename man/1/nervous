@@ -7,6 +7,10 @@ nervous \- compile and run Nervous, a concurrent language and register virtual m
 .B \-sGIODP
 ]
 [
+.B \-U
+.I fd
+]
+[
 .B \-L
 .I directory
 ]
@@ -27,6 +31,8 @@ nervous \- compile and run Nervous, a concurrent language and register virtual m
 .I schedulers
 ]
 [
+.B \-i
+|
 .B \-a
 .I file
 |
@@ -79,7 +85,7 @@ is an experimental Erlang-like concurrent language and a portable
 Exactly one mode flag selects what
 .I nervous
 does; with no mode flag and no arguments it prints its version string
-and exits. Each mode takes one input file. Source compilation also reads imported modules. Only
+and exits. File modes take one input file. Source compilation also reads imported modules. Only
 .BR \-r ,
 .BR \-x ,
 .BR \-t
@@ -92,6 +98,14 @@ function name and, after it, an argument list for that function
 .B "ARGUMENTS"
 below). Passing trailing arguments to any other mode is a usage
 error.
+.PP
+.B \-i
+starts a single-scheduler interactive session. Enter one expression or binding per line.
+Use
+.B :load
+followed by a source path to make its functions available. Actors, bindings and the shell mailbox survive across prompts. A failed expression rolls back VM state. Output already written stays visible.
+.B :quit
+or EOF ends the session.
 .PP
 The common flags, meaningful whenever a program actually executes
 (\fB\-r\fR, \fB\-x\fR, \fB\-t\fR, \fB\-X\fR), are:
@@ -120,6 +134,18 @@ Host write failures return ${ref, ${'error, 'io_error}}.
 One write may be outstanding. Sending 'close retires the endpoint.
 The CLI sends its final root value to standard error with this flag.
 Explicit print calls still write to standard output.
+.TP
+.BI \-U " fd"
+Under
+.B \-r
+or
+.BR \-X ,
+pass one device PID for the inherited descriptor numbered
+.IR fd ,
+which must already be open for reading and writing.
+The actor can issue a read or write on the same PID.
+One request may be outstanding at a time.
+The CLI prints the final root value on standard error.
 .TP
 .B \-D
 Under
@@ -449,7 +475,21 @@ supporting programs that spawn processes and pass messages (unlike
 .BR \-x / \-t ).
 .SH ARGUMENTS
 In scheduled modes, enabled service PIDs precede the command-line arguments
-in the order stdin, stdout, files, ports, regardless of flag order.
+in the order stdin, stdout, files, ports, duplex peer, regardless of flag order.
+.PP
+The flags \fB\-I\fR and \fB\-O\fR take zero arguments.
+The shell connects the streams through redirection or pipes.
+For example, in
+.EX
+nervous -I -O -L lib -r examples/dusty_shed.nv main <day1.in >answers.txt
+.EE
+the entry receives the stdin PID first and the stdout PID second.
+The answer lines go to the file and the CLI prints the returned value on standard error.
+With neither
+.B \-O
+nor
+.BR \-U ,
+the CLI prints the returned value on standard output.
 .PP
 For
 .BR \-r ,
@@ -465,9 +505,10 @@ single argument, in order.  A word beginning with a quote
 .RI ( ' )
 followed by at least one more character becomes the atom named by
 the rest of the word (the same quoted-atom convention as source
-literals); any other word must be a valid signed 64-bit decimal
-integer (Nervous has no other literal argument forms), and is passed
-as an integer term.  Anything else is a usage error named
+literals). A decimal integer becomes a signed 64-bit integer.
+A decimal with a fractional part or an exponent, such as 1.25 or 2e3,
+becomes a finite binary64 float. A leading minus sign is allowed.
+Anything else is a usage error named
 .BR argument .
 .SH "BYTECODE FILES"
 The file
@@ -519,6 +560,31 @@ and
 .BR deadlock
 (every remaining process is blocked and none is runnable).
 .SH EXAMPLES
+Exchange a request and reply on a single Plan 9 pipe from the project root:
+.EX
+@{echo ping >[1=3]; read <[0=3]} |[3=3] ./nervous -U 3 -L lib -r examples/pipe_peer.nv main
+.EE
+Each side has one endpoint on descriptor 3.
+The shell displays pong on standard output and Nervous reports 'ok on standard error.
+.PP
+To publish the peer under a fresh name in your service directory,
+run the following from the project root:
+.EX
+name=nervous-ping-$pid
+srv -e 'exec ./nervous -U 0 -L lib -r examples/pipe_peer.nv main' $name
+<>[3]/srv/$name { echo ping >[1=3]; read <[0=3] }
+rm /srv/$name
+.EE
+The
+.B \-e
+option tells
+.I srv
+to execute the quoted command with one pipe endpoint on descriptors 0 and 1.
+It posts the opposite endpoint under the given name.
+Each open acquires a reference to that same endpoint.
+Removing the name drops the registry's reference.
+See the project README for the disposable /srv version.
+.PP
 Format and compile:
 .IP
 .EX

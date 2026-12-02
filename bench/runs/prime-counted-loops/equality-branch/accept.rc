@@ -1,0 +1,28 @@
+#!/bin/rc
+rfork e
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+fn block {
+ b=$1
+ shift
+ for(a in $*){
+  bin=./baseline
+  mod=full.nvb
+  if(~ $a new runtime) bin=./nervous
+  if(~ $a new compiler) mod=new.nvb
+  if(~ $a control) mod=order.nvb
+  $bin -s -p 1 -X $mod count 2 250000 0 >ans >[2]stats || exit run
+  if(! ~ `{cat ans} 22044) exit wrong
+  echo $b $a `{cat stats} >>timings
+ }
+}
+. ./orders.rc || exit compute
+rc pool.rc || exit pool
+for(m in normal inline offload){
+ nervous_gcstress=0
+ nervous_gcoffload=0
+ if(! ~ $m normal) nervous_gcstress=1
+ if(~ $m offload) nervous_gcoffload=1
+ rc tests/run.rc >$m.log >[2=1] || exit $m
+}

@@ -1,0 +1,52 @@
+#!/bin/rc
+# Run once in a fresh directory containing server, client and program.nvb.
+rfork e
+if(! ~ $#* 0 1) exit usage
+rate=150
+if(~ $#* 1) rate=$1
+if(! ~ $rate 150 450) exit rate
+root=`{pwd}
+nervous_gcstress=0
+nervous_gcoffload=0
+mkdir trials || exit output
+awk '$3=="4u"{printf "%s!0",$1;exit}' /net/ipselftab >local.bind
+test -s local.bind || exit bind
+fn stopone {
+    if(test -e /proc/$1) echo -n interrupt >/proc/$1/note
+    wait $1
+}
+fn untilready { @{
+    ticks=0
+    while(! test -s $1 || ! grep -s $2 $1){
+        if(! test -e /proc/$3 || ~ $ticks 160) exit timeout
+        sleep 0.25
+        ticks=`{echo $ticks + 1 | hoc}
+    }
+    exit ''
+} }
+fn trial {
+    block=$1
+    mode=$2
+    dir=$root/trials/$block^.^$mode
+    mkdir $dir && cd $dir && cp $root/local.bind . || exit setup
+    nvwakesteal=$mode $root/server -s -p 4 -I -O -D -X $root/program.nvb server <local.bind >addr >[2]server.log &
+    spid=$apid
+    if(! untilready addr '!' $spid){stopone $spid; exit serverstart}
+    $root/client -p 1 -I -O -D -X $root/program.nvb client 2 1 0 $rate 480 <addr >samples >[2]client.log &
+    cpid=$apid
+    if(! untilready client.log load_ok $cpid){
+        stopone $cpid
+        stopone $spid
+        exit clientload
+    }
+    stopone $cpid
+    stopone $spid
+    grep -s '^assist '^$mode^' 4 ' server.log || exit serverreport
+    echo split 2 1 0 $rate 480 >config
+    cd $root
+}
+fn pair {
+    trial $1 $2 && trial $1 $3 || exit trial
+    echo pair $1 complete
+}
+. ./orders.rc

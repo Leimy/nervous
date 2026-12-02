@@ -1,20 +1,11 @@
-# M10-T04a: sharded blocking locks, first slice
+# Scheduler locking
 
-Implementation is user-observed correctness-green and retained after the
-complete same-build benchmark capture: `bench/shards-results.md`. The user
-reports requested tests passed; the later checkpoint-20674 suite logs were
-also directly inspected (bench/checkpoint-results.md).
-R4 accepted this first slice as the M10 baseline. Full T04 remains conditional. User
-authorized trying sharded blocking locks after rejecting QLock retries. No
-libthread conversion, lock-free queue, heap-sizing or language change is
-included. This implementation note describes the current protection map;
-D081's stage-1 design and the earlier full stage-2 proposal are historical
-context, not claims that the entire lock split is already implemented.
+M10 and R4 established the structural gate and per-owner shards. Later changes moved ordinary same-owner and cross-owner actor sends onto the recipient shard. The table below describes the running implementation. [M10 baseline](../bench/shards-results.md) · [Destination-shard measurements](../bench/runs/remote-send/README.md)
 
 ## Mechanism
 
 Each malloc'd NvSched contains a QLock. Local operations take only their
-scheduler's shard. Structural/cross-owner operations take NvScheduler.lock
+scheduler's shard. Structural operations take NvScheduler.lock
 (the machine gate), then ALL scheduler shards in ascending index order.
 Release the shards in reverse order, then the gate. No path can request the
 machine gate while holding a shard. Heap Lock is nested only for the short
@@ -25,21 +16,52 @@ owner/publication operation; collector children never take a runtime lock.
 | Local dispatch/pop, offcpu/pendingwake, yield/requeue | Owner's shard |
 | Receive begin/advance/need/take/wait/deadline callbacks | Owner's shard; process cannot migrate on CPU |
 | Local GC mark/launch/fold, owned idle scans | Owner's shard; heap Lock for child publication |
-| D084 deadline heap arm/block/remove/fire, pre-dispatch check | Owner's shard; remote wake/reap take all shards |
+| D084 deadline heap arm/block/remove/fire, pre-dispatch check | Owner's shard for sends and wakes, all shards for reap |
 | Directory growth, slot allocation/reuse, spawn + exec publication | Machine gate + all shards |
 | Process reap, nlive/freehint, result/root/completion aggregates | Machine gate + all shards |
-| Send/copy/append/wake, ref sequence | Machine gate + all shards (NOT yet narrowed) |
+| Live actor send, fragment copy, append and wake | Recipient shard in sharded multicore mode |
+| Device sends, dead or unclassified recipients, changed owner on recheck, ref sequence | Machine gate + all shards |
 | Atomic monitored spawn, including rollback | Machine gate + all shards from child allocation through registration |
 | Monitor registration, credit, explicit demonitor, watcher retirement and target notification | Machine gate + all shards |
 | Steal, both queues and owner change | Machine gate + all shards (NOT yet a pair-only operation) |
-| Idle mask, kick, sleep preparation, exact termination snapshot | Machine gate + all shards |
+| Kick, sleep preparation, exact termination snapshot | Machine gate + all shards |
 | Output line | Independent iolock; no runtime lock |
 | Interpretation, collection body, rfork, blocking waits | No runtime lock |
 
-The all-shard gate deliberately preserves the old atomic structural and
-cross-owner operations. It is not a scalable final mailbox implementation.
-In particular, remote messaging and ref allocation can still stop local
-queue access briefly, and global send still includes fragment allocation.
+The sender reads the slot owner under its own shard. For a remote actor it
+releases that shard, locks the observed destination and looks up the slot
+again. Delivery requires the same owner, a matching PID generation and a
+live exec. On a failed check it releases the shard and resolves the PID
+under the machine gate. Devices also use that fallback. Each successful
+send charges the ordinary mailbox budget and increments the shared atomic
+send count on machines with multiple schedulers.
+
+Idle publication and the termination snapshot still hold all shards.
+A remote wake atomically claims its destination's idle bit before releasing
+one semaphore credit. Concurrent wakes to distinct shards preserve both
+updates, including when a scheduler has committed to sleep but has yet to
+wait. [Ring measurements](../bench/runs/remote-send/README.md)
+
+An off-process collector publishes heap completion under the heap lock, then
+signals its scheduler's idle semaphore if there is no credit pending. Its
+last shared-memory operation releases the separate retirement credit on
+`gcsem`. The machine idle path retries dispatch if it consumes a credit
+during sleep preparation. A later credit wakes the scheduler even if it
+arrives before the blocking call. The scheduler parks in plain `semacquire` for both finite and indefinite waits. This also applies
+to a single running scheduler waiting for a collector. The public
+single-step interface retains its bounded return while collection is in
+flight, and shutdown still checks for missing retirement credits.
+
+A scheduler starts its timer helper on its first idle wait with a finite
+deadline. The helper receives a process-private note to shorten a sleep.
+It publishes its interruptible state before rechecking its request, so
+rearming also works just before the sleep syscall. Cancellation invalidates
+the old request. On expiry the helper posts the owner semaphore only if it
+can atomically claim the current request. A racing credit merely causes
+another scheduler check. The heap stays with the owner throughout.
+On shutdown, the owner requests retirement, interrupts a long sleep if
+necessary, and waits for the helper's final credit before releasing its
+shared state. Busy dispatch continues to check deadlines each quantum.
 
 ## Why a local shard is sufficient
 
@@ -51,7 +73,7 @@ queue access briefly, and global send still includes fragment allocation.
    BEFORE reading exec/offlaunched/state/heap. gcfoldall and the idle sweep
    now do this. Unowned slots are skipped even though their addresses are
    stable: another scheduler may be changing their state concurrently.
-3. A remote append/wake holds the destination shard as part of all shards.
+3. A remote actor append/wake holds the destination shard.
    Receive's exhausted-scan check and oncpu/pendingwake handshake remain
    mutually exclusive with it. Enqueue/state transitions stay atomic; no
    'runnable but not yet enqueued' window was introduced.
@@ -150,12 +172,7 @@ for drain-error priority and the child-handler retirement protocol.
 
 ## Next boundary, only after evidence
 
-CPU/GC scaling is restored in the measured workload. Before narrowing send
-or stealing, measure message-heavy workloads and choose an explicit slot
-lifetime/routing protocol with destination/pair locks or owner-local inbound
-queues. Do not simply remove the all-shard gate: it
-currently supplies stable table routing, ownership-change exclusion,
-publication ordering and the exact termination snapshot. D084/T02 passed
+Stealing still takes the machine gate and every shard. D084/T02 passed
 checkpoint-779643 functionally; the controlled single-scheduler comparison did not reproduce a broad slowdown (see CURRENT-STATE.md). Deadlines are checked before dispatch, not only at idle. The heap lives with each runtime-owned queue; wake removes its
 entry under the same protection as the lifecycle transition, even when the
 oncpu wake is deferred. A runnable steal has no heap entry to transfer; its

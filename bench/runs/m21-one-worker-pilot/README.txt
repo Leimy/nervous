@@ -1,0 +1,1 @@
+Paused before any two-host measurements. One arm64 worker and coordinator, both -p 1. Inclusive upper limit 100000, expected count 9592. Guest elapsed seconds; warmups excluded. Median at chunk size 250 was 329.15. Only a warmup completed at 1000. Recheck guest and peer addresses after moving.

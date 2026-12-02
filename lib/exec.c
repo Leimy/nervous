@@ -170,6 +170,7 @@ internfixed(NvTerm *cache, char *text)
 int
 nvexecinternmodule(NvModule *m)
 {
+	NvConst *k;
 	int i;
 
 	if(internfixed(&cachedtrue, "true") < 0 || internfixed(&cachedfalse, "false") < 0 ||
@@ -184,12 +185,18 @@ nvexecinternmodule(NvModule *m)
 	 * so after the first call each entry's atom is already set and this
 	 * loop is a cheap no-op scan.
 	 */
-	for(i = 0; i < m->nconst; i++)
-		if(m->konst[i].kind == Katom && m->konst[i].atom == NvNil){
-			m->konst[i].atom = nvatom(m->konst[i].text);
-			if(m->konst[i].atom == NvNil)
+	for(i = 0; i < m->nconst; i++){
+		k = &m->konst[i];
+		if(k->kind == Kfunc && !k->call.resolved){
+			k->call.index = findfuncidx(m, k->text);
+			k->call.resolved = 1;
+		}
+		if(k->kind == Katom && k->atom == NvNil){
+			k->atom = nvatom(k->text);
+			if(k->atom == NvNil)
 				return -1;
 		}
+	}
 	return 0;
 }
 
@@ -340,16 +347,81 @@ nvexecsetworklimit(NvExec *e, uvlong max)
 		e->work.max = max;
 }
 
-/* Pure arithmetic preflight: only a full-range result needs heap words. */
+/* Convert a numeric term for mixed binary64 arithmetic. */
+static double
+number(NvTerm t, int kind)
+{
+	return kind == Vfloat ? nvtermfloat(t) : (double)nvtermint(t);
+}
+
+/* Compare without rounding a 64-bit integer through binary64. */
+static int
+intfloatcmp(vlong i, double d)
+{
+	vlong whole;
+
+	if(d >= 9223372036854775808.0) return -1;
+	if(d < -9223372036854775808.0) return 1;
+	whole = (vlong)d;
+	if(i != whole) return i < whole ? -1 : 1;
+	return ((double)whole > d) - ((double)whole < d);
+}
+
+/* A bad numeric operand faults before the branch consumes its reduction. */
+static int
+ordertruth(int op, NvTerm a, NvTerm b)
+{
+	vlong left, right;
+	int ka, kb, cmp;
+	double x, y;
+
+	ka = nvtermkind(a);
+	kb = nvtermkind(b);
+	if(ka==Vint && kb==Vint){
+		left = nvtermint(a); right = nvtermint(b);
+		cmp = (left>right) - (left<right);
+	}else if(ka==Vint && kb==Vfloat)
+		cmp = intfloatcmp(nvtermint(a),nvtermfloat(b));
+	else if(ka==Vfloat && kb==Vint)
+		cmp = -intfloatcmp(nvtermint(b),nvtermfloat(a));
+	else if(ka==Vfloat && kb==Vfloat){
+		x=nvtermfloat(a); y=nvtermfloat(b);
+		cmp = (x>y) - (x<y);
+	}else return -1;
+	return op == Olt ? cmp<0 : op == Ole ? cmp<=0 : op == Ogt ? cmp>0 : cmp>=0;
+}
+
 static char *
-arithresult(NvExec *e, NvInsn *in, vlong *out)
+arithresult(NvExec *e, NvInsn *in, vlong *out, int *real)
 {
 	NvTerm *r;
+	double x, y, z;
+	int ka, kb;
 	vlong a, b;
 
 	r = curregs(e);
-	if(nvtermkind(r[in->b]) != Vint || nvtermkind(r[in->c]) != Vint)
-		return "badarith";
+	ka = nvtermkind(r[in->b]);
+	kb = nvtermkind(r[in->c]);
+	*real = ka == Vfloat || kb == Vfloat;
+	if(*real){
+		if((ka!=Vint && ka!=Vfloat) || (kb!=Vint && kb!=Vfloat)) return "badarith";
+		x = number(r[in->b],ka);
+		y = number(r[in->c],kb);
+		switch(in->op){
+		case Oadd: z = x+y; break;
+		case Osub: z = x-y; break;
+		case Omul: z = x*y; break;
+		case Odiv:
+			if(y == 0.0) return "divide_by_zero";
+			z = x/y;
+			break;
+		default: return "badarith";
+		}
+		memmove(out,&z,sizeof z);
+		if(!NvFloatFinite(*out)) return "overflow";
+		return nil;
+	}
+	if(ka != Vint || kb != Vint) return "badarith";
 	a = nvtermint(r[in->b]); b = nvtermint(r[in->c]);
 	switch(in->op){
 	case Oadd: if(addok(a,b,out) < 0) return "overflow"; break;
@@ -432,7 +504,7 @@ binappneed(NvExec *e, NvInsn *in, uvlong *space)
  * A successful collection permits one retry, not endless stress requests.
  */
 static int
-prepare(NvExec *e, NvInsn *in, char *err, int nerr)
+prepare(NvExec *e, NvInsn *in, vlong *integer, int *real, char *err, int nerr)
 {
 	NvHeap *h;
 	NvConst *k;
@@ -459,12 +531,31 @@ prepare(NvExec *e, NvInsn *in, char *err, int nerr)
 		break;
 	case Oloadk:
 		k = &e->module->konst[in->b];
-		if(k->kind == Kint && (k->ival < NvMinsmall || k->ival > NvMaxsmall))
+		if(k->kind == Kfloat || (k->kind == Kint && (k->ival < NvMinsmall || k->ival > NvMaxsmall)))
 			space = 2;
 		break;
+	case Ofloatbits:
+		*real = 0;
+		t = curregs(e)[in->b];
+		if(nvtermkind(t)!=Vfloat) why = "badarith";
+		else{
+			*integer = NvBoxptr(t)[1];
+			if(*integer < NvMinsmall || *integer > NvMaxsmall) space = 2;
+		}
+		break;
+	case Obitsfloat:
+		*real = 1;
+		t = curregs(e)[in->b];
+		if(nvtermkind(t)!=Vint) why = "badarith";
+		else{
+			*integer = nvtermint(t);
+			if(!NvFloatFinite(*integer)) why = "badarith";
+			else space = 2;
+		}
+		break;
 	case Oadd: case Osub: case Omul: case Odiv: case Orem:
-		why = arithresult(e, in, &v);
-		if(why == nil && (v < NvMinsmall || v > NvMaxsmall))
+		why = arithresult(e, in, integer, real);
+		if(why == nil && (*real || *integer < NvMinsmall || *integer > NvMaxsmall))
 			space = 2;
 		break;
 	case Ospawnmonitor:
@@ -512,7 +603,7 @@ prepare(NvExec *e, NvInsn *in, char *err, int nerr)
 	case Ocall: case Otailcall:
 		active = 1;
 		k = &e->module->konst[in->op == Ocall ? in->b : in->a];
-		idx = findfuncidx(e->module, k->text);
+		idx = k->call.index;
 		if(idx < 0){ why = "bad_function"; break; }
 		if(in->op == Ocall && e->nframe >= e->maxframe){ why = "system_limit"; break; }
 		newsp = (uvlong)(in->op == Ocall ? e->sp : e->fp) + NvFramehdr + e->module->func[idx].nreg;
@@ -550,6 +641,186 @@ prepare(NvExec *e, NvInsn *in, char *err, int nerr)
 	return 1;
 }
 
+/* Start and finish at the loop header. An incomplete iteration stays
+ * entirely in the ordinary interpreter, including its overflow/GC path. */
+static uvlong
+countedrun(NvFunc *f, NvTerm *r, uvlong budget)
+{
+	NvLoop *l;
+	vlong i, n, acc, next, divisor, end, count, first;
+	int j;
+
+	l = &f->loop;
+	if((r[l->index]&NvTagmask) != NvTagint || (r[l->limit]&NvTagmask) != NvTagint ||
+	   (r[l->acc]&NvTagmask) != NvTagint || r[l->step] != (1<<2 | NvTagint))
+		return 0;
+	first = i = (vlong)r[l->index] >> 2;
+	n = (vlong)r[l->limit] >> 2;
+	acc = (vlong)r[l->acc] >> 2;
+	if(n == NvMaxsmall)
+		n--;
+	if(l->divisor){
+		if((r[l->divisor]&NvTagmask) != NvTagint)
+			return 0;
+		divisor = (vlong)r[l->divisor] >> 2;
+		if(divisor == 0 || i < -1518500249LL)
+			return 0;
+		if(n > 1518500249LL)
+			n = 1518500249LL;
+	}
+	if(i > n)
+		return 0;
+	count = n-i+1;
+	if((uvlong)count > budget/l->cost)
+		count = budget/l->cost;
+	end = i+count;
+	if(l->divisor){
+		for(; i<end; i++){
+			next = acc + (i*i)%divisor;
+			if(next > NvMaxsmall)
+				break;
+			acc = next;
+		}
+	}else{
+		for(; i<end; i++){
+			next = acc+i;
+			if(next < NvMinsmall || next > NvMaxsmall)
+				break;
+			acc = next;
+		}
+	}
+	if(i == first)
+		return 0;
+	r[l->index] = ((NvTerm)i<<2) | NvTagint;
+	r[l->acc] = ((NvTerm)acc<<2) | NvTagint;
+	r[0] = NvNil;
+	for(j=l->keep+1; j<f->nreg; j++)
+		r[j] = NvNil;
+	return (i-first)*l->cost;
+}
+
+/*
+ * At a backedge, execute nonallocating instructions in this frame
+ * with one local PC. Stop before the first instruction needing the general
+ * executor. No frame change, allocation, traversal, or host call is allowed
+ * here. Every completed instruction still consumes its ordinary reduction.
+ */
+static uvlong
+smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
+{
+	NvInsn *in;
+	NvConst *k;
+	uvlong used;
+	vlong a, b, v;
+	int j;
+
+	in = f->insn + curpc(e);
+	used = 0;
+	if(e->countedloops && f->loop.cost && in == f->insn+f->loop.pc)
+		used = countedrun(f, r, budget);
+	for(; used < budget; used++){
+		switch(in->op){
+		case Oloadk:
+			k = &e->module->konst[in->b];
+			if(k->kind != Kint || k->ival < NvMinsmall || k->ival > NvMaxsmall)
+				goto done;
+			r[in->a] = ((NvTerm)k->ival << 2) | NvTagint;
+			break;
+		case Omove:
+			r[in->a] = r[in->b];
+			break;
+		case Oadd: case Osub: case Omul: case Odiv: case Orem:
+		case Olt: case Ole: case Ogt: case Oge:
+			if((r[in->b] & NvTagmask) != NvTagint || (r[in->c] & NvTagmask) != NvTagint)
+				goto done;
+			a = (vlong)r[in->b] >> 2;
+			b = (vlong)r[in->c] >> 2;
+			switch(in->op){
+			case Olt: r[in->a] = a < b ? cachedtrue : cachedfalse; goto next;
+			case Ole: r[in->a] = a <= b ? cachedtrue : cachedfalse; goto next;
+			case Ogt: r[in->a] = a > b ? cachedtrue : cachedfalse; goto next;
+			case Oge: r[in->a] = a >= b ? cachedtrue : cachedfalse; goto next;
+			case Oadd: v = a+b; break;
+			case Osub: v = a-b; break;
+			case Omul:
+				/* Two signed 32-bit factors fit a signed 64-bit product. */
+				if(a != (int)a || b != (int)b) goto done;
+				v = a*b;
+				break;
+			case Odiv: case Orem:
+				if(b == 0) goto done;
+				v = in->op == Odiv ? a/b : a%b;
+				break;
+			default: goto done;
+			}
+			if(v < NvMinsmall || v > NvMaxsmall) goto done;
+			r[in->a] = ((NvTerm)v << 2) | NvTagint;
+			break;
+		case Otesteq:
+			if((r[in->a] & NvTagmask) != NvTagint || (r[in->b] & NvTagmask) != NvTagint)
+				goto done;
+			/* Two immediate integers require exactly one term visit. */
+			if(++e->work.count == NvWorkunit){
+				e->work.count = 0;
+				used++;
+			}
+			if(r[in->a] != r[in->b]){
+				in = f->insn + in->c;
+				continue;
+			}
+			break;
+		case Otestlt:
+			a = r[in->a]; b = r[in->b];
+			j = a < b;
+			goto orderbranch;
+		case Otestle:
+			a = r[in->a]; b = r[in->b];
+			j = a <= b;
+			goto orderbranch;
+		case Otestgt:
+			a = r[in->a]; b = r[in->b];
+			j = a > b;
+			goto orderbranch;
+		case Otestge:
+			a = r[in->a]; b = r[in->b];
+			j = a >= b;
+		orderbranch:
+			/* Signed tagged integers preserve signed integer order. */
+			if((a & NvTagmask) != NvTagint || (b & NvTagmask) != NvTagint ||
+			   budget-used < 2)
+				goto done;
+			used++;
+			if(j) goto next;
+			in = f->insn + in->c;
+			continue;
+		case Otestatom:
+			k = &e->module->konst[in->b];
+			if(k->atom == NvNil) goto done;
+			if(r[in->a] != k->atom){
+				in = f->insn + in->c;
+				continue;
+			}
+			break;
+		case Ojump:
+			in = f->insn + in->a;
+			continue;
+		case Orecur:
+			r[0] = NvNil;
+			for(j = 1+in->b; j < f->nreg; j++)
+				r[j] = NvNil;
+			in = f->insn + in->a;
+			continue;
+		default:
+			goto done;
+		}
+next:
+		in++;
+	}
+done:
+	setpc(e, in-f->insn);
+	return used;
+}
+
 static int
 run(NvExec *e, uvlong quantum)
 {
@@ -562,22 +833,26 @@ run(NvExec *e, uvlong quantum)
 	char hosterr[128];
 	char scratch[8];
 	uvlong used, blen;
-	vlong left, right, ir, bval, bsizev;
+	vlong ir, bval, bsizev;
 	uchar *bbytes;
 	ulong pc, callerfp, newsp;
+	double x;
+	int real;
 	int j, truth, eq, rc, found, targetidx, dstreg, bw, bflags;
 
 	if(e->state != NvYield) return e->state;
 	if(e->gcpending) return NvCollect;
 	if(quantum == 0) return NvYield;
-	used = 0;
+	used = e->branchpending;
+	e->reductions += used;
+	e->branchpending = 0;
 	while(used < quantum){
 		func = curfunc(e);
 		regs = curregs(e);
 		pc = curpc(e);
 		insn = &func->insn[pc];
 		hosterr[0] = 0;
-		rc = prepare(e, insn, hosterr, sizeof hosterr);
+		rc = prepare(e, insn, &ir, &real, hosterr, sizeof hosterr);
 		if(rc > 0)
 			return NvCollect;
 		if(e->traceon && e->trace != nil)
@@ -588,7 +863,10 @@ run(NvExec *e, uvlong quantum)
 		switch(insn->op){
 		case Oloadk:
 			k = &e->module->konst[insn->b];
-			if(k->kind == Kint){
+			if(k->kind == Kfloat){
+				v = nvfloatbits(&e->heap,k->ival);
+				if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
+			}else if(k->kind == Kint){
 				v = nvint(&e->heap, k->ival);
 				if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
 			}else if(k->kind == Katom){
@@ -608,10 +886,12 @@ run(NvExec *e, uvlong quantum)
 			if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
 			regs[insn->a] = v; setpc(e, pc+1); break;
 		case Ojump:
-			setpc(e, insn->a); break;
+			setpc(e, insn->a);
+			if((ulong)insn->a > pc) break;
+			goto backedge;
 		case Ocall:
 			k = &e->module->konst[insn->b];
-			targetidx = findfuncidx(e->module, k->text);
+			targetidx = k->call.index;
 			if(targetidx < 0) return fault(e,"bad_function");
 			if(e->nframe >= e->maxframe) return fault(e,"system_limit");
 			arg = regs[insn->c];
@@ -620,10 +900,25 @@ run(NvExec *e, uvlong quantum)
 			e->stack[callerfp+NvFramepc] = pc+1;
 			e->nframe++;
 			break;
+		case Orecur:
+			/* Retain the next iteration's arguments and any immediate loop constants. */
+			regs[0] = NvNil;
+			for(j = 1+insn->b; j < func->nreg; j++)
+				regs[j] = NvNil;
+			setpc(e, insn->a);
+		backedge:
+			if(!e->traceon && e->work.count < NvWorkunit){
+				uvlong executed;
+
+				executed = smallrun(e, func, regs, quantum-used);
+				used += executed;
+				e->reductions += executed;
+			}
+			break;
 		case Otailcall:
 			/* D065/D047: overwrite the current frame in place; nframe unchanged. */
 			k = &e->module->konst[insn->a];
-			targetidx = findfuncidx(e->module, k->text);
+			targetidx = k->call.index;
 			if(targetidx < 0) return fault(e,"bad_function");
 			arg = regs[insn->b];
 			target = &e->module->func[targetidx];
@@ -658,6 +953,11 @@ run(NvExec *e, uvlong quantum)
 			k = &e->module->konst[insn->b];
 			if(k->atom == NvNil) return fault(e,"bad_constant");	/* D090: see Oloadk */
 			setpc(e, regs[insn->a] == (NvTerm)k->atom ? pc+1 : insn->c); break;
+		case Otestfloat:
+			k = &e->module->konst[insn->b];
+			memmove(&x,&k->ival,sizeof x);
+			setpc(e,nvtermkind(regs[insn->a])==Vfloat && nvtermfloat(regs[insn->a])==x ? pc+1 : insn->c);
+			break;
 		case Otestint:
 			k = &e->module->konst[insn->b];
 			setpc(e, nvtermkind(regs[insn->a]) == Vint && nvtermint(regs[insn->a]) == k->ival ? pc+1 : insn->c); break;
@@ -674,37 +974,32 @@ run(NvExec *e, uvlong quantum)
 			regs[insn->a] = nvtupleelem(regs[insn->b], insn->c);
 			setpc(e, pc+1); break;
 		case Oadd: case Osub: case Omul: case Odiv: case Orem:
-		case Olt: case Ole: case Ogt: case Oge:
-			if(nvtermkind(regs[insn->b]) != Vint || nvtermkind(regs[insn->c]) != Vint) return fault(e,"badarith");
-			left = nvtermint(regs[insn->b]); right = nvtermint(regs[insn->c]);
-			if(insn->op == Oadd){
-				if(addok(left,right,&ir) < 0) return fault(e,"overflow");
-				v = nvint(&e->heap, ir);
-				if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
-				regs[insn->a] = v;
-			}else if(insn->op == Osub){
-				if(subok(left,right,&ir) < 0) return fault(e,"overflow");
-				v = nvint(&e->heap, ir);
-				if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
-				regs[insn->a] = v;
-			}else if(insn->op == Omul){
-				if(mulok(left,right,&ir) < 0) return fault(e,"overflow");
-				v = nvint(&e->heap, ir);
-				if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
-				regs[insn->a] = v;
-			}else if(insn->op == Odiv || insn->op == Orem){
-				if(right == 0) return fault(e,"divide_by_zero");
-				if(insn->op == Odiv && left == (vlong)0x8000000000000000LL && right == -1) return fault(e,"overflow");
-				ir = insn->op == Odiv ? left/right : (left == (vlong)0x8000000000000000LL && right == -1) ? 0 : left%right;
-				v = nvint(&e->heap, ir);
-				if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
-				regs[insn->a] = v;
-			}else{
-				truth = insn->op == Olt ? left < right : insn->op == Ole ? left <= right : insn->op == Ogt ? left > right : left >= right;
-				if(boolatom(truth, &v) < 0) return fault(e,"bad_constant");
-				regs[insn->a] = v;
-			}
+		case Ofloatbits: case Obitsfloat:
+			/* The preflight computed and reserved this dispatch's result. */
+			if(real)
+				v = nvfloatbits(&e->heap,ir);
+			else
+				v = nvint(&e->heap,ir);
+			if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
+			regs[insn->a] = v;
 			setpc(e, pc+1); break;
+		case Olt: case Ole: case Ogt: case Oge:
+			truth = ordertruth(insn->op, regs[insn->b], regs[insn->c]);
+			if(truth < 0) return fault(e,"badarith");
+			if(boolatom(truth, &v) < 0) return fault(e,"bad_constant");
+			regs[insn->a] = v;
+			setpc(e, pc+1); break;
+		case Otestlt: case Otestle: case Otestgt: case Otestge:
+			truth = ordertruth(Olt + (insn->op-Otestlt), regs[insn->a], regs[insn->b]);
+			if(truth < 0) return fault(e,"badarith");
+			setpc(e, truth ? pc+1 : insn->c);
+			if(used == quantum)
+				e->branchpending = 1;
+			else{
+				used++;
+				e->reductions++;
+			}
+			break;
 		case Ofail:
 			k = &e->module->konst[insn->a];
 			return fault(e, k->kind == Katom ? k->text : "explicit_fail");

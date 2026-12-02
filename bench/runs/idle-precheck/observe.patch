@@ -1,0 +1,75 @@
+--- a/lib/sched.c
++++ b/lib/sched.c
+@@ -2226,14 +2226,43 @@
+ {
+ 	uvlong start, bit;
+ 	ulong ms, slot;
+-	int rc, i;
++	int rc, i, pre, post, missed;
++	uvlong enqueues;
+ 
+ 	bit = 1ULL<<sc->index;
+-	lockrt(s, sc);
+-	if(agetl(&s->stopping) != NvStopNone || finddispatchable(s, sc, &slot) || trysteal(s, sc)){
++	locklocal(s, sc);
++	pre = sc->gcoutstanding == 0 && sc->runq->nrunnable != 0;
++	enqueues = sc->runq->enqueues;
++	if(sc->gcoutstanding)
++		sc->ambiguous++;
++	unlocklocal(s, sc);
++	/* Diagnostic build for sharded -p 4 only. Same blocking order as lockrt. */
++	missed = 0;
++	if(!canqlock(&s->lock)){
++		missed = 1;
++		qlock(&s->lock);
++	}
++	for(i=0; i<s->nsched; i++){
++		if(!canqlock(&s->sched[i]->lock)){
++			missed = 1;
++			qlock(&s->sched[i]->lock);
++		}
++	}
++	sc->lockacq++;
++	sc->globalacq++;
++	if(agetl(&s->stopping) != NvStopNone){
++		sc->stopchecks++;
+ 		unlockrt(s);
+ 		return;
+ 	}
++	post = finddispatchable(s, sc, &slot);
++	sc->samples[pre][post][missed]++;
++	if(!pre && post && enqueues == sc->runq->enqueues)
++		sc->noenqueue++;
++	if(post || trysteal(s, sc)){
++		unlockrt(s);
++		return;
++	}
+ 	/* Re-read behind the all-shard gate: a remote wake can remove a
+ 	 * timer between idlestep and here. Termination uses the heap itself. */
+ 	sc->wakeatvalid = nvprocnextdeadline(&s->runtime, sc->index, &sc->wakeat);
+--- a/include/nvsched.h
++++ b/include/nvsched.h
+@@ -128,6 +128,7 @@
+ 	uvlong lockwaitns;
+ 	uvlong localacq;
+ 	uvlong globalacq;
++	uvlong samples[2][2][2], stopchecks, ambiguous, noenqueue;
+ 	uvlong localwaitns;
+ 	uvlong globalwaitns;
+ 	/*
+--- a/cmd/nervous/main.c
++++ b/cmd/nervous/main.c
+@@ -63,6 +63,13 @@
+ static void
+ printsched(NvSched *sc)
+ {
++	int pre, post, missed;
++
++	for(pre=0; pre<2; pre++)
++		for(post=0; post<2; post++)
++			for(missed=0; missed<2; missed++)
++				fprint(2, "sample %d %d %d %d %llud\n", sc->index, pre, post, missed, sc->samples[pre][post][missed]);
++	fprint(2,"extra %d %llud %llud %llud\n", sc->index, sc->stopchecks, sc->ambiguous, sc->noenqueue);
+ 	fprint(2, "stats: sched %d: dispatches %llud, reductions %llud, enqueues %llud own, %llud remote, "
+ 		"steals %llud taken, %llud given, wakes %llud sent, %llud received, sleeps %llud (%llud ns), "
+ 		"deadline fires %llud, lock %llud acquisitions (%llud ns waited), "

@@ -1,5 +1,71 @@
 # Benchmarks
 
+## Current performance work
+
+Direct equality branches cut limb prime counting through 250,000 from 521 to 175.5 ms. [Matched runs and Erlang comparison](runs/prime-counted-loops/equality-branch/README.md)
+
+The verified counted-loop engine runs by default. [Matched results on limb and zombie](runs/counted-loops/README.md)
+
+The integrated timer service reduced 450/s journaled-counter p99 by 65.5% on limb. The paired busy-actor throughput changes were −0.77% and −1.59% for 2 ms and 20 ms deadlines, with both intervals spanning zero. [Regression, paired measurements and native OTP comparison](runs/wake-steal/counter/timer-service/default/README.md)
+
+Compiler-generated constant hoisting took the arithmetic loop from 12 to 9 ms at 700,000 iterations and from 121.5 to 95 ms at seven million on limb. [Reproduction and raw trials](runs/constant-hoist/compiler.md)
+
+Hoisting the two immediate integer loads in saved arithmetic bytecode took the seven-million-iteration loop from 118 to 93.5 ms on limb. The register-matched control took 115 ms. [Trials and saved modules](runs/constant-hoist/README.md)
+
+Direct numeric ordering branches reduced the one-worker loop from 12 to 11 ms for 700,000 iterations. At seven million iterations the updated VM ran the old bytecode in 122 ms and the new bytecode in 114.5 ms. The ring control had a median paired difference of zero. [Matched trials and reproduction](runs/ordering-branches/README.md)
+
+Backedge dispatch and direct writes to a safe tail-argument slot took the one-worker integer loop from 67 to 12 ms on limb. Native Erlang took 1.561 ms on the Mac. Keeping the rest of the limb VM identical, compiling the isolated dispatch loop with GCC instead of 7c took it from 12 to 9 ms. [Method, compiler controls and raw trials](runs/integer-dispatch/README.md)
+
+## Earlier arithmetic measurements
+
+**Integer arithmetic.** On limb, twelve alternating pairs ran the same saved `bench/cpubound.nv` bytecode with one scheduler, one worker and 700,000 iterations. Both binaries returned 1,400,000. Median runtime rose from 67 ms before finite floats to 72 ms after (+7.5%). Two scratch shortcuts for tagged integers left a similar gap. This comparison measures an integer workload; float throughput needs its own measurement. [Fixture](cpubound.nv) · [Earlier arithmetic preflight measurements](runs/arith-preflight/limb.txt)
+
+Before the comparison-branch change, on the same float-capable limb binary the compiler-generated loop took **72 ms** and the hand-written bytecode took **46.5 ms** (one warm-up pair, then twelve alternating pairs). Each run returned 1,400,000 with zero collections. The compiled module executed 8,400,105 reductions against 4,900,128 for the hand-written version. That compiler reloaded 1 and 7 on each iteration, tested a comparison result against both boolean atoms on the continuing path and moved two results before `recur`. The diagnostic hoists both constants, branches once and writes directly into the loop registers. Measure each change separately. Any compiler lowering must preserve argument swaps, guard and fault behavior, and preemption at reduction boundaries. [Paired guest results](runs/arith-preflight/post-float-loop.tsv) · [Diagnostic bytecode](runs/arith-preflight/register-loop.nvb)
+
+**Branching on a comparison.** At this earlier checkpoint the compiler emitted one boolean test for an `if` whose condition was a direct comparison. General conditions retain both atom tests and the `match_fail` path. The comparison itself still executes and can fault. Recompile source to get the shorter branch. [Compiler regression](../tests/frontend/comparison-if.nv)
+
+On limb, the pre-change interpreter ran all three saved arithmetic modules with one scheduler, one worker and 700,000 iterations. Each run returned 1,400,000 and collected zero times. After a warm-up, 24 measured blocks used all six variant orders equally. The new bytecode was faster in 23 blocks and tied once. The median paired saving was 5 ms.
+
+| Arithmetic module | Median wall time | Reductions |
+|---|---:|---:|
+| Before | 71 ms | 8,400,105 |
+| Single comparison branch | 66 ms | 7,700,103 |
+| Hand-written register loop | 46 ms | 4,900,128 |
+
+For a control, the same interpreter ran `examples/ring.nv main 10 20000` for 12 alternating pairs after warm-up. Both compilers emitted byte-for-byte identical ring modules. Each run returned 200,000. The medians were 81.5 and 80.5 ms, the median within-pair difference was zero, and reductions (4,240,290) and collections (24,442) were identical. The arithmetic change closes 5 ms of the 25 ms gap in this session. The new loop still loads two constants and moves two results on the continuing path. [Raw trials, including warm-ups](runs/arith-preflight/comparison-branch.tsv)
+
+To repeat the integer case, compile once with `./nervous -c bench/cpubound.nv > /tmp/cpubound-$pid.nvb`, then run each executable with `-s -p 1 -X /tmp/cpubound-$pid.nvb main 1 700000` in the same rc session. For the compiler comparison, run the same executable and arguments with `bench/runs/arith-preflight/register-loop.nvb` as the second module. Alternate which runs first. Compare the reported wall time and check results, reductions and GC counts. A useful next experiment is to measure the add, multiply, remainder and comparison paths separately and inspect the generated arm64 instructions for the one that regresses. Call-target caching and register-based self-tail calls are already implemented. [Call timings](runs/call-targets/limb.txt) · [Self-tail timings](runs/self-tail/limb.txt)
+
+## Actor wake latency
+
+With four schedulers, eight rings and 40,000 hops per burst, idle admission improved active throughput by 25.7%. In the detailed trace, send-to-handler p95 rose from 3.558 to 5.411 ms. Runnable-to-dispatch wait accounted for over 98% of the time in the p94–p96 band on both builds. The follow-up traced the owner across steals and matched semaphore wakes to guest kernel events. Across 92 distinct slow wakes the scheduler was ready for a median 2.85 ms before running. Sparse controls sustained 1.10–1.11 million active hops/s at 3.28 ms p95. [Owner phases, migrations and kernel trace](runs/owner-wake/README.md) [Burst throughput](runs/idle-bursts/README.md) · [Per-delivery trace](runs/burst-worker-trace/README.md)
+
+Letting a running sender take a newly woken actor after a long idle period reduced 40,000-hop burst p95 from 3.46 ms to 28 µs in a same-binary comparison. Median paired active throughput rose 16.2%, and all four schedulers slept during the measured quiet intervals. Continuous rings lost 5.0% throughput in the first series. A 60-pair repeat measured −0.4% (interval −3.3% to +2.1%). [Steady-ring controls and counts](runs/wake-steal/steady-controls/README.md) The alternative of letting an idle thief take the last runnable actor worsened large-burst p95. Both policies are preserved as experimental patches. On the local four-scheduler journaled counter, sender assistance changed end-to-end p95 from 11.19 to 11.09 ms and p99 from 13.67 to 13.04 ms at 150 requests/s. At 450 requests/s, p99 changed from 13.46 to 13.70 ms with assistance enabled, with a wide paired interval and 12 of 24 pairs improving. [Paired counter trials](runs/wake-steal/counter/README.md) [Results, patches and samples](runs/wake-steal/README.md)
+
+The ring experiments also compare fixed work at one, two and four schedulers and isolate the cost of crossing scheduler ownership. [Independent rings](runs/independent-rings/README.md) · [Destination-shard sends](runs/remote-send/README.md)
+
+## Earlier runtime experiments
+
+A prototype with one idle scheduler acquiring the global lock set raised normal four-scheduler ring throughput by 72% on limb. [Prototype, regression and paired measurements](runs/idle-admission/README.md)
+
+The four-scheduler idle precheck found work early in 0.0104% of observed entries. [Idle-entry timing and early-return experiment](runs/idle-precheck/README.md)
+
+On four schedulers, idle-entry rechecks that found local work accounted for 97% of global lock wait with destination-shard sends. [Caller timings and paired trials](runs/global-lock-callers/README.md)
+
+Destination-shard actor sends were measured with normal placement, whole rings pinned, and striped rings that force remote delivery. [Throughput, lock waits and raw trials](runs/remote-send/README.md)
+
+The sharded same-scheduler send path raised four-scheduler throughput from 0.78 to 2.04 million hops/s with whole rings pinned and from 0.85 to 1.24 million under ordinary placement. [Matched trials and lock waits](runs/local-send/README.md)
+
+Keeping all actors of each ring on one scheduler removed almost all cross-owner sends and recovered 8 ms at two schedulers and 3 ms at four. Lock-wait probes locate the largest cost on the global acquisition path. [Matched trials, controls and diagnostic patch](runs/ring-locks/README.md)
+
+Eight independent token rings compare fixed-work throughput across 1, 2 and 4 schedulers on limb and native Erlang/OTP. [Measurements and fixtures](runs/independent-rings/README.md)
+
+Direct self-tail calls on limb reduced the median for `cpubound.nv main 1 700000` from 138.5 to 68 ms. The hand-written register loop ran in 43 ms in the same session. Both register loops did zero collections. The original compiled loop did 53,846. The 10-actor, 20,000-lap ring went from 97 to 79 ms. All workloads ran with one scheduler. After a warm-up, 20 rounds alternated forward and reverse build order and checked every answer. [Raw wall times](runs/self-tail/limb.txt)
+
+The arithmetic interpreter now reuses its checked result after heap reservation. On limb the median for `cpubound.nv main 1 700000` went from 144 to 140.5 ms (20 alternating pairs, one scheduler). A diagnostic that kept the three loop arguments in registers took 45 ms on the changed interpreter, returned 1400000, and eliminated 53,846 collections. It also hoists constants and simplifies control flow. Run it with `./nervous -s -p 1 -X bench/runs/arith-preflight/register-loop.nvb main 1 700000`. At this earlier checkpoint the compiler emitted tuple-based self-tail calls. The later register-based lowering is measured above. [Paired timings](runs/arith-preflight/limb.txt) · [Compiler counters](runs/arith-preflight/compiler.stats) · [Register-loop counters](runs/arith-preflight/register-loop.stats)
+
+On limb (arm64), resolving call targets before execution reduced median arithmetic time from 152 to 141 ms and the 10-node, 20,000-lap ring from 101 to 98 ms. Both builds ran identical saved bytecode with one scheduler. Each workload had one warm-up pair and 20 measured pairs in alternating order. Arithmetic used `bench/cpubound.nv main 1 700000`; the ring used `examples/ring.nv main 10 2000` and `main 10 20000`. Every result was checked. [Paired scheduler wall times](runs/call-targets/limb.txt)
+
 M23 verified three workers on the direct home LAN, including interruption of the amd64 worker after it accepted a range. The local and LAN fixtures verify every range count. [LAN evidence](runs/m23-configurable-pool/lan-proof.txt) · [Checkpoint](runs/m23-configurable-pool/summary.txt)
 
 M22 reused one connection per worker. The direct-LAN two-worker comparison measured 1.74× speedup over M21 at 25 candidates per chunk. The clean checkpoint passed all modes, with zero count changes and 12 historical cost flags against T01. [Matched timings](runs/m22-persistent-connections/lan-summary.md) · [Checkpoint](runs/m22-persistent-connections/summary.txt)

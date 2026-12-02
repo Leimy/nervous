@@ -1,0 +1,13 @@
+// The first divisor, or zero when the square bound is reached.
+fn stop(n,d) {
+    if d*d > n { 0 } else if n%d == 0 { d } else { stop(n,d+1) }
+}
+fn probeprime(n,d,last) {
+    if d*d > n { 1 } else if n%d == 0 { 0 } else { probeprime(n,d+1,last) }
+}
+fn repeat(n,last,k,acc) {
+    if k > 0 { repeat(n,last,k-1,acc+probeprime(n,2,last)) } else { acc }
+}
+fn count(lo,hi,acc) {
+    if lo > hi { acc } else { count(lo+1,hi,acc+repeat(lo,stop(lo,2),4,0)) }
+}

@@ -1,0 +1,5 @@
+all scheduler tests passed
+ok - exitstorm N=1 accepted=508 dropped=19496 backlog=404 allocated=514 freed=514 queued=0 adopted=0 outstanding=0
+ok - exitstorm N=2 accepted=12218 dropped=7786 backlog=12114 allocated=12224 freed=12224 queued=0 adopted=0 outstanding=0
+ok - exitstorm N=4 accepted=4311 dropped=15693 backlog=4207 allocated=4317 freed=4317 queued=0 adopted=0 outstanding=0
+all nervous regression suites passed

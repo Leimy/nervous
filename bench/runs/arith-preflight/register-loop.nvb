@@ -1,0 +1,159 @@
+module
+const atom true
+const atom false
+const int 1
+const int 7
+const func work
+const atom match_fail
+const atom function_clause
+const int 0
+const atom result
+const atom ok
+const func worker
+const func start
+const atom result
+const func collect
+const int 4
+const int 700000
+const func main
+func work 9
+0: testarity 0 3 14
+1: getelem 1 0 0
+2: getelem 2 0 1
+3: getelem 3 0 2
+4: loadk 4 2
+5: loadk 5 3
+6: gt 6 1 2
+7: testatom 6 1 13
+8: mul 7 1 1
+9: rem 7 7 5
+10: add 3 3 7
+11: add 1 1 4
+12: jump 6
+13: return 3
+14: fail 6
+end
+func worker 19
+0: testarity 0 2 22
+1: getelem 1 0 0
+2: move 2 1
+3: getelem 3 0 1
+4: move 4 3
+5: loadk 5 2
+6: loadk 6 7
+7: move 7 5
+8: move 8 4
+9: move 9 6
+10: tuple 10 7 3
+11: call 11 4 10
+12: move 12 11
+13: jump 15
+14: fail 5
+15: loadk 13 8
+16: move 14 13
+17: move 15 12
+18: tuple 16 14 2
+19: send 17 2 16
+20: loadk 18 9
+21: return 18
+22: fail 6
+end
+func start 21
+0: testarity 0 3 30
+1: getelem 1 0 0
+2: move 2 1
+3: getelem 3 0 1
+4: move 4 3
+5: getelem 5 0 2
+6: move 6 5
+7: loadk 7 7
+8: testeq 2 7 11
+9: loadk 8 0
+10: jump 12
+11: loadk 8 1
+12: testatom 8 0 16
+13: loadk 10 9
+14: move 9 10
+15: jump 29
+16: testatom 8 1 28
+17: move 11 6
+18: move 12 4
+19: tuple 13 11 2
+20: spawn 14 10 13
+21: loadk 15 2
+22: sub 16 2 15
+23: move 17 16
+24: move 18 4
+25: move 19 6
+26: tuple 20 17 3
+27: tailcall 11 20
+28: fail 5
+29: return 9
+30: fail 6
+end
+func collect 20
+0: testarity 0 2 34
+1: getelem 1 0 0
+2: move 2 1
+3: getelem 3 0 1
+4: move 4 3
+5: loadk 5 7
+6: testeq 2 5 9
+7: loadk 6 0
+8: jump 10
+9: loadk 6 1
+10: testatom 6 0 13
+11: move 7 4
+12: jump 33
+13: testatom 6 1 32
+14: recvbegin 8 9
+15: testatom 9 0 31
+16: testarity 8 2 29
+17: getelem 11 8 0
+18: testatom 11 12 29
+19: getelem 12 8 1
+20: move 13 12
+21: recvtake
+22: loadk 14 2
+23: sub 15 2 14
+24: add 16 4 13
+25: move 17 15
+26: move 18 16
+27: tuple 19 17 2
+28: tailcall 13 19
+29: recvnext 8 9
+30: jump 15
+31: recvwait 14
+32: fail 5
+33: return 7
+34: fail 6
+end
+func main 21
+0: testarity 0 2 19
+1: getelem 1 0 0
+2: move 2 1
+3: getelem 3 0 1
+4: move 4 3
+5: self 5
+6: move 6 5
+7: jump 9
+8: fail 5
+9: move 7 2
+10: move 8 4
+11: move 9 6
+12: tuple 10 7 3
+13: call 11 11 10
+14: loadk 12 7
+15: move 13 2
+16: move 14 12
+17: tuple 15 13 2
+18: tailcall 13 15
+19: testarity 0 0 26
+20: loadk 16 14
+21: loadk 17 15
+22: move 18 16
+23: move 19 17
+24: tuple 20 18 2
+25: tailcall 16 20
+26: fail 6
+end

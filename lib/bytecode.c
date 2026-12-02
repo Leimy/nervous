@@ -14,7 +14,8 @@ static char *opnames[] = {
 	"print", "eprint",
 	"guard", "guardend", "istype",
 	"binalloc", "binappint", "binappbin", "binappend",
-	"bintestbinary", "binintget", "binbinget", "binremget", "binend", "monitor", "spawn_monitor", "demonitor",
+	"bintestbinary", "binintget", "binbinget", "binremget", "binend", "monitor", "spawn_monitor", "demonitor", "recur", "testfloat", "floatbits", "bitsfloat",
+	"testlt", "testle", "testgt", "testge",
 };
 
 char *
@@ -55,11 +56,12 @@ putinsn(Biobuf *b, int pc, NvInsn *i)
 		if(i->op == Oloadk || i->op == Omove)
 			Bprint(b, " %d", i->b);
 		break;
-	case Otuple: case Ocall: case Otestatom: case Otestint:
+	case Otestlt: case Otestle: case Otestgt: case Otestge:
+	case Otuple: case Ocall: case Otestatom: case Otestint: case Otestfloat:
 	case Osend: case Ospawn: case Ospawnmonitor: case Oistype:
 		Bprint(b, " %d %d %d", i->a, i->b, i->c);
 		break;
-	case Otailcall: case Orecvbegin: case Orecvnext: case Odemonitor: case Omonitor: case Oprint: case Oeprint:
+	case Ofloatbits: case Obitsfloat: case Orecur: case Otailcall: case Orecvbegin: case Orecvnext: case Odemonitor: case Omonitor: case Oprint: case Oeprint:
 		Bprint(b, " %d %d", i->a, i->b);
 		break;
 	case Obinappint: case Obinappbin:
@@ -96,6 +98,7 @@ nvdisasm(Biobuf *b, NvModule *m)
 	for(i = 0; i < m->nconst; i++){
 		k = &m->konst[i];
 		switch(k->kind){
+		case Kfloat: Bprint(b,"const float %016llux\n",(uvlong)k->ival); break;
 		case Kint: Bprint(b, "const int %lld\n", k->ival); break;
 		case Katom: Bprint(b, "const atom %s\n", k->text); break;
 		case Kfunc: Bprint(b, "const func %s\n", k->text); break;

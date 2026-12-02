@@ -1,0 +1,20 @@
+base replies/s 449.26
+base all 11520 p50/95/99 ms [4.836, 10.915, 13.145]
+base read 5760 p50/95/99 ms [4.77, 10.646, 12.755]
+base increment 5760 p50/95/99 ms [4.907, 11.116, 13.499]
+base due_to_issued p95/99 ms [8.281, 10.252]
+base issued_to_sent p95/99 ms [3.548, 4.923]
+base sent_to_done p95/99 ms [3.008, 4.265]
+base slowest 5% time shares [73.3, 4.0, 22.7]
+timer replies/s 449.9
+timer all 11520 p50/95/99 ms [2.017, 3.522, 4.541]
+timer read 5760 p50/95/99 ms [1.995, 3.404, 4.537]
+timer increment 5760 p50/95/99 ms [2.035, 3.588, 4.55]
+timer due_to_issued p95/99 ms [1.229, 1.442]
+timer issued_to_sent p95/99 ms [0.048, 0.302]
+timer sent_to_done p95/99 ms [2.447, 3.328]
+timer slowest 5% time shares [50.0, 8.6, 41.5]
+base issue gaps >=15/20 ms 2 1 max ms 21.113
+timer issue gaps >=15/20 ms 2 1 max ms 74.8
+pooled p95 delta ms -7.393 % -67.73 95% paired bootstrap ms [-7.613, -7.175] faster pairs 23 of 24
+pooled p99 delta ms -8.605 % -65.46 95% paired bootstrap ms [-9.003, -1.837] faster pairs 22 of 24

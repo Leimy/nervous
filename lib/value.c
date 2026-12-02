@@ -219,6 +219,31 @@ nvint(NvHeap *h, vlong v)
 	return (NvTerm)(uintptr)w;
 }
 
+/* Finite binary64 payloads are opaque to GC and survive mailbox copies. */
+NvTerm
+nvfloatbits(NvHeap *h, vlong bits)
+{
+	NvTerm *w;
+
+	if(h == nil || !NvFloatFinite(bits))
+		return NvNil;
+	w = nvheapalloc(h,2);
+	if(w == nil)
+		return NvNil;
+	w[0] = NvHdr(Bfloat,1);
+	w[1] = bits;
+	return (NvTerm)(uintptr)w;
+}
+
+double
+nvtermfloat(NvTerm t)
+{
+	double value;
+
+	memmove(&value, NvBoxptr(t)+1, sizeof value);
+	return value;
+}
+
 NvTerm
 nvref(NvHeap *h, uvlong incarnation, uvlong counter)
 {
@@ -270,6 +295,8 @@ nvtermkind(NvTerm t)
 		return Vtuple;
 	case Bref:
 		return Vref;
+	case Bfloat:
+		return Vfloat;
 	case Bint:
 		return Vint;
 	case Bbin:
@@ -531,6 +558,8 @@ termequal(NvTerm a, NvTerm b, ulong depth, NvWork *w, uvlong limit)
 	if(ka != kb)
 		return 0;
 	switch(ka){
+	case Vfloat:
+		return nvtermfloat(a) == nvtermfloat(b);
 	case Vint:
 		return nvtermint(a) == nvtermint(b);
 	case Vref:
@@ -585,6 +614,12 @@ termprint(Biobuf *b, NvTerm t, ulong depth, NvWork *w, uvlong limit)
 		return NvTermlimit;
 	}
 	switch(nvtermkind(t)){
+	case Vfloat: {
+		char buf[64];
+		snprint(buf,sizeof buf,"%.17g",nvtermfloat(t));
+		Bprint(b,"%s%s",buf,strpbrk(buf,".eE") == nil ? ".0" : "");
+		return 0;
+	}
 	case Vint:
 		Bprint(b, "%lld", nvtermint(t));
 		return 0;
@@ -818,6 +853,11 @@ heapcopy(NvHeap *h, NvTerm src, NvTerm *out, ulong depth, NvWork *w, uvlong limi
 		return 0;
 	}
 	switch(NvHdrkind(NvBoxptr(src)[0])){
+	case Bfloat:
+		t = nvfloatbits(h,NvBoxptr(src)[1]);
+		if(t == NvNil) return -1;
+		*out = t;
+		return 0;
 	case Bint:
 		t = nvint(h, nvtermint(src));
 		if(t == NvNil)
@@ -914,6 +954,7 @@ fragcount(NvTerm t, ulong depth, uvlong *count, uvlong maxwords, NvWork *w, uvlo
 		return 0;
 	}
 	switch(NvHdrkind(NvBoxptr(t)[0])){
+	case Bfloat:
 	case Bint:
 		*count += 2;
 		if(*count+1 > maxwords)
@@ -964,11 +1005,12 @@ fragbuild(NvTerm t, NvTerm *word, uvlong *top, NvTerm *out)
 		return 0;
 	}
 	switch(NvHdrkind(NvBoxptr(t)[0])){
+	case Bfloat:
 	case Bint:
 		pos = *top;
 		*top += 2;
-		word[pos] = NvHdr(Bint, 1);
-		word[pos+1] = (NvTerm)nvtermint(t);
+		word[pos] = NvBoxptr(t)[0];
+		word[pos+1] = NvBoxptr(t)[1];
 		*out = (NvTerm)(uintptr)&word[pos];
 		return 0;
 	case Bref:

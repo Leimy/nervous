@@ -1,0 +1,20 @@
+400000
+stats: wall 0.495s
+stats: processes 89 spawned, 89 peak live, 89 completed, 0 faulted, 0 exited
+stats: dispatches 450514, reductions 8482689 (18 per dispatch), timer wakes 0
+stats: messages 440096 sent, 0 dropped to dead pids, 1126 ns per message
+stats: host allocation 329944 bytes high-water, 3707 per peak live process
+stats: GC 77688 collections, 0 failed; per-process live heap 0 words last, 8 words largest collected
+stats: atoms 10 interned
+stats: sched 0: dispatches 121124, reductions 2268393, enqueues 122561 own, 55424 remote, steals 1360 taken, 1437 given, wakes 3 sent, 8 received, sleeps 8 (10840365 ns), deadline fires 0, lock 984698 acquisitions (0 ns waited), GC 20414 collections, 0 failed, live heap 0 words last
+ringcounts 0 0 0 0
+stats: locks 0: 860811 local, 123887 global acquisitions; 0 local, 0 global ns waited
+stats: sched 1: dispatches 106645, reductions 2043649, enqueues 108062 own, 60183 remote, steals 1438 taken, 1417 given, wakes 104 sent, 103 received, sleeps 103 (9902376 ns), deadline fires 0, lock 882595 acquisitions (0 ns waited), GC 19970 collections, 0 failed, live heap 0 words last
+ringcounts 1 0 0 0
+stats: locks 1: 769978 local, 112617 global acquisitions; 0 local, 0 global ns waited
+stats: sched 2: dispatches 107389, reductions 2046598, enqueues 108659 own, 60909 remote, steals 1290 taken, 1270 given, wakes 392 sent, 393 received, sleeps 393 (8567170 ns), deadline fires 0, lock 887635 acquisitions (0 ns waited), GC 19681 collections, 0 failed, live heap 0 words last
+ringcounts 2 0 0 0
+stats: locks 2: 773909 local, 113726 global acquisitions; 0 local, 0 global ns waited
+stats: sched 3: dispatches 115356, reductions 2124049, enqueues 116105 own, 45559 remote, steals 785 taken, 749 given, wakes 295 sent, 293 received, sleeps 293 (8033834 ns), deadline fires 0, lock 923480 acquisitions (0 ns waited), GC 17623 collections, 0 failed, live heap 8 words last
+ringcounts 3 0 0 0
+stats: locks 3: 808688 local, 114792 global acquisitions; 0 local, 0 global ns waited

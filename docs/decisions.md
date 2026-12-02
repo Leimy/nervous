@@ -44,7 +44,7 @@ The bytecode contract does not expose native pointers, C struct layout, schedule
 
 ## D011 - Multicore wakeup
 
-When multicore schedulers are introduced, idle scheduler wakeup uses `tsemacquire` and `semrelease`. Initial shared queues may use `QLock`.
+Idle machine schedulers park in `semacquire`. Work and deadline expiry wake them through `semrelease` (D085). Initial shared queues may use `QLock`.
 
 ## D012 - Scope of the first sequence (I/O carve-out refined by D053)
 
@@ -273,6 +273,8 @@ Nervous gains host output through the same mechanism that already gives it proce
 Rationale: a general FFI would let one process corrupt the host process, read or write memory outside its own terms, or violate every ownership/isolation guarantee milestones 05-06 already established, for a feature whose actual need so far is "print a value" and, later, "read and write named host resources." Plan 9's uniform file model already gives the second need a narrow, well-precedented shape (open/read/write/close by path, exactly one opaque handle kind) without requiring a general foreign-call boundary at all. If a real, unavoidable need for calling arbitrary native code ever appears, it deserves its own decision record arguing why the narrow boundary is insufficient, not a quiet expansion of this one.
 
 Note (not a reversal): this decision routes I/O through the same reserved-name/opcode mechanism the process intrinsics already use because that is the only extension mechanism the language currently has, not because I/O particularly belongs there. There is no module or namespace concept yet (`../nervous_design.md`, section 47; `questions.md`'s "Later" section, "Modules and code replacement"), so `print`/`eprint` join a flat, permanently-growing set of reserved global names (D045's six plus these two) rather than becoming, say, `io.print`. Anticipated future host-facing capabilities (files, network) named just above would keep adding to that same flat set under the current mechanism. Whether that stays acceptable, or whether a future module/naming milestone turns these into qualified names, is tracked in `questions.md` and is deliberately not decided here.
+
+M16 subsequently added source modules (D098). Message-based file and TCP I/O use qualified library calls. The original `print` and `eprint` intrinsics remain available.
 
 ## D054 - I/O intrinsic names and bytecode shape
 
@@ -734,7 +736,9 @@ checks actual heap emptiness.
 
 ## D085 - Idle sleep, wakeup, termination, and shutdown under N schedulers
 
-Each scheduler owns a malloc'd semaphore. To sleep it sets its bit in a shared idle mask, re-checks every queue for stealable work (D083), drains stale credits, and `tsemacquire`s bounded by its own deadline-heap top or the D074 collector wait. A waker `semrelease`s the owning scheduler whenever it pushes onto that scheduler's queue; a scheduler pushing onto its own queue while the idle mask is non-empty and its queue holds more than one process `semrelease`s the lowest idle scheduler, so idle schedulers learn there is work to steal. Set bit, re-check, sleep is what makes a wakeup issued just before sleep impossible to lose; the persistent semaphore count is what makes it cheap (`docs/runtime.md` 35).
+Each scheduler owns a shared semaphore. Idle admission rechecks dispatchable work, stealing, wake credits, stop state and the deadline heap under the machine gate and shards. A committed scheduler parks in plain `semacquire`. A remote enqueue claims its idle bit and posts a credit. Collector completion, device events and shutdown also post credits. A credit delivered between the final check and the blocking call survives.
+
+The first time an idle scheduler has a finite actor deadline, it starts a reusable timer helper in its own note group. The owner publishes the earliest absolute deadline. The helper uses ordinary 9front sleep, rechecks the clock, atomically claims the current deadline and posts the same semaphore. An earlier replacement can interrupt the sleep. Only the scheduler fires the indexed actor deadlines, and the receiver rescans its mailbox before taking the timeout branch. A busy scheduler checks deadlines before dispatch. Each owner stops and joins its helper before reporting scheduler completion. [Wake protocol and lifetime](sharding.md)
 
 Termination: under the D081 lock the machine keeps the count of idle schedulers and the total of runnable processes. The scheduler whose idle transition makes the idle count N with zero runnable, no collector outstanding on any scheduler, and every deadline heap empty declares D046 idleness (deadlock) and sets `stopping`; the root's completion, fault or exit sets `stopping` once `nlive` reaches zero. Every scheduler loop checks `stopping` at its top; the main proc waits on a `finished` semaphore N times, aggregates statistics, and tears down. Each scheduler runs its own D074 `gcdrain` before signalling `finished`. A note to the main proc sets `stopping` and `semrelease`s every scheduler.
 
@@ -855,3 +859,7 @@ The `port_service` library owns a sequence of monitored driver generations and s
 ## D104 - Optional deadline for a dispatched driver request
 
 A fifth argument to `port_service.start` or `start_events` selects a per-dispatch timeout. The four-argument forms use `'infinity`. Finite durations use the receive-timeout domain of 0–10¹⁸ nanoseconds and the scheduler’s configured duration ceiling. The supervisor starts its wait after sending the request to a generation. It uses ordinary receive precedence, including a nonblocking scan for zero. On expiry it aborts the generation, waits for its DOWN, consumes any racing correlated reply and returns `${'error, 'timeout}` once. Queued callers retain their own deadlines and the existing lifetime replacement budget applies. [M19 contract and evidence](../milestones/19-driver-deadlines.md)
+
+## D105 - Finite binary64 terms
+
+Float arithmetic uses binary64 when either operand is a float. Integer division retains D007 semantics. Equality and matching preserve numeric kind, while ordering compares a mixed pair without rounding away integer precision. Floats are immutable two-word heap objects with opaque payloads. Exact bit encodings carry them through saved bytecode and the distributed codec. [Full contract](semantics.md#floating-point)

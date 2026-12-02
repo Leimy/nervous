@@ -1,0 +1,40 @@
+#!/bin/rc
+rfork e
+root=$1
+tmp=$2
+service=$3
+mnt=$tmp/mnt
+mkdir $tmp && mkdir $mnt && cd $root || exit setup
+echo '''ok' >$tmp/ok
+
+# Run the client with a deadline. The server is started before the mount and
+# sees no mount of its own tree. Only the outer rc holds the /srv lease.
+fn checkmount {
+    rfork n || exit client-namespace
+    mount /srv/$service $mnt || exit mount
+    checkfiles || exit $status
+    unmount $mnt || exit unmount
+}
+<[4]/srv/clone {
+    board=`{read <[0=4]}
+    if(! ~ $#board 1) exit clone
+    <[4=]@{
+        rfork n || exit namespace
+        bind -c /srv/$board /srv || exit bind
+        srv -e 'exec ./nervous -U 0 -L lib -r examples/$service^.nv main >[2]$tmp/server.log' $service || exit post
+        alarm 20 rc -c checkmount
+    }
+    outcome=$status
+}
+# Unmount (or losing the private namespace on failure) and final lease
+# close release the kernel and registry references. The actor then sees EOF.
+for(delay in 0.1 0.2 0.5 1 2){
+    if(test -e /srv/$board || ! test -s $tmp/server.log) sleep $delay
+}
+if(test -e /srv/$board) exit srv-board-leak
+if(! ~ $outcome '') { echo $service $outcome in $tmp >[1=2]; exit $outcome }
+cmp $tmp/ok $tmp/server.log || exit server-shutdown
+# mkdir above guarantees this directory belongs to this invocation.
+rm -r $tmp || exit cleanup
+echo ok - $service mounted, exercised, unmounted and released its srv
+exit ''

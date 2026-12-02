@@ -1,0 +1,17 @@
+#!/bin/rc
+rfork e
+root=/usr/dave/work/nervous
+nervous_gcstress=0
+nervous_gcoffload=0
+$root/nervous -c $root/bench/cpubound.nv >arith.nvb || exit compile
+for(b in 0 1 2 3 4 5 6 7 8 9 10 11 12){
+	ns=(700000 7000000)
+	if(~ $b 2 4 6 8 10 12) ns=(7000000 700000)
+	for(n in $ns){
+		want=1400000
+		if(~ $n 7000000) want=14000000
+		$root/nervous -s -p 1 -X arith.nvb main 1 $n >answer >[2]arith.stats || exit run
+		if(! ~ `{cat answer} $want) exit wrong-answer
+		echo $b $n `{awk '/^stats: wall / {print $3}' arith.stats}
+	}
+}

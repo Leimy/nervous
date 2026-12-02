@@ -1,0 +1,108 @@
+#!/bin/rc
+rfork e
+fn usage {
+	echo 'usage: counter-client.rc state init client-id | state mount [resume | add N | set N]' >[1=2]
+	exit usage
+}
+# Check decimal strings without rounding a signed 64-bit operand in awk.
+fn number {
+	echo $2 | awk -v 'mode='^$1 '
+		NR == 1 && $0 ~ /^(0|-?[1-9][0-9]*)$/ {
+			s=$0
+			if(mode=="client") limit="2147483647"
+			else if(mode=="seq") limit="4294967295"
+			else limit=(s ~ /^-/ ? "9223372036854775808" : "9223372036854775807")
+			if(mode!="operand" && s ~ /^-/) next
+			if(mode=="client" && s=="0") next
+			sub(/^-/,"",s)
+			ok=(length(s)<length(limit) || (length(s)==length(limit) && "x"s<="x"limit))
+		}
+		END {exit !(ok && NR==1)}'
+}
+fn corrupt { echo 'invalid client state' >[1=2]; exit state }
+# State is one empty directory. A same-parent directory mv uses wstat and
+# fails if the filesystem cannot rename it. There is no copy fallback.
+fn transition {
+	if(test -e $1) corrupt
+	mv $marker $1 || exit save-state
+	marker=$1
+}
+fn sendctl {
+	echo $* >wire && cmp wire <{echo $*} || exit local-write
+	# cat checks the returned write count. This small command fits one 9P write.
+	cat wire >[2]reply.err >$ctl
+}
+fn report {
+	if(~ $outcome overflow){echo $id^:^$seq counter overflow >[1=2]; exit overflow}
+	echo $id^:^$seq ok
+}
+fn client {
+	marker=(outbox.*)
+	if(! ~ $#marker 1 || ! test -d $marker) corrupt
+	fields=`{echo $marker | tr . ' '}
+	if(! ~ $#fields 5 6) corrupt
+	id=$fields(3)
+	seq=$fields(4)
+	number client $id && number seq $seq || corrupt
+	switch($fields(2)){
+	case ready
+		if(! ~ $#fields 5 || ! ~ $fields(5) ok overflow) corrupt
+		outcome=$fields(5)
+		if(! ~ $marker outbox.ready.^$id^.^$seq^.^$outcome) corrupt
+		if(~ $action resume){
+			if(~ $seq 0){echo idle; exit ''}
+			report
+			exit ''
+		}
+		if(~ $seq 4294967295){echo 'sequence exhausted' >[1=2]; exit exhausted}
+		if(! ~ $seq 0){
+			# Only retire a prefix whose result is already on local disk.
+			if(! sendctl done $id through $seq){cat reply.err >[1=2]; exit retire}
+		}
+		seq=`{echo $seq | awk '{printf "%.0f\n",$1+1}'}
+		transition outbox.pending.^$id^.^$seq^.^$action^.^$operand
+		kind=$action
+	case pending
+		if(! ~ $#fields 6 || ~ $seq 0 || ! ~ $fields(5) add set) corrupt
+		kind=$fields(5)
+		operand=$fields(6)
+		number operand $operand || corrupt
+		if(! ~ $marker outbox.pending.^$id^.^$seq^.^$kind^.^$operand) corrupt
+		if(! ~ $action resume){echo pending $id^:^$seq - run resume >[1=2]; exit pending}
+	case *
+		corrupt
+	}
+	cmd=($operand)
+	if(~ $kind add) cmd=(add $operand)
+	echo sending op $id^:^$seq $cmd
+	if(sendctl op $id^:^$seq $cmd) outcome=ok
+	if not {
+		cat reply.err >[1=2]
+		# The counter records arithmetic overflow as a definitive outcome.
+		# Transport failures, short writes and unknown errors stay pending.
+		if(! grep -s '^cat: write error copying wire: counter overflow$' reply.err) exit pending
+		outcome=overflow
+	}
+	transition outbox.ready.^$id^.^$seq^.^$outcome
+	report
+}
+if(! ~ $#* 2 3 4) usage
+state=$1
+if(~ $2 init){
+	if(! ~ $#* 3) usage
+	number client $3 || usage
+	mkdir -m 700 $state && cd $state && touch client.lock &&
+		mkdir outbox.ready.^$3^.0.ok || exit init
+	exit ''
+}
+ctl=$2/ctl
+if(! ~ $ctl /*) ctl=`{pwd}^/^$ctl
+action=resume
+if(~ $#* 3 && ! ~ $3 resume) usage
+if(~ $#* 4){
+	action=$3
+	operand=$4
+	if(! ~ $action add set || ! number operand $operand) usage
+}
+cd $state || exit state
+exec lock client.lock rc -c client

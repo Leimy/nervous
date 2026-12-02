@@ -1,0 +1,26 @@
+// Two backedges share a negative literal and rotate live arguments.
+fn step(n, a, b) {
+    if n > 1 { step(n-1, b, a + -7) }
+    else { if n > 0 { step(n-1, b + -7, a) } else { ${a,b} } }
+}
+// Only the decrement is immediate. The other operands allocate.
+fn wide(n, a) {
+    if n > 0 { wide(n-1, a + 2305843009213693952 + 0.25) } else { a }
+}
+fn peer() { receive { p => p ! 'ran } }
+fn fair(n, p) {
+    if n == 20000 { p ! self; fair(n-1, p) }
+    else { if n > 0 { fair(n-1, p) }
+           else { receive { 'ran => 'ok; after 0 => exit 'starved } } }
+}
+fn otherarity(n) {
+    if n > 0 { otherarity(n-1) } else { otherarity(n,7) }
+}
+fn main() {
+    ${-12,3} = step(2,2,3);
+    ${-11,10} = step(1,10,-4);
+    42 = wide(0,42);
+    1 = if wide(1,0) >= 2305843009213693952 { 1 } else { 0 };
+    fair(20000, spawn peer())
+}
+fn bad() { otherarity(2) }

@@ -1,0 +1,2 @@
+700000 Nervous ms 8.0 OTP ms 1.6435 ratio 4.868
+7000000 Nervous ms 88.0 OTP ms 16.144 ratio 5.451

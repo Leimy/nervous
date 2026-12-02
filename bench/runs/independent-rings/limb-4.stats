@@ -1,0 +1,16 @@
+400000
+stats: wall 0.489s
+stats: processes 89 spawned, 89 peak live, 89 completed, 0 faulted, 0 exited
+stats: dispatches 483746, reductions 8482695 (17 per dispatch), timer wakes 0
+stats: messages 440096 sent, 0 dropped to dead pids, 1112 ns per message
+stats: host allocation 325808 bytes high-water, 3660 per peak live process
+stats: GC 54116 collections, 0 failed; per-process live heap 0 words last, 8 words largest collected
+stats: atoms 10 interned
+stats: sched 0: dispatches 120561, reductions 2105888, enqueues 120648 own, 6785 remote, steals 31 taken, 87 given, wakes 3785 sent, 3774 received, sleeps 3774 (67466900 ns), deadline fires 0, lock 932873 acquisitions (0 ns waited), GC 13068 collections, 0 failed, live heap 0 words last
+stats: locks 0: 815807 local, 117066 global acquisitions; 0 local, 0 global ns waited
+stats: sched 1: dispatches 117236, reductions 2052158, enqueues 117293 own, 9380 remote, steals 71 taken, 57 given, wakes 7792 sent, 7788 received, sleeps 7788 (72245944 ns), deadline fires 0, lock 921525 acquisitions (0 ns waited), GC 12983 collections, 0 failed, live heap 0 words last
+stats: locks 1: 799019 local, 122506 global acquisitions; 0 local, 0 global ns waited
+stats: sched 2: dispatches 179655, reductions 3158577, enqueues 179705 own, 6733 remote, steals 80 taken, 50 given, wakes 3945 sent, 3902 received, sleeps 3902 (54253916 ns), deadline fires 0, lock 1393491 acquisitions (0 ns waited), GC 20800 collections, 0 failed, live heap 0 words last
+stats: locks 2: 1220968 local, 172523 global acquisitions; 0 local, 0 global ns waited
+stats: sched 3: dispatches 66294, reductions 1166072, enqueues 66304 own, 4964 remote, steals 22 taken, 10 given, wakes 3770 sent, 3831 received, sleeps 3831 (200517696 ns), deadline fires 0, lock 517605 acquisitions (0 ns waited), GC 7265 collections, 0 failed, live heap 8 words last
+stats: locks 3: 449922 local, 67683 global acquisitions; 0 local, 0 global ns waited

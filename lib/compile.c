@@ -33,8 +33,11 @@ struct Fcomp {
 	Compiler *compiler;
 	NvFunc *func;
 	int nextreg;
+	int looparity, nloopint, looploads;
+	vlong loopint[NvMaxreg]; /* invariant immediate integers, after the arguments */
 	int nbind;
 	Binding *bind;
+	int entry[NvMaxreg]; /* register-entry PC by arity, -1 absent, -2 pending */
 };
 
 /*
@@ -104,7 +107,7 @@ constant(Compiler *c, int kind, vlong n, char *s)
 
 	for(i = 0; i < c->module->nconst; i++){
 		k = &c->module->konst[i];
-		if(k->kind == kind && (kind == Kint ? k->ival == n : strcmp(k->text, s) == 0))
+		if(k->kind == kind && ((kind == Kint || kind == Kfloat) ? k->ival == n : strcmp(k->text, s) == 0))
 			return i;
 	}
 	if(c->module->nconst == NvMaxitem){
@@ -121,7 +124,7 @@ constant(Compiler *c, int kind, vlong n, char *s)
 	memset(k, 0, sizeof *k);
 	k->kind = kind;
 	k->ival = n;
-	if(kind != Kint){
+	if(kind != Kint && kind != Kfloat){
 		k->text = strdup(s);
 		if(k->text == nil){
 			snprint(c->err, c->nerr, "out_of_memory");
@@ -169,13 +172,34 @@ trimenv(Fcomp *f, int n)
 }
 
 static int
+loopintreg(Fcomp *f, vlong n)
+{
+	int i;
+
+	for(i = 0; i < f->nloopint; i++)
+		if(f->loopint[i] == n)
+			return f->looparity+1+i;
+	return -1;
+}
+
+static int
 loadliteral(Fcomp *f, Expr *e, int kind, vlong n, char *s)
 {
 	int r, k;
 
-	r = newreg(f, e);
 	k = constant(f->compiler, kind, n, s);
-	if(r < 0 || k < 0 || emit(f, Oloadk, r, k, 0) < 0)
+	if(k < 0) return -1;
+	if(kind == Kint){
+		r = loopintreg(f, n);
+		if(r >= 0){
+			/* Intern at the original use so pattern constants keep their
+			 * indices and a full constant pool needs no extra entry. */
+			f->func->insn[f->looploads+r-f->looparity-1].b = k;
+			return r;
+		}
+	}
+	r = newreg(f, e);
+	if(r < 0 || emit(f, Oloadk, r, k, 0) < 0)
 		return -1;
 	return r;
 }
@@ -216,7 +240,7 @@ patchtests(NvFunc *f, int start, int end, int target)
 	for(pc = start; pc < end; pc++){
 		i = &f->insn[pc];
 		switch(i->op){
-		case Otestatom: case Otestint: case Otesteq: case Otestarity:
+		case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestarity:
 		case Obinbinget:
 			i->c = target;
 			break;
@@ -458,16 +482,17 @@ compilelogical(Fcomp *f, Expr *e, int l, int d)
 
 /*
  * D016: `not` requires a boolean like `and`/`or`; unary `-` is checked
- * subtraction from zero (so negating the minimum integer faults overflow,
+ * numeric negation (so negating the minimum integer faults overflow,
  * D007) and a negative literal folds to a constant; unary `+` is the
- * identity on an integer and faults badarith on anything else, exactly as
- * `x + 0` would.
+ * numeric identity. Multiplication by a signed unit preserves signed zero.
  */
 static int
 compileunary(Fcomp *f, Expr *e)
 {
-	int r, d, zero, ktrue, kfalse, reason, j1, failtest, fail, end;
+	int r, d, unit, ktrue, kfalse, reason, j1, failtest, fail, end;
 
+	if(strcmp(e->text, "-") == 0 && e->left->kind == Efloat)
+		return loadliteral(f,e,Kfloat,e->left->ival ^ (1ULL<<63),nil);
 	if(strcmp(e->text, "-") == 0 && e->left->kind == Eint)
 		return loadliteral(f, e, Kint, -e->left->ival, nil);
 	r = compileexpr(f, e->left, 0);
@@ -493,19 +518,21 @@ compileunary(Fcomp *f, Expr *e)
 		f->func->insn[fail-1].a = end;
 		return d;
 	}
-	zero = loadliteral(f, e, Kint, 0, nil);
+	unit = loadliteral(f, e, Kint, strcmp(e->text,"-")==0 ? -1 : 1, nil);
 	d = newreg(f, e);
-	if(zero < 0 || d < 0)
+	if(unit < 0 || d < 0 || emit(f, Omul, d, r, unit) < 0)
 		return -1;
-	if(strcmp(e->text, "-") == 0){
-		if(emit(f, Osub, d, zero, r) < 0)
-			return -1;
-	}else if(strcmp(e->text, "+") == 0){
-		if(emit(f, Oadd, d, r, zero) < 0)
-			return -1;
-	}else
-		return seterr(f, e, "unary operator not yet supported by compiler");
 	return d;
+}
+
+static int
+orderop(char *op)
+{
+	if(strcmp(op, "<") == 0) return Olt;
+	if(strcmp(op, "<=") == 0) return Ole;
+	if(strcmp(op, ">") == 0) return Ogt;
+	if(strcmp(op, ">=") == 0) return Oge;
+	return -1;
 }
 
 static int
@@ -533,11 +560,8 @@ compilebinary(Fcomp *f, Expr *e)
 	else if(strcmp(e->text, "*") == 0) op = Omul;
 	else if(strcmp(e->text, "/") == 0) op = Odiv;
 	else if(strcmp(e->text, "%") == 0) op = Orem;
-	else if(strcmp(e->text, "<") == 0) op = Olt;
-	else if(strcmp(e->text, "<=") == 0) op = Ole;
-	else if(strcmp(e->text, ">") == 0) op = Ogt;
-	else if(strcmp(e->text, ">=") == 0) op = Oge;
-	else return seterr(f, e, "operator not yet supported by compiler");
+	else if((op = orderop(e->text)) < 0)
+		return seterr(f, e, "operator not yet supported by compiler");
 	if(emit(f, op, d, l, r) < 0)
 		return -1;
 	return d;
@@ -649,6 +673,7 @@ exprcount(Exprs *x)
 static int
 typetest(char *name)
 {
+	if(strcmp(name, "is_float") == 0) return Vfloat;
 	if(strcmp(name, "is_int") == 0) return Vint;
 	if(strcmp(name, "is_atom") == 0) return Vatom;
 	if(strcmp(name, "is_tuple") == 0) return Vtuple;
@@ -765,6 +790,13 @@ compileintrinsic(Fcomp *f, Expr *e)
 		if(a < 0 || d < 0 || emit(f, Oistype, d, a, kind) < 0) return -1;
 		return d;
 	}
+	if(strcmp(e->text,"float_bits")==0 || strcmp(e->text,"bits_float")==0){
+		if(exprcount(e->list)!=1) return seterr(f,e,"float bit conversion expects one argument");
+		a = compileexpr(f,e->list->expr,0);
+		d = newreg(f,e);
+		if(a<0 || d<0 || emit(f,strcmp(e->text,"float_bits")==0 ? Ofloatbits : Obitsfloat,d,a,0)<0) return -1;
+		return d;
+	}
 	if(strcmp(e->text,"monitor") == 0 || strcmp(e->text,"demonitor") == 0){
 		int op;
 
@@ -798,7 +830,7 @@ guardok(Fcomp *f, Expr *e)
 	Exprs *x;
 
 	switch(e->kind){
-	case Eint: case Eatom: case Evar:
+	case Efloat: case Eint: case Eatom: case Evar:
 		return 0;
 	case Etuple:
 		for(x = e->list; x != nil; x = x->next)
@@ -903,22 +935,40 @@ compilesend(Fcomp *f, Expr *e)
 static int
 compileif(Fcomp *f, Expr *e, int tail)
 {
-	int src, dst, ktrue, kfalse, kok, reason, env, test, body, jthen, jelse;
+	int src, dst, ktrue, kfalse, kok, reason, env, comparison, test, body, jthen, jelse;
+	int op, left, right, invert;
+	Expr *cond;
 
-	src = compileexpr(f, e->left, 0);
+	src = -1;
+	cond = e->left;
+	op = cond->kind == Ebinary ? orderop(cond->text) : -1;
+	comparison = op >= 0 || (cond->kind == Ebinary &&
+		(strcmp(cond->text, "==") == 0 || strcmp(cond->text, "!=") == 0));
+	invert = comparison && strcmp(cond->text, "!=") == 0;
+	if(comparison){
+		left = compileexpr(f, cond->left, 0);
+		if(left < 0) return -1;
+		right = compileexpr(f, cond->right, 0);
+		if(right < 0) return -1;
+		test = emit(f, op < 0 ? Otesteq : Otestlt + (op-Olt), left, right, 0);
+		/* testeq jumps on mismatch. For != that edge enters the then arm. */
+		if(test >= 0 && invert){
+			f->func->insn[test].c = f->func->ninsn+1;
+			test = emit(f, Ojump, 0, 0, 0);
+		}
+	}else{
+		src = compileexpr(f, cond, 0);
+		ktrue = constant(f->compiler, Katom, 0, "true");
+		if(src < 0 || ktrue < 0) return -1;
+		test = emit(f, Otestatom, src, ktrue, 0);
+	}
 	dst = newreg(f, e);
-	ktrue = constant(f->compiler, Katom, 0, "true");
-	kfalse = constant(f->compiler, Katom, 0, "false");
-	if(src < 0 || dst < 0 || ktrue < 0 || kfalse < 0)
-		return -1;
+	if(test < 0 || dst < 0) return -1;
 	env = f->nbind;
-	test = emit(f, Otestatom, src, ktrue, 0);
-	if(test < 0)
-		return -1;
 	/*
 	 * Both branches inherit the if's tail position. A branch that
 	 * tail-calls (Rnone) has already left the frame, so it gets no move
-	 * into dst and no jump to the join; jthen/jelse stay -1 for it.
+	 * into dst and no jump to the join.
 	 */
 	jthen = -1;
 	body = compileexpr(f, e->right, tail);
@@ -932,10 +982,16 @@ compileif(Fcomp *f, Expr *e, int tail)
 			return -1;
 	}
 	trimenv(f, env);
-	f->func->insn[test].c = f->func->ninsn;
-	test = emit(f, Otestatom, src, kfalse, 0);
-	if(test < 0)
-		return -1;
+	if(invert)
+		f->func->insn[test].a = f->func->ninsn;
+	else
+		f->func->insn[test].c = f->func->ninsn;
+	if(!comparison){
+		kfalse = constant(f->compiler, Katom, 0, "false");
+		if(kfalse < 0) return -1;
+		test = emit(f, Otestatom, src, kfalse, 0);
+		if(test < 0) return -1;
+	}
 	jelse = -1;
 	if(e->list != nil){
 		body = compileexpr(f, e->list->expr, tail);
@@ -949,22 +1005,23 @@ compileif(Fcomp *f, Expr *e, int tail)
 			return -1;
 		body = dst;
 	}
-	if(body != Rnone){
-		jelse = emit(f, Ojump, 0, 0, 0);
-		if(jelse < 0)
-			return -1;
-	}
 	trimenv(f, env);
-	f->func->insn[test].c = f->func->ninsn;
-	reason = constant(f->compiler, Katom, 0, "match_fail");
-	if(reason < 0 || emit(f, Ofail, reason, 0, 0) < 0)
-		return -1;
+	if(!comparison){
+		if(body != Rnone){
+			jelse = emit(f, Ojump, 0, 0, 0);
+			if(jelse < 0) return -1;
+		}
+		f->func->insn[test].c = f->func->ninsn;
+		reason = constant(f->compiler, Katom, 0, "match_fail");
+		if(reason < 0 || emit(f, Ofail, reason, 0, 0) < 0)
+			return -1;
+		if(jelse >= 0)
+			f->func->insn[jelse].a = f->func->ninsn;
+	}
 	if(jthen >= 0)
 		f->func->insn[jthen].a = f->func->ninsn;
-	if(jelse >= 0)
-		f->func->insn[jelse].a = f->func->ninsn;
 	/* No branch produced a value here: nothing reaches the join point. */
-	return jthen < 0 && jelse < 0 ? Rnone : dst;
+	return jthen < 0 && body == Rnone ? Rnone : dst;
 }
 
 /*
@@ -975,6 +1032,8 @@ compileif(Fcomp *f, Expr *e, int tail)
 static int
 checkdurationliteral(Fcomp *f, Expr *e)
 {
+	if(e->kind == Efloat)
+		return seterr(f,e,"bad_timeout: expected integer nanoseconds");
 	if(e->kind == Eint){
 		if(e->ival < 0 || e->ival > NvMaxduration)
 			return seterr(f, e, "bad_timeout: duration literal out of range");
@@ -1098,12 +1157,53 @@ compilereceive(Fcomp *f, Expr *e, int tail)
 	return tail && e->clauses != nil && nvalue == 0 ? Rnone : dst;
 }
 
+/* Evaluate left to right before assigning r1..rn. Save a source if an
+ * earlier assignment would overwrite it (swaps and longer cycles). */
+static int
+compilerecur(Fcomp *f, Expr *e, int n)
+{
+	int reg[NvMaxreg], i, src, tmp, j;
+	NvInsn *last;
+	Exprs *x;
+
+	for(i = 0, x = e->list; x != nil; i++, x = x->next){
+		reg[i] = compileexpr(f, x->expr, 0);
+		if(reg[i] < 0) return -1;
+		/* The last arithmetic argument may write its incoming slot directly
+		 * once all operands are evaluated. Keep the move if another
+		 * pending assignment still needs the old value of that slot. */
+		if(i+1 == n && x->expr->kind == Ebinary){
+			last = &f->func->insn[f->func->ninsn-1];
+			if(last->op >= Oadd && last->op <= Oge && last->a == reg[i]){
+				for(j = 0; j < i && reg[j] != n; j++)
+					;
+				if(j == i)
+					last->a = reg[i] = n;
+			}
+		}
+	}
+	if(f->nextreg <= n) f->nextreg = n+1;
+	for(i = 0; i < n; i++){
+		src = reg[i];
+		if(src >= 1 && src <= i && reg[src-1] != src){
+			tmp = newreg(f, e);
+			if(tmp < 0 || emit(f, Omove, tmp, src, 0) < 0) return -1;
+			reg[i] = tmp;
+		}
+	}
+	for(i = 0; i < n; i++)
+		if(reg[i] != i+1 && emit(f, Omove, i+1, reg[i], 0) < 0) return -1;
+	/* Forward register entries are fixed after all clauses are emitted. */
+	return emit(f, Orecur, 0, n, 0) < 0 ? -1 : Rnone;
+}
+
 static int
 compileexpr(Fcomp *f, Expr *e, int tail)
 {
 	int r, d, first, count, k;
 
 	switch(e->kind){
+	case Efloat: return loadliteral(f, e, Kfloat, e->ival, nil);
 	case Eint: return loadliteral(f, e, Kint, e->ival, nil);
 	case Eatom: return loadliteral(f, e, Katom, 0, e->text);
 	case Evar:
@@ -1119,6 +1219,11 @@ compileexpr(Fcomp *f, Expr *e, int tail)
 	case Ecall:
 		r = compileintrinsic(f,e);
 		if(r != -2) return r;
+		if(tail && strcmp(e->text, f->func->name) == 0){
+			count = exprcount(e->list);
+			if(count < NvMaxreg && f->entry[count] != -1)
+				return compilerecur(f, e, count);
+		}
 		if(compilelist(f, e->list, &first, &count, e) < 0) return -1;
 		r = newreg(f, e);
 		if(r < 0 || emit(f, Otuple, r, first, count) < 0) return -1;
@@ -1198,45 +1303,180 @@ fcompfree(Fcomp *f)
 	free(f->bind);
 }
 
+/* Look only in the arguments of a direct self-tail call. Calls, matches,
+ * aggregate construction and other expressions keep their ordinary lowering.
+ * Every chosen value replaces at least one fresh literal register in this
+ * clause. Only immediates may move ahead of effects, faults and GC. */
+static void
+collectloopints(Fcomp *f, Expr *e)
+{
+	vlong n;
+
+	switch(e->kind){
+	case Ebinary:
+		collectloopints(f, e->left);
+		collectloopints(f, e->right);
+		return;
+	case Eint:
+		n = e->ival;
+		break;
+	case Eunary:
+		if(strcmp(e->text, "-") != 0 || e->left->kind != Eint ||
+		   e->left->ival < 0 || e->left->ival > -NvMinsmall)
+			return;
+		n = -e->left->ival;
+		break;
+	default:
+		return;
+	}
+	if(n >= NvMinsmall && n <= NvMaxsmall && loopintreg(f, n) < 0 &&
+	   f->looparity+1+f->nloopint < NvMaxreg)
+		f->loopint[f->nloopint++] = n;
+}
+
+/* Only expressions that return their value unchanged inherit tail position. */
+static void
+markrecur(Fcomp *f, Expr *e)
+{
+	Exprs *x;
+	Clause *cl;
+	int n;
+
+	if(e == nil) return;
+	switch(e->kind){
+	case Ecall:
+		n = exprcount(e->list);
+		if(n < NvMaxreg && strcmp(e->text, f->func->name) == 0){
+			f->entry[n] = -2;
+			if(n == f->looparity)
+				for(x = e->list; x != nil; x = x->next)
+					collectloopints(f, x->expr);
+		}
+		break;
+	case Eblock:
+		for(x = e->list; x != nil && x->next != nil; x = x->next)
+			;
+		if(x != nil) markrecur(f, x->expr);
+		break;
+	case Eif:
+		markrecur(f, e->right);
+		if(e->list != nil) markrecur(f, e->list->expr);
+		break;
+	case Ereceive:
+		markrecur(f, e->right);
+		/* fall through */
+	case Ematch:
+		for(cl = e->clauses; cl != nil; cl = cl->next)
+			markrecur(f, cl->body);
+		break;
+	}
+}
+
+static int
+compileclause(Fcomp *f, Clause *cl, int registerargs)
+{
+	Expr *p;
+	Exprs *x;
+	int r, start, patend, guardpc, testpc;
+
+	start = f->func->ninsn;
+	if(registerargs){
+		for(r = 1, x = cl->patterns; x != nil; x = x->next, r++){
+			p = x->expr;
+			if(p->kind == Evar && findbind(f, p->text) < 0){
+				if(addbind(f, p->text, r) < 0) return seterr(f,p,"out_of_memory");
+			}else if(compilepattern(f, p, r, 0) < 0)
+				return -1;
+		}
+	}else{
+		p = clausetuple(cl);
+		if(p == nil){ snprint(f->compiler->err,f->compiler->nerr,"out_of_memory"); return -1; }
+		r = compilepattern(f, p, 0, 0);
+		p->list = nil;
+		exprfree(p);
+		if(r < 0) return -1;
+	}
+	patend = f->func->ninsn;
+	guardpc = testpc = -1;
+	if(cl->guard != nil && compileguard(f, cl->guard, &guardpc, &testpc) < 0) return -1;
+	r = compileexpr(f, cl->body, 1);
+	if(r < 0 && r != Rnone) return -1;
+	if(r != Rnone && emit(f, Oreturn, r, 0, 0) < 0) return -1;
+	patchtests(f->func, start, patend, f->func->ninsn);
+	patchguard(f, guardpc, testpc, f->func->ninsn);
+	trimenv(f, 0);
+	return 0;
+}
+
 static int
 compilefunction(Compiler *c, Fn *source, NvFunc *out)
 {
 	Fcomp f;
-	Clause *cl;
-	Expr *p;
-	int r, env, start, patend, end, reason, guardpc, testpc;
+	Clause *cl, *alt;
+	int i, n, check, reason;
 
 	memset(&f, 0, sizeof f);
 	f.compiler = c;
 	f.func = out;
-	f.nextreg = 1;
 	out->name = strdup(source->name);
 	if(out->name == nil){ snprint(c->err,c->nerr,"out_of_memory"); return -1; }
+	/* With one clause the register allocator grows monotonically. Moving
+	 * its own literal registers forward cannot crowd out another clause. */
+	f.looparity = source->clauses != nil && source->clauses->next == nil ?
+		exprcount(source->clauses->patterns) : -1;
+	memset(f.entry, -1, sizeof f.entry);
+	for(cl = source->clauses; cl != nil; cl = cl->next)
+		markrecur(&f, cl->body);
+	for(i = 0; i < NvMaxreg; i++)
+		if(i != f.looparity && f.entry[i] == -2)
+			f.nloopint = 0;
+	f.nextreg = 1;
 	for(cl = source->clauses; cl != nil; cl = cl->next){
-		env = f.nbind;
-		start = f.func->ninsn;
-		p = clausetuple(cl);
-		if(p == nil){ snprint(c->err,c->nerr,"out_of_memory"); fcompfree(&f); return -1; }
-		if(compilepattern(&f, p, 0, 0) < 0){ p->list = nil; exprfree(p); fcompfree(&f); return -1; }
-		p->list = nil;
-		exprfree(p);
-		patend = f.func->ninsn;
-		guardpc = testpc = -1;
-		if(cl->guard != nil && compileguard(&f, cl->guard, &guardpc, &testpc) < 0){ fcompfree(&f); return -1; }
-		/* A clause body is in tail position; Rnone means it ended in a tail call and needs no return. */
-		r = compileexpr(&f, cl->body, 1);
-		if(r < 0 && r != Rnone){ fcompfree(&f); return -1; }
-		if(r != Rnone && emit(&f, Oreturn, r, 0, 0) < 0){ fcompfree(&f); return -1; }
-		end = f.func->ninsn;
-		patchtests(f.func, start, patend, end);
-		patchguard(&f, guardpc, testpc, end);
-		trimenv(&f, env);
+		n = exprcount(cl->patterns);
+		if(n >= NvMaxreg || f.entry[n] == -1){
+			if(compileclause(&f, cl, 0) < 0) goto fail;
+		}else{
+			if(f.entry[n] >= 0) continue;
+			/* Ordinary callers enter with a tuple. Recursion enters after
+			 * unpacking. Only clauses of this arity can match either path. */
+			check = emit(&f, Otestarity, 0, n, 0);
+			if(check < 0) goto fail;
+			for(i = 0; i < n; i++)
+				if(emit(&f, Ogetelem, i+1, 0, i) < 0) goto fail;
+			f.looploads = out->ninsn;
+			for(i = 0; i < f.nloopint; i++)
+				if(emit(&f, Oloadk, n+1+i, -1, 0) < 0) goto fail;
+			f.entry[n] = out->ninsn;
+			for(alt = cl; alt != nil; alt = alt->next){
+				if(exprcount(alt->patterns) != n) continue;
+				f.nextreg = n+1+f.nloopint;
+				if(compileclause(&f, alt, 1) < 0) goto fail;
+				if(f.nextreg > out->nreg) out->nreg = f.nextreg;
+			}
+			reason = constant(c, Katom, 0, "function_clause");
+			if(reason < 0 || emit(&f, Ofail, reason, 0, 0) < 0) goto fail;
+			out->insn[check].c = out->ninsn;
+		}
+		if(f.nextreg > out->nreg) out->nreg = f.nextreg;
 	}
 	reason = constant(c, Katom, 0, "function_clause");
-	if(reason < 0 || emit(&f, Ofail, reason, 0, 0) < 0){ fcompfree(&f); return -1; }
-	out->nreg = f.nextreg;
+	if(reason < 0 || emit(&f, Ofail, reason, 0, 0) < 0) goto fail;
+	for(i = 0; i < out->ninsn; i++){
+		if(out->insn[i].op == Orecur){
+			n = out->insn[i].b;
+			/* A self call of undeclared arity still evaluates all arguments,
+			 * then faults exactly as an ordinary clause lookup would. */
+			out->insn[i].a = f.entry[n] < 0 ? out->ninsn-1 : f.entry[n];
+			if(n == f.looparity)
+				out->insn[i].b += f.nloopint;
+			if(out->nreg <= n) out->nreg = n+1;
+		}
+	}
 	fcompfree(&f);
 	return 0;
+fail:
+	fcompfree(&f);
+	return -1;
 }
 
 /*
@@ -1247,7 +1487,8 @@ compilefunction(Compiler *c, Fn *source, NvFunc *out)
 int
 nvreserved(char *s)
 {
-	return strcmp(s,"demonitor") == 0 || strcmp(s,"monitor") == 0 || strcmp(s,"print") == 0 || strcmp(s,"eprint") == 0 || typetest(s) >= 0;
+	return strcmp(s,"float_bits") == 0 || strcmp(s,"bits_float") == 0 ||
+		strcmp(s,"demonitor") == 0 || strcmp(s,"monitor") == 0 || strcmp(s,"print") == 0 || strcmp(s,"eprint") == 0 || typetest(s) >= 0;
 }
 
 static int

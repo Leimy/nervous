@@ -1,5 +1,9 @@
 # Tests
 
+`mk tests` builds `tests/process/timercheck`. The aggregate runs it to exercise earlier rearming, cancellation, expiry before park, and joining a sleeping helper. `tests/process/schedtest` also interrupts a running machine with an armed deadline and checks that its timer PID disappears.
+
+`tests/repl/run.rc` checks worker state across prompts and mailbox order after a receive body faults. [M30 transcript and semantics](../milestones/30-repl.md)
+
 `tests/run.rc` includes the M29 queue regression. It checks concurrent submission, exclusive dispatch and restart after an unconfirmed worker outcome. [Focused test and two-host results](../milestones/29-build-queue.md#regression)
 
 M28 demonstrates local one-for-one supervision with a remote observer. [Experiment and regression](../milestones/28-local-supervision.md)
@@ -7,6 +11,10 @@ M28 demonstrates local one-for-one supervision with a remote observer. [Experime
 M27 adds atomic lookup and monitoring of a remote actor. A watch survives an individual channel failure and stays bound to the original actor across service replacement. [Process monitor API and regression](../milestones/27-process-monitors.md)
 
 Tests are organized by the milestone and semantic contract they exercise.
+
+## Floating point
+
+From the project root, run `mk nervous && rc tests/process/float.rc`. The aggregate also runs this fixture. It checks finite literals, mixed arithmetic, exact mixed ordering, patterns, messages and wire encoding from source and saved bytecode at one and four schedulers under GC stress. Separate cases check arithmetic faults, malformed wire input and rejection of a nonfinite bytecode constant. [Numeric contract](../docs/semantics.md#floating-point)
 
 ## Local monitor regressions
 

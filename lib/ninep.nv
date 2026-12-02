@@ -1,0 +1,463 @@
+// A flat 9P2000 tree. The session owns the fids; the backend owns the contents.
+import io;
+import port;
+import tcp;
+
+fn limit() { 2048 }
+fn min(a, b) { if a < b { a } else { b } }
+// All frames are bounded below packet_size's 4095-byte saturation point.
+fn size(data) { port.packet_size(data) }
+fn counted(data) { <<(size(data)):16/little, data/binary>> }
+fn qid('root, _) { <<128:8, 0:32/little, 1:64/little>> }
+fn qid(${path, _, _, _}, version) { <<0:8, version:32/little, path:64/little>> }
+
+fn backend(data, 'snapshot) when is_binary(data) { ${'ok, 0, data} }
+fn backend(${name, pid}, operation) { backend(pid, ${name, operation}) }
+fn backend(pid, operation) {
+    ref = mkref;
+    watch = monitor(pid);
+    pid ! ${'ninep, self, ref, operation};
+    receive {
+        ${ref, result} => {
+            if demonitor(watch) == 'false {
+                receive { ${'down, watch, pid, _, _} => 'ok }
+            } else { 'ok };
+            result
+        };
+        ${'down, watch, pid, _, _} => ${'error, "file actor exited"}
+    }
+}
+
+fn permissions('readonly) { 292 } // 0444
+fn permissions('writeonly) { 146 } // 0222
+fn permissions('control) { 438 } // 0666
+
+fn snapshot('root) { ${'ok, 0, ""} }
+fn snapshot(${_, _, _, handler}) { checked(backend(handler, 'snapshot)) }
+fn stat('root, _, _) { record(qid('root, 0), "/", 2147484013, 0) }
+fn stat(node, version, data) {
+    ${_, name, access, _} = node;
+    record(qid(node, version), name, permissions(access), size(data))
+}
+fn record(id, label, mode, length) {
+    owner = counted("none");
+    counted(<<0:16, 0:32, id/binary, mode:32/little,
+              0:32, 0:32, length:64/little, (counted(label))/binary,
+              owner/binary, owner/binary, owner/binary>>)
+}
+
+// Only live fids occupy space. A clunk releases its entry for reuse.
+fn lookup('end, _) { 'missing }
+fn lookup(${key, node, opened, tail}, fid) {
+    if key == fid { ${node, opened} } else { lookup(tail, fid) }
+}
+fn drop('end, _) { 'end }
+fn drop(${key, node, opened, tail}, fid) {
+    if key == fid { tail } else { ${key, node, opened, drop(tail, fid)} }
+}
+
+fn error(fids, message) { ${107, counted(message), fids} }
+fn find('end, _) { 'missing }
+fn find(${node, rest}, name) {
+    ${_, key, _, _} = node;
+    if key == name { node } else { find(rest, name) }
+}
+fn walk(0, <<>>, node, n, qids, _) { ${'done, node, n, qids} }
+fn walk(left, <<length:16/little, part:length/binary, rest/binary>>, 'root, n, qids, tree) when left > 0 {
+    dest = if part == ".." { 'root } else { find(tree, part) };
+    if dest == 'missing { ${'partial, n, qids} } else {
+        match snapshot(dest) {
+            ${'ok, version, _} => walk(left - 1, rest, dest, n + 1, <<qids/binary, (qid(dest, version))/binary>>, tree);
+            err => err
+        }
+    }
+}
+fn walk(left, _, node, n, qids, _) when left > 0 and is_tuple(node) { ${'partial, n, qids} }
+fn walk(_, _, _, _, _, _) { 'invalid }
+
+fn datareply(fids, bytes) { ${117, <<(size(bytes)):32/little, bytes/binary>>, fids} }
+
+// Snapshot the directory on open, so offsets remain stable across actor updates.
+fn listing('end) { ${'ok, 'end} }
+fn listing(${node, rest}) {
+    match snapshot(node) {
+        ${'ok, v, data} => match listing(rest) {
+            ${'ok, tail} => ${'ok, ${stat(node, v, data), tail}};
+            err => err
+        };
+        err => err
+    }
+}
+fn pack('end, _, acc, fids) { datareply(fids, acc) }
+fn pack(${entry, rest}, count, acc, fids) {
+    n = size(entry);
+    if n <= count { pack(rest, count - n, <<acc/binary, entry/binary>>, fids) }
+    else if acc == "" { error(fids, "short directory read") }
+    else { datareply(fids, acc) }
+}
+fn readfile('root, _, _, 0, fids) { datareply(fids, "") }
+fn readfile('root, entries, 0, count, fids) { pack(entries, count, "", fids) }
+fn readfile('root, ${entry, rest}, offset, count, fids) when offset > 0 {
+    readfile('root, rest, offset - size(entry), count, fids)
+}
+fn readfile('root, _, _, _, fids) { error(fids, "bad directory offset") }
+fn readfile(_, data, offset, count, fids) {
+    if offset < 0 or offset >= size(data) { datareply(fids, "") } else {
+        n = min(count, size(data) - offset);
+        <<_:offset/binary, chunk:n/binary, _/binary>> = data;
+        datareply(fids, chunk)
+    }
+}
+
+// Replies carry their new fid table. Failed and partial walks preserve it.
+fn attach(<<fid:32/little, 4294967295:32/little, n:16/little, _:n/binary, 0:16>>, fids) {
+    if lookup(fids, fid) != 'missing { error(fids, "fid in use") } else {
+        ${105, qid('root, 0), ${fid, 'root, 'false, fids}}
+    }
+}
+fn attach(_, fids) { error(fids, "bad request") }
+
+fn walkfid(<<fid:32/little, dest:32/little, n:16/little, names/binary>>, fids, tree) when n <= 16 {
+    match lookup(fids, fid) {
+        ${node, 'false} => if dest != fid and lookup(fids, dest) != 'missing {
+            error(fids, "fid in use")
+        } else {
+            match walk(n, names, node, 0, "", tree) {
+                ${'done, target, steps, qids} =>
+                    ${111, <<steps:16/little, qids/binary>>, ${dest, target, 'false, drop(fids, dest)}};
+                ${'partial, 0, _} => error(fids, "file does not exist");
+                ${'partial, steps, qids} => ${111, <<steps:16/little, qids/binary>>, fids};
+                ${'error, why} => error(fids, why);
+                _ => error(fids, "bad walk")
+            }
+        };
+        _ => error(fids, "bad walk fid")
+    }
+}
+fn walkfid(_, fids, _) { error(fids, "bad request") }
+
+fn accessmode('root, 0) { 'read }
+fn accessmode(${_, _, access, _}, 0) when access != 'writeonly { 'read }
+fn accessmode(${_, _, access, _}, mode) when access != 'readonly and (mode == 1 or mode == 17) { 'write }
+fn accessmode(${_, _, 'control, _}, mode) when mode == 2 or mode == 18 { 'rdwr }
+fn accessmode(_, _) { 'denied }
+
+fn opendata('root, tree) {
+    match listing(tree) {
+        ${'ok, entries} => ${'ok, 0, entries};
+        err => err
+    }
+}
+fn opendata(node, _) { snapshot(node) }
+fn denied(${_, _, 'writeonly, _}) { "write only" }
+fn denied(_) { "read only" }
+fn openfid(<<fid:32/little, mode:8>>, fids, tree) {
+    match lookup(fids, fid) {
+        ${node, 'false} => match accessmode(node, mode) {
+            'denied => error(fids, denied(node));
+            perm => match opendata(node, tree) {
+                ${'ok, v, data} =>
+                    ${113, <<(qid(node, v))/binary, 0:32>>, ${fid, node, ${perm, data}, drop(fids, fid)}};
+                ${'error, why} => error(fids, why)
+            }
+        };
+        _ => error(fids, "bad open fid")
+    }
+}
+fn openfid(_, fids, _) { error(fids, "bad request") }
+
+fn readfid(<<fid:32/little, offset:64/signed/little, count:32/little>>, fids, msize) {
+    match lookup(fids, fid) {
+        ${node, ${mode, data}} when mode == 'read or mode == 'rdwr =>
+            readfile(node, data, offset, min(count, msize - 11), fids);
+        _ => error(fids, "fid not open for reading")
+    }
+}
+fn readfid(_, fids, _) { error(fids, "bad request") }
+
+// One Twrite is one control operation. Only acknowledge a committed update.
+fn writefid(<<fid:32/little, offset:64/signed/little, n:32/little, data:n/binary>>, fids) {
+    match lookup(fids, fid) {
+        ${node, ${mode, _}} when mode == 'write or mode == 'rdwr => {
+            ${_, _, _, handler} = node;
+            match checked(backend(handler, ${'write, offset, data})) {
+                ${'ok, _, next} => ${119, <<n:32/little>>, ${fid, node, ${mode, next}, drop(fids, fid)}};
+                ${'error, why} => error(fids, why)
+            }
+        };
+        _ => error(fids, "fid not open for writing")
+    }
+}
+fn writefid(_, fids) { error(fids, "bad request") }
+
+fn clunk(<<fid:32/little>>, fids) {
+    if lookup(fids, fid) == 'missing { error(fids, "unknown fid") }
+    else { ${121, "", drop(fids, fid)} }
+}
+fn clunk(_, fids) { error(fids, "bad request") }
+
+fn removefid(<<fid:32/little>>, fids) { error(drop(fids, fid), "read only") }
+fn removefid(_, fids) { error(fids, "bad request") }
+
+fn statfid(<<fid:32/little>>, fids) {
+    match lookup(fids, fid) {
+        ${node, _} => match snapshot(node) {
+            ${'ok, v, data} => ${125, counted(stat(node, v, data)), fids};
+            ${'error, why} => error(fids, why)
+        };
+        _ => error(fids, "unknown fid")
+    }
+}
+fn statfid(_, fids) { error(fids, "bad request") }
+
+// Bound actor replies before encoding a stat, error string or fid snapshot.
+fn checked(${'ok, v, data}) when is_int(v) and v >= 0 and v <= 4294967295 and is_binary(data) {
+    if size(data) < 4095 { ${'ok, v, data} } else { ${'error, "file too large"} }
+}
+fn checked(${'error, why}) when is_binary(why) {
+    if size(why) <= 128 { ${'error, why} } else { ${'error, "file actor error"} }
+}
+fn checked(_) { ${'error, "bad file actor response"} }
+
+fn request(102, _, fids, _, _) { error(fids, "authentication not required") }
+fn request(104, body, fids, _, _) { attach(body, fids) }
+fn request(108, <<_:16>>, fids, _, _) { ${109, "", fids} }
+fn request(110, body, fids, _, tree) { walkfid(body, fids, tree) }
+fn request(112, body, fids, _, tree) { openfid(body, fids, tree) }
+fn request(124, body, fids, _, _) { statfid(body, fids) }
+fn request(116, body, fids, msize, _) { readfid(body, fids, msize) }
+fn request(118, body, fids, _, _) { writefid(body, fids) }
+fn request(120, body, fids, _, _) { clunk(body, fids) }
+fn request(122, body, fids, _, _) { removefid(body, fids) }
+fn request(t, _, fids, _, _) when t == 114 or t == 126 { error(fids, "read only") }
+fn request(_, _, fids, _, _) { error(fids, "unsupported request") }
+
+fn sendreply(peer, tag, kind, body) {
+    io.iowriteall(peer, <<(7 + size(body)):32/little, kind:8, tag:16/little, body/binary>>)
+}
+fn handle(peer, <<100:8, 65535:16, offered:32/little, n:16/little, version:n/binary>>, _, _, file, duration) {
+    msize = min(offered, limit());
+    supported = version == "9P2000" and msize >= 256;
+    v = if supported { "9P2000" } else { "unknown" };
+    'ok = sendreply(peer, 65535, 101, <<msize:32/little, (counted(v))/binary>>);
+    session(peer, 'end, if supported { msize } else { 0 }, file, duration)
+}
+fn handle(peer, <<kind:8, tag:16/little, body/binary>>, fids, msize, file, duration) when msize > 0 {
+    ${reply, bytes, next} = request(kind, body, fids, msize, file);
+    'ok = sendreply(peer, tag, reply, bytes);
+    session(peer, next, msize, file, duration)
+}
+fn handle(_, _, _, _, _, _) { 'bad_version }
+
+// The length includes its own four bytes. Read exactly one frame even when
+// the sender splits it across writes or queues several frames together.
+fn exact(_, 0, data) { ${'ok, data} }
+fn exact(peer, left, data) {
+    match io.ioread(peer, left) {
+        ${'ok, part} => exact(peer, left - size(part), <<data/binary, part/binary>>);
+        'eof => if data == "" { 'eof } else { 'short_frame };
+        err => err
+    }
+}
+fn readframe(peer, cap, prefix) {
+    match exact(peer, 4 - size(prefix), prefix) {
+        ${'ok, <<length:32/little>>} when length >= 7 and length <= cap =>
+            match exact(peer, length - 4, "") {
+                'eof => 'short_frame;
+                result => result
+            };
+        ${'ok, _} => 'bad_length;
+        err => err
+    }
+}
+
+fn reader(peer, cap, prefix) { exit readframe(peer, cap, prefix) }
+fn timedframe(peer, cap, prefix, duration) {
+    ${pid, watch} = spawn_monitor reader(peer, cap, prefix);
+    receive {
+        ${'down, watch, pid, 'exit, result} => result;
+        ${'down, watch, pid, _, why} => ${'error, why};
+        after duration => {
+            peer ! 'close;
+            receive { ${'down, watch, pid, _, _} => 'frame_timeout }
+        }
+    }
+}
+
+fn nextframe(peer, cap, _, 'infinity) { readframe(peer, cap, "") }
+fn nextframe(peer, cap, 0, duration) { timedframe(peer, cap, "", duration) }
+fn nextframe(peer, cap, _, duration) {
+    // A mounted filesystem can be idle indefinitely between requests.
+    match io.ioread(peer, 1) {
+        ${'ok, first} => timedframe(peer, cap, first, duration);
+        err => err
+    }
+}
+fn session(peer, fids, msize, file, duration) {
+    cap = if msize == 0 { limit() } else { msize };
+    match nextframe(peer, cap, msize, duration) {
+        ${'ok, frame} => handle(peer, frame, fids, msize, file, duration);
+        'eof => 'ok;
+        err => err
+    }
+}
+// The name is one short path component. Bound it so an entire directory
+// record fits even at the minimum negotiated msize.
+fn component(<<>>) { 'true }
+fn component(<<c:8, rest/binary>>) { c >= 32 and c != 47 and component(rest) }
+fn valid(name, access, handler) when is_binary(name) {
+    source = (access == 'readonly and (is_binary(handler) or is_pid(handler))) or
+             ((access == 'control or access == 'writeonly) and is_pid(handler));
+    source and name != "" and name != "." and name != ".." and size(name) <= 128 and component(name)
+}
+fn valid(_, _, _) { 'false }
+
+export fn serve(peer, name, access, handler) {
+    if valid(name, access, handler) {
+        session(peer, 'end, 0, ${${2, name, access, handler}, 'end}, 'infinity)
+    } else { ${'error, 'bad_file} }
+}
+
+fn reverse('end, tail) { tail }
+fn reverse(${node, rest}, tail) { reverse(rest, ${node, tail}) }
+fn prepare('end, nodes, _) { ${'ok, reverse(nodes, 'end)} }
+fn prepare(${name, access, handler, rest}, nodes, path) {
+    if valid(name, access, handler) and find(nodes, name) == 'missing {
+        target = if is_pid(handler) { ${name, handler} } else { handler };
+        prepare(rest, ${${path, name, access, target}, nodes}, path + 1)
+    } else { ${'error, 'bad_file} }
+}
+fn prepare(_, _, _) { ${'error, 'bad_file} }
+export fn serve_files(peer, files) {
+    match prepare(files, 'end, 2) {
+        ${'ok, tree} => session(peer, 'end, 0, tree, 'infinity);
+        err => err
+    }
+}
+
+// Open in the session actor so a fault or disconnect releases only that
+// connection. The listener pins the conversation until this handoff finishes.
+fn tcp_session(files, path, config, listener, token) {
+    ${'ok, peer} = io.ioopen(files, path, 'rdwr);
+    listener ! ${'opened, token};
+    ${tree, duration} = config;
+    result = session(peer, 'end, 0, tree, duration);
+    if result != 'frame_timeout { io.ioclose(peer) } else { 'ok };
+    if result == 'ok { 'ok } else { exit result }
+}
+
+fn handoff(files, path, config) {
+    token = mkref;
+    ${pid, watch} = spawn_monitor tcp_session(files, path, config, self, token);
+    receive {
+        ${'opened, token} => 1;
+        ${'down, watch, pid, _, _} => 0
+    }
+}
+
+// Send one expiry message for this offer. Later arrivals do not restart it.
+fn admission_timer(owner, token) {
+    receive {
+        'cancel => 'ok;
+        after 3000000000 => owner ! ${'expired, token}
+    }
+}
+
+fn admit(_, incoming, _, 4, pending) when pending != 'none {
+    'ok = io.ioclose(incoming);
+    ${4, pending}
+}
+fn admit(files, incoming, config, active, _) {
+    match tcp.tcpofferpath(incoming) {
+        ${'ok, path} => if active == 4 {
+            token = mkref;
+            timer = spawn admission_timer(self, token);
+            ${4, ${incoming, path, token, timer}}
+        } else {
+            count = handoff(files, path, config);
+            'ok = io.ioclose(incoming);
+            ${active + count, 'none}
+        };
+        err => { io.ioclose(incoming); ${active, 'none} }
+    }
+}
+
+fn freed(_, _, active, 'none) { active - 1 }
+fn freed(files, config, active, ${incoming, path, _, timer}) {
+    timer ! 'cancel;
+    count = handoff(files, path, config);
+    'ok = io.ioclose(incoming);
+    active - 1 + count
+}
+fn expire(${incoming, _, token, _}, token) { io.ioclose(incoming); 'none }
+fn expire(pending, _) { pending }
+fn discard('none) { 'ok }
+fn discard(${incoming, _, _, timer}) { timer ! 'cancel; io.ioclose(incoming) }
+
+// Keep one /listen open outstanding. Its reply, a session exit, and the
+// waiter's expiry can now wake the same actor. It owns every incoming handle.
+fn accept_sessions(files, ctx, active, pending) {
+    ${listenpath, _, _, _} = ctx;
+    ref = mkref;
+    files ! ${'open, self, ref, listenpath, 'rdwr};
+    await_offer(files, ctx, ref, active, pending)
+}
+fn await_offer(files, ctx, ref, active, pending) {
+    ${_, filewatch, ctlwatch, config} = ctx;
+    receive {
+        ${ref, ${'ok, incoming}} => {
+            ${count, next} = admit(files, incoming, config, active, pending);
+            accept_sessions(files, ctx, count, next)
+        };
+        ${ref, err} => { discard(pending); ${active, err} };
+        ${'down, filewatch, files, _, why} => { discard(pending); ${active, ${'error, why}} };
+        ${'down, ctlwatch, _, _, _} => { discard(pending); ${active, ${'error, 'closed}} };
+        ${'down, _, _, _, _} => {
+            count = freed(files, config, active, pending);
+            await_offer(files, ctx, ref, count, 'none)
+        };
+        ${'expired, token} => await_offer(files, ctx, ref, active, expire(pending, token))
+    }
+}
+fn drain_sessions(0, result, _, _) { result }
+fn drain_sessions(active, result, files, ctl) {
+    receive {
+        ${'down, _, files, _, _} => drain_sessions(active, result, files, ctl);
+        ${'down, _, ctl, _, _} => drain_sessions(active, result, files, ctl);
+        ${'down, _, _, _, _} => drain_sessions(active - 1, result, files, ctl)
+    }
+}
+
+fn tcp_server(files, address, config, output) {
+    match tcp.tcplisten(files, address) {
+        ${'ok, listener} => {
+            ${_, ctl, dir} = listener;
+            ${'ok, local} = io.ioopen(files, tcp.tcplocal(dir), 'read);
+            ${'ok, bound} = io.ioread(local, 128);
+            'ok = io.ioclose(local);
+            'ok = io.iowriteall(output, bound);
+            ctx = ${tcp.tcpincoming(dir), monitor(files), monitor(ctl), config};
+            ${active, result} = accept_sessions(files, ctx, 0, 'none);
+            tcp.tcpclose(listener);
+            exit drain_sessions(active, result, files, ctl)
+        };
+        err => exit err
+    }
+}
+
+export fn serve_tcp(files, address, entries, output) {
+    serve_tcp(files, address, entries, output, 2000000000)
+}
+export fn serve_tcp(files, address, entries, output, duration)
+    when is_int(duration) and duration > 0 and duration <= 1000000000000000000 {
+    match prepare(entries, 'end, 2) {
+        ${'ok, tree} => {
+            ${pid, watch} = spawn_monitor tcp_server(files, address, ${tree, duration}, output);
+            receive {
+                ${'down, watch, pid, 'exit, result} => result;
+                ${'down, watch, pid, _, why} => ${'error, why}
+            }
+        };
+        err => err
+    }
+}

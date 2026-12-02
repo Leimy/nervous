@@ -6,13 +6,23 @@ This is the compact normative contract for the initial implementation sequence; 
 
 The implemented subset contains:
 
-- checked 64-bit integers (D007, D061);
+- checked 64-bit integers and finite binary64 floats (D007, D061, D105);
 - interned atoms (D062);
 - exact tuples, written `${a, b}`;
 - binaries, written `<<...>>` (milestone 09, D076-D079; see "Binaries" below);
 - opaque PIDs and Refs (D038).
 
-Lists, maps, floats, closures, `@` whole-value binding, distribution, links, and catch semantics are deferred.
+Lists, maps, closures, `@` whole-value binding, transparent forwarding of arbitrary PIDs, links, and catch semantics are deferred.
+
+Remote actors are reached through local proxies. Named nodes can share a connection, register services and monitor exported actors. [Distribution](distribution.md)
+
+## Floating point
+
+Write a decimal point with digits on both sides, an exponent, or both: `1.25`, `1e3`, `2.5E-2`. Mixed `+`, `-`, `*` and `/` convert integers to binary64. For example, `5 / 2` gives `2` and `5 / 2.0` gives `2.5`. Remainder requires two integers. Overflow faults `overflow` and a zero divisor of either sign faults `divide_by_zero`. Underflow can yield a subnormal or signed zero.
+
+Equality and literal patterns preserve type: `1 == 1.0` is false. Positive and negative float zero match each other. Ordering compares numbers across kinds, including integers above the binary64 exact-integer range. Use `is_float(x)` in guards. Float values can be sent, matched, collected, printed, and passed as command-line arguments.
+
+`float_bits(x)` returns the signed 64-bit integer with the same bits as the float. `bits_float(i)` reconstructs a finite float from those bits. The distributed codec uses tag 12 and eight big-endian bytes. Both peers must support this tag to exchange floats. Other wire tags retain their encodings.
 
 ## Variables and scope
 
@@ -28,7 +38,7 @@ Tuple patterns match exact shapes, as list patterns will once lists exist; a lis
 
 Clauses are ordered. Exact arity makes clauses of different tuple arities disjoint, but patterns of the same arity may overlap and retain source-order behavior.
 
-A function, `match`, or `receive` clause may carry a guard: `fn f(x) when x > 0 { ... }`, `pattern when guard => body`. The guard is evaluated after the pattern has matched and bound its variables and before the clause is selected; the clause is selected only if the guard yields exactly `'true`. A guard that yields `'false` or any non-boolean, or that faults for any reason (`badarith` on a non-integer, `divide_by_zero`, `overflow`, ...), makes the clause fail like a pattern mismatch: the next clause is tried, and in a `receive` the candidate stays in the mailbox. A guard can never terminate the process. Guard expressions are restricted to literals, variables, tuple construction, the operators, and the type tests `is_int`, `is_atom`, `is_tuple`, `is_pid`, `is_ref`, `is_binary`. A guard may not contain calls, bindings, blocks, `match`, `receive`, `if`, binary aggregates, or any process or I/O form; each is a compile error (D060, D079). The type tests are also ordinary expressions usable anywhere. A negative integer literal is a pattern.
+A function, `match`, or `receive` clause may carry a guard: `fn f(x) when x > 0 { ... }`, `pattern when guard => body`. The guard is evaluated after the pattern has matched and bound its variables and before the clause is selected; the clause is selected only if the guard yields exactly `'true`. A guard that yields `'false` or any non-boolean, or that faults for any reason (`badarith` on a nonnumeric operand, `divide_by_zero`, `overflow`, ...), makes the clause fail like a pattern mismatch: the next clause is tried, and in a `receive` the candidate stays in the mailbox. A guard can never terminate the process. Guard expressions are restricted to literals, variables, tuple construction, the operators, and the type tests `is_float`, `is_int`, `is_atom`, `is_tuple`, `is_pid`, `is_ref`, `is_binary`. A guard may not contain calls, bindings, blocks, `match`, `receive`, `if`, binary aggregates, or any process or I/O form; each is a compile error (D060, D079). The type tests are also ordinary expressions usable anywhere. A negative numeric literal is a pattern.
 
 A direct failed match exits the current process abnormally.
 
@@ -48,7 +58,7 @@ Blocks are expression-valued. Semicolons separate expressions; a trailing semico
 
 There is no general truthiness. The ordinary atoms `'true` and `'false` are boolean results. `if cond { a } else { b }` requires `cond` to be exactly `'true` or `'false` and faults `match_fail` otherwise; `else if` chains, and an `if` with no `else` yields `'ok`. Branch bindings are local to the branch. `==` and `!=` are D028 structural equality.
 
-`and`, `or`, and `not` are the boolean operators and follow the same rule as `if`: every operand must be exactly `'true` or `'false`, and anything else faults `match_fail`. `and` and `or` short-circuit -- the right operand is evaluated only when the left one does not decide the result -- so a binding made inside a right operand exists on only one path and is local to that operand, as an `if` branch's bindings are. Unary `-` is checked subtraction from zero (negating the minimum integer faults `overflow`), and a negative integer literal is a compile-time constant; unary `+` is the identity on an integer and faults `badarith` on anything else. A negative integer literal is also a pattern (D060).
+`and`, `or`, and `not` are the boolean operators and follow the same rule as `if`: every operand must be exactly `'true` or `'false`, and anything else faults `match_fail`. `and` and `or` short-circuit -- the right operand is evaluated only when the left one does not decide the result -- so a binding made inside a right operand exists on only one path and is local to that operand, as an `if` branch's bindings are. Unary `-` negates a number. Negating the minimum integer faults `overflow`. Unary `+` preserves its numeric operand. Both operators fault `badarith` on other kinds.
 
 Calls, aggregate elements, and operator operands evaluate left to right. Binding `=` and send `!` are the two lowest-precedence operators and associate to the right; everything else associates to the left.
 
@@ -60,7 +70,7 @@ Send is asynchronous. Ordinary message terms are copied into a self-contained ma
 
 Mailbox and message limits are word counts of the copied fragment, checked all-or-nothing during the copy (D064, D066). They are implementation budgets, not language-visible term sizes.
 
-Messages from one sender to one receiver arrive in the sender's program order; messages from different senders have no relative order (D036). This holds across schedulers: a send appends to the receiver's mailbox under one runtime lock, and one sender is one process, so its sends are serialized by its own execution (D081).
+Messages from one sender to one receiver arrive in the sender's program order; messages from different senders have no relative order (D036). This holds across schedulers: a send appends to the receiver's mailbox under the lock protecting that receiver, and one sender is one process, so its sends are serialized by its own execution (D081).
 
 A system in which no process is runnable, no receive deadline is armed, and no collection is in flight is deadlocked, and the `-r` command reports it as such (D046). With several schedulers this is decided exactly, never guessed: the last scheduler to go idle declares it under the same lock every wake takes (D085).
 
@@ -104,6 +114,8 @@ Matching proceeds left to right with no backtracking, and its bindings are trans
 
 `print(value)` and `eprint(value)` write a term to host stdout and stderr respectively, rendered exactly as `nvvalueprint` already renders it elsewhere (so an atom keeps its leading quote, e.g. `'hello_world`). Both are reserved intrinsics; the process forms are keywords instead (D058). Each blocks the calling process until the write completes and returns the atom `'ok` on success; a write failure faults the process with `io_error`. Both count as one ordinary reduction (D030) and never change process lifecycle state.
 
+For formatted byte output to a device, the [fmt library](formatted-output.md) provides binary construction and device writes.
+
 Ordering (D057 as restated by D086): output from one process appears in that process's program order. Output from different processes appears in dispatch order when both are dispatched by the same scheduler, and in no defined order across schedulers. A line -- the rendered value and its newline -- is never interleaved with another process's line, on any scheduler. With one scheduler (the default) every process shares that scheduler, so the guarantee is exactly D057's total dispatch order. There is no message or buffering guarantee beyond this. See D053 through D057 for the full rationale, including why this is not and will never be a general FFI.
 
 ## Local process monitors
@@ -141,6 +153,8 @@ With `-O`, the stdout PID follows the optional stdin PID. A binary write returns
 With `-D`, the entry receives a file-service PID after the optional stream PIDs. Opened handles are local PIDs owned by the opener. A timed-out receive leaves its operation pending. The file and TCP interfaces, capacity limits and close behavior are specified in [D097](decisions.md).
 
 With `-P`, the entry receives the port-service PID after any stdin, stdout and file-service PIDs and before ordinary arguments. An actor calls `port.open_port(ports, path, args)` with a binary path and a tuple of binary arguments. On success it receives `${'ok, driver, ref}`. It can share the driver PID for packet calls. The opening actor receives one `${'port_exit, ref, status}` while it lives, even on immediate exit. The empty status binary indicates success. A nonempty binary carries the native failure text. See [D100](decisions.md#d100---actor-opened-drivers-and-exit-delivery).
+
+With `-U fd` under `-r` or `-X`, the entry receives one shareable device PID for an inherited read/write descriptor. The peer follows any stdin, stdout, files and ports PIDs and precedes ordinary arguments, regardless of flag order. Reads and writes use the same message protocol and 1–4096 byte request bounds as the standard-stream devices. One request can be outstanding across both directions. Overlapping requests fault the sender with `io_busy`. `io.ioclose(peer)` retires the device; other holders of the underlying pipe endpoint can keep it open. The CLI displays the successful root result on stderr. [Run a duplex peer from rc](../README.md#talking-to-one-peer-over-a-pipe)
 
 For source modules, place `import name;` before the first function, mark public functions with `export fn`, and qualify external calls as `name.function(args)`. See [D098 and D099](decisions.md) for compile-time linking and framed port messages.
 

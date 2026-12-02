@@ -117,6 +117,8 @@ struct NvExec {
 	 * guards cannot call, so they cannot nest.
 	 */
 	int guardfail;
+	int countedloops; /* enable only for verified code images */
+	int branchpending; /* second reduction of a successful ordering branch at a quantum boundary */
 	/*
 	 * D076: binary pattern-match state. binsubj is the register index of
 	 * the subject binary (set by bintestbinary, -1 otherwise); binpos is

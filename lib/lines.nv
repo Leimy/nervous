@@ -1,0 +1,35 @@
+import io;
+
+// Thread the returned reader through successive calls. A CR ends the line
+// immediately; a following LF belongs to that same ending, even across reads.
+export fn reader(input) { ${input, "", 'start} }
+
+export fn next('finished) { 'eof }
+export fn next(${input, bytes, pos}) { scan(input, bytes, pos, "") }
+
+fn scan(input, <<>>, pos, prefix) {
+    match io.ioread(input,256) {
+        ${'ok,chunk} => scan(input,chunk,pos,prefix);
+        'eof => if prefix == "" { 'eof } else { ${'ok,prefix,'finished} };
+        err => err
+    }
+}
+fn scan(input, bytes, 'after_cr, prefix) {
+    match bytes {
+        <<10:8,rest/binary>> => scan(input,rest,'start,prefix);
+        _ => scan(input,bytes,'start,prefix)
+    }
+}
+fn scan(input, bytes, 'start, prefix) { find(input,bytes,bytes,0,prefix) }
+
+fn find(input, chunk, <<>>, n, prefix) {
+    scan(input,"",'start,<<prefix/binary,chunk/binary>>)
+}
+fn find(input, chunk, <<c:8,rest/binary>>, n, prefix) when c==10 or c==13 {
+    <<part:n/binary,_/binary>> = chunk;
+    pos = if c==13 { 'after_cr } else { 'start };
+    ${'ok,<<prefix/binary,part/binary>>,${input,rest,pos}}
+}
+fn find(input, chunk, <<_:8,rest/binary>>, n, prefix) {
+    find(input,chunk,rest,n+1,prefix)
+}

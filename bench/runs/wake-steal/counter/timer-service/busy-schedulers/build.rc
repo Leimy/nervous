@@ -1,0 +1,7 @@
+#!/bin/rc
+# In either scratch tree with its instrumented lib/sched.c.
+for(i in alloc ast lex parse patcompile patbc compile verify pattern process port value vm exec bytecode gc){
+	7c -FTVw -o lib/$i.7 lib/$i.c || exit compile
+}
+7c -Ilib -FTVw -o bench.7 bench.c || exit bench
+7l -o run bench.7 lib/alloc.7 lib/ast.7 lib/lex.7 lib/parse.7 lib/patcompile.7 lib/patbc.7 lib/compile.7 lib/verify.7 lib/pattern.7 lib/process.7 lib/port.7 lib/value.7 lib/vm.7 lib/exec.7 lib/bytecode.7 lib/gc.7 || exit link

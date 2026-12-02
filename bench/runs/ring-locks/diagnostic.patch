@@ -1,0 +1,154 @@
+--- a/include/nvsched.h
++++ b/include/nvsched.h
+@@ -130,6 +130,7 @@
+ 	uvlong globalacq;
+ 	uvlong localwaitns;
+ 	uvlong globalwaitns;
++	uvlong localmiss, globalmiss, crosssend;
+ 	/*
+ 	 * D085 (M10-T01): the idle semaphore, malloc'd like gcsem and for the
+ 	 * same reason; a remote waker semrelease's it when this scheduler's
+--- a/lib/sched.c
++++ b/lib/sched.c
+@@ -23,6 +23,33 @@
+ 	else
+ 		fraction = (uvlong)((double)rem / (double)hz * 1000000000.0);
+ 	return (ticks/hz) * 1000000000ULL + fraction;
++}
++
++/* Independent rings only. Flags are fixed before native schedulers start. */
++int ringplacement, ringprobe;
++static int nextowner;
++
++static void
++ringlock(QLock *l, NvSched *sc, int global)
++{
++	uvlong start, elapsed;
++
++	if(ringprobe != 1 || sc == nil){
++		qlock(l);
++		return;
++	}
++	if(canqlock(l))
++		return;
++	start = clockns();
++	qlock(l);
++	elapsed = clockns()-start;
++	if(global){
++		sc->globalmiss++;
++		sc->globalwaitns += elapsed;
++	}else{
++		sc->localmiss++;
++		sc->localwaitns += elapsed;
++	}
+ }
+ 
+ /*
+@@ -48,10 +75,10 @@
+ 	if(!s->locking)
+ 		return;
+ 	start = sc != nil && sc->profile ? clockns() : 0;
+-	qlock(&s->lock);
++	ringlock(&s->lock, sc, 1);
+ 	if(s->sharded)
+ 		for(i = 0; i < s->nsched; i++)
+-			qlock(&s->sched[i]->lock);
++			ringlock(&s->sched[i]->lock, sc, 1);
+ 	if(sc != nil){
+ 		sc->lockacq++;
+ 		sc->globalacq++;
+@@ -88,7 +115,7 @@
+ 		return;
+ 	}
+ 	start = sc->profile ? clockns() : 0;
+-	qlock(&sc->lock);
++	ringlock(&sc->lock, sc, 0);
+ 	sc->lockacq++;
+ 	sc->localacq++;
+ 	if(sc->profile){
+@@ -797,6 +824,9 @@
+ 	s = e->host->aux;
+ 	sc = e->sched;
+ 	lockrt(s, sc);
++	if(ringprobe && sc != nil && nvprocalive(&s->runtime,pid) &&
++	   nvprocat(&s->runtime,nvpidslot(pid))->owner != sc->index)
++		sc->crosssend++;
+ 	for(i=0; i<s->ndevice; i++)
+ 		if(s->devices[i]->pid==pid && pid!=NvNil)
+ 			break;
+@@ -814,13 +844,23 @@
+ hostspawn(NvExec *e, char *entry, NvTerm arg, NvTerm *pid, char *err, int nerr)
+ {
+ 	NvScheduler *s;
+-	int rc;
++	int rc, owner;
++	NvTerm next;
+ 
+ 	s = e->host->aux;
+ 	if(e->sched == nil){ snprint(err,nerr,"bad_process_context"); return -1; }
+ 	/* Slot allocation, directory growth and exec publication are structural. */
+ 	lockrt(s, e->sched);
+-	rc = spawntimed(s, e->sched, e->module, entry, arg, pid, &e->work, err, nerr);
++	owner = ((NvSched *)e->sched)->index;
++	if(ringplacement && strcmp(entry,"owner")==0)
++		owner = nextowner++ % s->nsched;
++	if(ringplacement == 2 && strcmp(entry,"node")==0){
++		next = nvtupleelem(arg,0);
++		owner = (nvprocat(&s->runtime,nvpidslot(next))->owner + 1) % s->nsched;
++	}
++	rc = spawntimed(s, s->sched[owner], e->module, entry, arg, pid, &e->work, err, nerr);
++	if(rc == 0 && owner != ((NvSched *)e->sched)->index)
++		wakehook(s, -1, owner);
+ 	unlockrt(s);
+ 	return rc;
+ }
+@@ -2136,6 +2176,7 @@
+ 	ulong head;
+ 	int i, victim;
+ 
++	if(ringplacement) return 0;
+ 	r = &s->runtime;
+ 	victim = -1;
+ 	for(i = 0; i < s->nsched; i++){
+--- a/cmd/nervous/main.c
++++ b/cmd/nervous/main.c
+@@ -60,6 +60,20 @@
+  * in content and bench/benchcmp keeps parsing them (it ignores the rows).
+  * "last" live heap in the totals is scheduler 0's; each row has its own.
+  */
++extern int ringplacement, ringprobe;
++
++static int
++ringflag(char *name)
++{
++	char *v;
++	int n;
++
++	v = getenv(name);
++	n = v == nil ? 0 : atoi(v);
++	free(v);
++	return n;
++}
++
+ static void
+ printsched(NvSched *sc)
+ {
+@@ -71,6 +85,7 @@
+ 		sc->stealstaken, sc->stealsgiven, sc->wakessent, sc->wakesrecv, sc->sleeps, sc->sleepns,
+ 		sc->timerwakes, sc->lockacq, sc->lockwaitns,
+ 		sc->collections, sc->gcfailed, sc->lastlivewords);
++	fprint(2, "ringcounts %d %llud %llud %llud\n",sc->index,sc->localmiss,sc->globalmiss,sc->crosssend);
+ 	fprint(2, "stats: locks %d: %llud local, %llud global acquisitions; %llud local, %llud global ns waited\n",
+ 		sc->index, sc->localacq, sc->globalacq, sc->localwaitns, sc->globalwaitns);
+ }
+@@ -320,6 +335,10 @@
+ 		nvmodulefree(m);
+ 		exits("run");
+ 	}
++	ringplacement = ringflag("ringplacement");
++	ringprobe = ringflag("ringprobe");
++	if(ringflag("ringforce")) nvschedsetlocking(sched, 1);
++	for(rc=0; rc<nsched; rc++) sched->sched[rc]->profile = ringprobe == 2;
+ 	Binit(berr, 2, OWRITE);
+ 	io.out = bout;
+ 	io.err = berr;

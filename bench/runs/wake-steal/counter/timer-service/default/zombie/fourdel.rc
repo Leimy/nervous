@@ -1,0 +1,28 @@
+#!/bin/rc
+rfork e
+work=`{pwd}
+cd project || exit directory
+cp $work/fourdel.c . || exit fixture
+6c -Ilib -FTVw -o $work/fourdel.6 fourdel.c || exit compile
+6l -o $work/fourdel $work/fourdel.6 lib/alloc.6 lib/ast.6 lib/lex.6 lib/parse.6 lib/patcompile.6 lib/patbc.6 lib/compile.6 lib/verify.6 lib/pattern.6 lib/process.6 lib/port.6 lib/value.6 lib/vm.6 lib/exec.6 lib/bytecode.6 lib/gc.6 || exit link
+cd $work || exit directory
+./fourdel >fourdel.log >[2=1] &
+parent=$apid
+@{for(i in `{seq 1 100}){
+	if(grep -s '^armed ' fourdel.log) exit ''
+	if(! test -e /proc/$parent) exit child
+	sleep 0.05
+}; exit timeout} || exit readiness
+setpid=`{awk '/^armed /{for(i=2;i<=9;i++)print $i}' fourdel.log}
+if(! ~ $#setpid 8 || ! ~ $parent $setpid(1)) exit pids
+for(p in $setpid) if(! test -e /proc/$p) exit missing
+echo -n interrupt >/proc/$parent/notepg || exit note
+@{for(i in `{seq 1 100}){
+	alive=()
+	for(p in $setpid) if(test -e /proc/$p) alive=($alive $p)
+	if(~ $#alive 0) exit ''
+	sleep 0.02
+}; echo surviving $alive; exit orphan} || exit orphan
+wait $parent
+grep -s '^joined$' fourdel.log || exit join
+echo 'all 4 schedulers and 4 armed timer helpers exited after group DEL' >>fourdel.log

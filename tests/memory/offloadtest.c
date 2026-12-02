@@ -836,10 +836,55 @@ nooffloaddefault(void)
 	print("ok - gcoffload=0 never launches a collector, even under repeated gcstress-forced collection\n");
 }
 
+/* Finish a real collector after idle is committed but before semacquire.
+ * Waiting for the separate retirement credit makes this ordering deterministic. */
+static void
+finishbeforewait(NvScheduler *s, NvSched *sc)
+{
+	sc->beforewait = nil;
+	check(!sc->wakeatvalid && sc->gcoutstanding == 1, "expected collector-only wait");
+	nvschedgchold(s, 0);
+	check(tsemacquire(sc->gcsem, 2000) == 1, "collector failed to retire");
+	sc->gccredits++;
+	check(agetl((Along*)sc->sem) > 0, "collector wake lost before scheduler parked");
+}
+
+static void
+collectorwake(int nsched)
+{
+	NvModule *m;
+	NvLimits l;
+	NvScheduler *s;
+	NvTerm pid;
+	NvExec *e;
+	char err[256];
+
+	m = compile("collectorwake", "fn worker() { x = ${1, 2, 3}; 'done }");
+	limits(&l, 1);
+	s = mallocz(sizeof *s, 1);
+	check(s != nil, "allocate scheduler");
+	check(nvschedinit(s, m, &l, 1, 1000, err, sizeof err) == 0, err);
+	check(nvschedsetnsched(s, nsched, err, sizeof err) == 0, err);
+	check(nvschedspawnroot(s, "worker", nvtuple(&hostheap, nil, 0), &pid, err, sizeof err) == 0, err);
+	e = nvprocat(&s->runtime, nvpidslot(pid))->exec;
+	e->gcstress = 1;
+	nvschedgchold(s, 1);
+	s->sched[0]->beforewait = finishbeforewait;
+	check(nvmachinerun(s, err, sizeof err) == NvSchedDone, err);
+	check(s->sched[0]->beforewait == nil && s->rootstate == NvRootDone, "worker did not resume after collection");
+	check(s->sched[0]->gclaunched == s->sched[0]->gccredits, "unretired collector");
+	nvschedfree(s);
+	free(s);
+	nvmodulefree(m);
+	print("ok - collector wake survives idle commit with %d scheduler(s)\n", nsched);
+}
+
 void
 main(void)
 {
 	nvheapinit(&hostheap, 0);
+	collectorwake(1);
+	collectorwake(2);
 	holdbasic();
 	holddeadline();
 	holdcollectingtimer();

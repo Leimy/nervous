@@ -1,0 +1,32 @@
+// Each client has an ordered block of negative map keys. Slot zero stores
+// the acknowledged prefix. Positive keys retain the legacy global ID space.
+import intmap;
+
+export fn valid(client, seq) {
+    client >= 1 and client <= 2147483647 and seq >= 1 and seq <= 4294967295
+}
+export fn base(client) { 0 - client * 4294967296 }
+export fn key(client, seq) { base(client) + seq }
+export fn is_slot(key) {
+    key < 0 and key >= base(2147483647) and key % 4294967296 != 0
+}
+export fn through(seen, client) {
+    start = base(client);
+    match intmap.get(seen, start) {
+        ${'ok, ${'retired, hi}} => hi - start;
+        'none => 0
+    }
+}
+// Remove only receipts in this client's prefix. floor jumps over holes,
+// including a declaration for a client that has never sent a command.
+fn discard(seen, start, hi) {
+    match intmap.floor(seen, hi) {
+        ${id, _} when id > start => discard(intmap.remove(seen, id), start, id - 1);
+        _ => seen
+    }
+}
+export fn advance(seen, client, seq) {
+    start = base(client);
+    hi = start + seq;
+    intmap.put(discard(seen, start, hi), start, ${'retired, hi})
+}

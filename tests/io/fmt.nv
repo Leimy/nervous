@@ -1,0 +1,23 @@
+import fmt;
+
+fn main() {
+	${'ok, ""} = fmt.bytes("", 'end);
+	${'ok, "% 0 2a -ff"} = fmt.bytes("%% %d %x %x", ${0, ${42, ${-255, 'end}}});
+	${'ok, "-9223372036854775808"} = fmt.bytes("%d", ${-9223372036854775807 - 1, 'end});
+	${'ok, "9223372036854775807"} = fmt.bytes("%d", ${9223372036854775807, 'end});
+	${'ok, <<0:8, 255:8, 37:8>>} = fmt.bytes("%s%c", ${<<0:8, 255:8>>, ${37, 'end}});
+	${'error, 'bad_format} = fmt.bytes("%", 'end);
+	${'error, 'bad_format} = fmt.bytes("%q", 'end);
+	${'error, 'bad_arg} = fmt.bytes("%d", ${1.0, 'end});
+	${'error, 'bad_arg} = fmt.bytes("%c", ${256, 'end});
+	${'error, 'missing_arg} = fmt.bytes("%d", 'end);
+	${'error, 'extra_args} = fmt.bytes("", ${1, 'end});
+	${'error, 'bad_args} = fmt.bytes("%s", 'oops);
+	'ok
+}
+
+fn output(dev) {
+	${'error, 'bad_arg} = fmt.write(dev, "discard %c", ${-1, 'end});
+	'ok = fmt.write(dev, "Day %d: %d, %d\n", ${1, ${186276, ${193050, 'end}}});
+	fmt.write(dev, "%c%s", ${0, ${<<255:8>>, 'end}})
+}

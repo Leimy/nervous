@@ -185,6 +185,11 @@ match(NvHeap *h, NvPattern *p, NvTerm v, NvBindings *b)
 		return 1;
 	case Pvar:
 		return bindvalue(b, p->name, v);
+	case Pfloat: {
+		double d;
+		memmove(&d,&p->ival,sizeof d);
+		return nvtermkind(v)==Vfloat && nvtermfloat(v)==d;
+	}
 	case Pint:
 		return nvtermkind(v) == Vint && nvtermint(v) == p->ival;
 	case Patom:

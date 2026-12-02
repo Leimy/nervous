@@ -1,0 +1,4 @@
+fn sum(i,n,a) { if i > n { a } else { sum(i+1,n,a+i) } }
+fn run(n) { sum(1,n,0) }
+fn near(i,n,a) { if i > n { a } else { near(i+1,n,a-i) } }
+fn control(n) { near(1,n,0) }

@@ -200,6 +200,9 @@ fmtexpr(Biobuf *b, Expr *e, int ind, int outer)
 	paren = p < outer;
 	if(paren) Bputc(b, '(');
 	switch(e->kind){
+	case Efloat:
+		Bprint(b,"%s",e->text);
+		break;
 	case Eint:
 		Bprint(b, "%lld", e->ival);
 		break;

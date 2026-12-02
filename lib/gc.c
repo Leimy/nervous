@@ -103,6 +103,7 @@ forward(Copy *c, NvTerm t, NvTerm *out)
 	switch(NvHdrkind(header)){
 	case Btuple:
 		break;
+	case Bfloat:
 	case Bint:
 		if(n != 1) return NvTermerror;
 		break;

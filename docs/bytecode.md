@@ -17,6 +17,8 @@ end
 
 Constants and functions are numbered in declaration order. Instruction labels are canonical decimal indices and must be contiguous from zero.
 
+`const float 3ff8000000000000` declares 1.5 using sixteen lowercase hexadecimal digits in binary64 bit order. The reader rejects nonfinite constants. The appended term kind 6 identifies floats for `istype`.
+
 ## Instructions
 
 ```text
@@ -26,10 +28,18 @@ tuple dst first count
 jump target
 call dst function-const args
 tailcall function-const args
+recur target count
 return src
 testatom src atom-const fail-target
 testint src int-const fail-target
+testfloat src float-const fail-target
+floatbits dst src
+bitsfloat dst src
 testeq left right fail-target
+testlt left right fail-target
+testle left right fail-target
+testgt left right fail-target
+testge left right fail-target
 testarity src arity fail-target
 getelem dst tuple index
 add dst left right
@@ -73,7 +83,21 @@ fail reason-const
 nop
 ```
 
-`tuple` reads `count` consecutive registers beginning at `first`, in ascending order; it copies element words without traversing them (D061), so it never faults on term depth -- the `NvMaxtermdepth` ceiling is enforced where a term is copied across a process boundary (`send`, `return` from the root frame, `exit`, `spawn`), compared (`testeq`), or printed. `call`, `tailcall`, and `spawn` consume one argument-tuple register. `tailcall` replaces the current frame with the callee's (same caller, same result destination) and does not count against the frame limit; the compiler emits it for every source call in tail position (`semantics.md`, "Functions", and D047), so code following it within the same function is unreachable and is not emitted. `spawn` names a statically resolved function constant and writes its new PID. `self` writes the current PID, `makeref` writes a fresh Ref, and `send` asynchronously copies `message` into a self-contained fragment owned by the receiver's mailbox and writes the sent value.
+`tuple` reads `count` consecutive registers beginning at `first`, in ascending order; it copies element words without traversing them (D061), so it never faults on term depth -- the `NvMaxtermdepth` ceiling is enforced where a term is copied across a process boundary (`send`, `return` from the root frame, `exit`, `spawn`), compared (`testeq`), or printed. `call`, `tailcall`, and `spawn` consume one argument-tuple register. `tailcall` replaces the current frame with the callee's (same caller, same result destination) and does not count against the frame limit; the compiler uses it for tail calls to other functions (`semantics.md`, "Functions", and D047), so code following it within the same function is unreachable and is not emitted. `spawn` names a statically resolved function constant and writes its new PID. `self` writes the current PID, `makeref` writes a fresh Ref, and `send` asynchronously copies `message` into a self-contained fragment owned by the receiver's mailbox and writes the sent value.
+
+Function constants retain symbolic names in the saved module. Module setup resolves call and tailcall targets once. Dispatch uses the cached function index.
+
+For a direct numeric ordering condition in an `if`, the compiler evaluates both operands once, left to right, and emits `testlt`, `testle`, `testgt` or `testge`. The instruction falls through on true and jumps to its target on false. It writes no register. It uses the same integer and binary64 ordering as the value-producing comparison, including exact comparison between integers and floats. A nonnumeric operand faults with `badarith` after one reduction.
+
+A successful ordering branch costs two reductions. If only one remains in the quantum, the actor yields after comparing and pays for the branch on resumption before executing either arm. Tracing prints the instruction once. Existing saved modules with a separate comparison and atom test still execute. Reading the new opcodes requires an updated VM.
+
+Direct `if` conditions using `==` or `!=` evaluate both operands once, left to right, and branch with the existing `testeq` instruction. For `!=` its mismatch edge enters the then arm. Two immediate integers can be compared inside the backedge interpreter, charging one traversal visit. Other operands use the existing type-sensitive structural equality and traversal limits. Equality in value position still produces a boolean atom. A general condition also tests for `'false` and faults with `match_fail` for other values.
+
+A direct self-tail call of arity `n` evaluates its arguments left to right and assigns registers 1 through `n` simultaneously. The compiler can also place small integer literals immediately after the arguments in registers that it initializes once, after unpacking the entry tuple. It selects these literals from the arguments of direct self-tail calls, including binary operands and folded negative literals. This optimization applies to a single-clause function whose direct self-tail calls all have its declared arity. Boxed integer and float loads stay at their evaluation sites.
+
+`recur target count` retains registers 1 through `count`, clears every other frame register and jumps to `target`. The count includes any preserved constants. The verifier requires every retained register to be initialized, and only those registers are available at the jump target. A backedge costs one reduction. The entry loads each cost one reduction when executed.
+
+At a backward jump or direct self-tail call, the interpreter can continue through nonallocating integer, move and control instructions in the current frame. It stops at the quantum boundary or before an instruction requiring the ordinary executor. Both paths charge the same reductions for a given module. Tracing continues to report every instruction. The compiler can put the final arithmetic result directly in its argument slot when all earlier arguments have been evaluated and none still needs the old slot.
 
 `recvbegin` starts at the oldest mailbox message; `recvnext` advances past the current candidate. Both write the candidate (or atom `'undefined`) and a `'true`/`'false` found flag, so both destinations are initialized on every path. Since D064 the candidate is a term referring to the message's mailbox fragment in place, not a copy; `recvtake` consumes the current candidate after compiled pattern tests succeed and adopts its fragment into the process heap, so terms bound from it stay valid.
 
@@ -81,7 +105,7 @@ Binary allocation is subject to the same word budget (`maxheap`) as tuple alloca
 
 `recvdeadline` evaluates `duration` once and arms one absolute deadline (D048-D051); `'infinity` arms nothing. `recvwaitdeadline` blocks and resumes at `retry-target` like `recvwait` when no deadline is armed or it has not expired, but falls through to the next instruction, unlike `recvwait`, when the armed deadline has already expired; that fallthrough begins the receive's timeout body.
 
-`guard` enters guard mode (D060): until the matching `guardend`, any fault the executing instruction would raise instead transfers control to `fail-target` and leaves guard mode; `guardend` leaves it normally. Guard mode is one field of the execution state, not a stack, and a quantum boundary inside a guard preserves it. `istype` writes `'true` to `dst` if `src` holds a term of `kind` (an immediate: 0 integer, 1 atom, 2 tuple, 3 pid, 4 ref, 5 binary, the `nvtermkind` numbering in `include/nvvm.h`) and `'false` otherwise; it never faults.
+`guard` enters guard mode (D060): until the matching `guardend`, any fault the executing instruction would raise instead transfers control to `fail-target` and leaves guard mode; `guardend` leaves it normally. Guard mode is one field of the execution state, not a stack, and a quantum boundary inside a guard preserves it. `istype` writes `'true` to `dst` if `src` holds a term of `kind` (an immediate: 0 integer, 1 atom, 2 tuple, 3 pid, 4 ref, 5 binary, 6 float, the `nvtermkind` numbering in `include/nvvm.h`) and `'false` otherwise; it never faults.
 
 `print` and `eprint` write `value` to host stdout and stderr respectively, rendered by the same term formatting used elsewhere (D053-D057), and write the atom `'ok` to `dst` on success; a write failure faults the process with `io_error` rather than producing a result.
 
@@ -89,7 +113,7 @@ Binary allocation is subject to the same word budget (`maxheap`) as tuple alloca
 
 Matching walks a subject binary (D077): `bintestbinary` jumps to `fail-target` if `src` is not a binary, otherwise records `src` as the match subject and sets the byte position to 0. `binintget` decodes `width` bytes at the position into an integer written to `dst`; `binbinget` extracts `size` bytes into a fresh binary written to `dst`; `binremget` takes all remaining bytes, possibly zero, into `dst`; all three advance the position. `binintget` and `binbinget` jump to `fail-target` on a mismatch -- fewer bytes than needed, or for `binbinget` a non-integer, negative or too-large `size` -- and `binend` jumps to `fail-target` unless every byte was consumed. Mismatches are clause failures, never faults; the only matching faults are a segment copy that cannot allocate (`system_limit`/`out_of_memory`) and `bad_binary` when a matching op runs with no valid subject. The verifier does not track the subject across instructions, so the executor checks it on every matching op; only malformed bytecode reaches that fault. Each matching allocation is reserved before the instruction runs like a construction's (D079).
 
-Process and I/O instructions fault with `bad_process_context` outside a scheduler host (or any host that does not install the corresponding callback). Arithmetic operands must be integers and use checked 64-bit semantics. Ordering is defined for integers and writes atom `'true` or `'false`. All targets are absolute instruction indices in the current function.
+Process and I/O instructions fault with `bad_process_context` outside a scheduler host (or any host that does not install the corresponding callback). Integer arithmetic uses checked 64-bit semantics. A float operand selects binary64 arithmetic for addition, subtraction, multiplication and division. Remainder requires integers. Ordering accepts all numeric pairs and writes atom `'true` or `'false`. All targets are absolute instruction indices in the current function.
 
 Reduction accounting (D030, amended by D080). Every dispatched instruction consumes one reduction. Instructions that traverse a term -- `testeq` (structural equality), `print`/`eprint` (formatting), `return` from the root frame and `exit` (the result/reason fragment copy), and `spawn` (the argument copy into the child heap) -- additionally consume one reduction per `NvWorkunit` (8) nodes visited, whole units charged after the instruction with the remainder carried to the next. A traversal over an independently built shared graph visits exponentially many nodes for linearly many objects, so this is what lets a quantum bound such an instruction's share of the scheduler; the count is exact and deterministic, not timed. `send` is not charged: its copy is already bounded by `maxmessage`. A host may also install a per-traversal visit ceiling (`nvschedsetworklimit`, `nervous -w`); a traversal that would exceed it faults `system_limit` having allocated nothing (`print` first emits a `<limit>` marker and closes the value so output stays well-formed), exactly as the `NvMaxtermdepth` ceiling does.
 
@@ -101,7 +125,7 @@ D071 additionally verifies guard regions before register-flow analysis, includin
 
 Every ordinary branch preserves the active guard identity. Only falling through `guard` enters its body, and only falling through `guardend` leaves it normally. Branches within a guard may target its own `guardend`; branches from outside may target the `guard` instruction or skip the entire region, but must not enter its body or close. A guard's exceptional failure target must be outside every active region; it may be another `guard` instruction. Loops entirely within a region are permitted in raw bytecode. These checks protect the execution-wide failure target from being carried into another frame and keep the failure edges used by register-flow analysis sound.
 
-`loadk`, `move`, `tuple`, `call`, `getelem`, arithmetic, ordering, `self`, `makeref`, `send`, `spawn`, `monitor`, `spawn_monitor`, `demonitor`, `print`, `eprint`, `istype`, `binalloc`, `binappint`, `binappbin`, `binappend`, `binintget`, `binbinget`, and `binremget` initialize their destination. `binintget` and `binbinget` write their destination only on their fallthrough, so their fail-target edge carries the state from before the instruction. `guard` has two successors, its fallthrough and its fail target; one edge from the `guard` itself is sufficient for definite initialization because registers are only ever set, so the set live at the `guard` is a subset of the set live at any instruction in the guarded region. `recvbegin` and `recvnext` initialize both distinct destination registers. `send` reads its PID and message registers; `spawn` reads its argument-tuple register; `exit` reads its reason register; `print` and `eprint` read their value register. Tests read their inputs and branch to the next instruction on success or the explicit failure target on failure. `recvwait` transfers to its retry target after wakeup; `recvwaitdeadline` has two successors, its retry target and its ordinary fallthrough into the timeout body, and both are checked. `jump`, `recvwait`, `return`, `tailcall`, `exit`, and `fail` have no fallthrough. `istype`'s kind operand must name a real term kind.
+`loadk`, `move`, `tuple`, `call`, `getelem`, arithmetic, ordering, `self`, `makeref`, `send`, `spawn`, `monitor`, `spawn_monitor`, `demonitor`, `print`, `eprint`, `istype`, `binalloc`, `binappint`, `binappbin`, `binappend`, `binintget`, `binbinget`, and `binremget` initialize their destination. `binintget` and `binbinget` write their destination only on their fallthrough, so their fail-target edge carries the state from before the instruction. `guard` has two successors, its fallthrough and its fail target; one edge from the `guard` itself is sufficient for definite initialization because registers are only ever set, so the set live at the `guard` is a subset of the set live at any instruction in the guarded region. `recvbegin` and `recvnext` initialize both distinct destination registers. `send` reads its PID and message registers; `spawn` reads its argument-tuple register; `exit` reads its reason register; `print` and `eprint` read their value register. Tests read their inputs and branch to the next instruction on success or the explicit failure target on failure. `recvwait` transfers to its retry target after wakeup; `recvwaitdeadline` has two successors, its retry target and its ordinary fallthrough into the timeout body, and both are checked. `recur`, `jump`, `recvwait`, `return`, `tailcall`, `exit`, and `fail` have no fallthrough. `istype`'s kind operand must name a real term kind.
 
 Function entry initializes X0 with the semantic argument tuple; all other X registers begin uninitialized. Calls and tail calls place their argument-tuple register in the callee's X0. All initialized X registers are conservatively roots at call and allocation safe points.
 
@@ -114,3 +138,9 @@ Function entry initializes X0 with the semantic argument tuple; all other X regi
 `demonitor dst ref` reads an initialized Ref register and writes the boolean cancellation result to dst. It requires a scheduler host, consumes one ordinary instruction reduction and is forbidden in guards. See D094 for the race with target exit.
 
 M16 permits `module.function` in function declarations and function constants. Each component uses the existing identifier grammar. Atom constants keep the original grammar. The artifact contains all imported code.
+
+## Counted integer loops
+
+During verification the runtime recognizes a continuing arm guarded by an integer upper bound and ending in direct self-recursion. The current engine handles unit-increment loops that accumulate the index or the index squared modulo an invariant divisor. The descriptor records verified register roles and the loop header. Only scratch registers discarded by the backedge can serve as temporaries.
+
+The scheduler executes complete small-integer iterations within the remaining quantum. The sum costs six reductions per iteration and the squared residue costs eight. At the header it restores exactly the registers produced by recur. Partial iterations, unsupported values and arithmetic that may require boxing return to instruction dispatch. Tracing retains individual instructions. The assembly format is unchanged. Set nervous_disableloops=1 for a scheduler-backed CLI comparison with ordinary dispatch.

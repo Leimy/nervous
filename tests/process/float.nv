@@ -1,0 +1,40 @@
+import dist_wire;
+
+fn classify(-1.25) { 'literal }
+fn classify(x) when is_float(x) and x > 0 { 'positive }
+fn classify(_) { 'other }
+fn churn(0,x) { x }
+fn churn(n,x) { churn(n-1,x+0.25) }
+fn worker(parent,x) { parent ! ${'value,churn(64,x)} }
+
+fn main(x) {
+    2 = 5/2;
+    2.5 = 5/2.0;
+    'true = is_float(1E3);
+    'false = 1 == 1.0;
+    'true = 9007199254740993 > 9007199254740992.0;
+    'true = -9007199254740992.0 > -9007199254740993;
+    'literal = classify(-1.25);
+    'positive = classify(0.5);
+    'other = classify(1);
+    y = x*2 - 2.5;
+    -1.25 = -x;
+    'true = is_float(y);
+    'false = is_int(y);
+    'true = 0.0 == -0.0;
+    ${-0.0,1.25} = dist_wire.decode(dist_wire.encode(${-0.0,x}));
+    <<12:8,63:8,244:8,0:32,0:16>> = dist_wire.encode(x);
+    1 = float_bits(5e-324);
+    9218868437227405311 = float_bits(1.7976931348623157e308);
+    1 = float_bits(bits_float(1));
+    p = spawn worker(self,x);
+    receive { ${'value,v} when is_float(v) => 17.25 = v };
+    z = dist_wire.decode(dist_wire.encode(-0.0));
+    'true = float_bits(z) < 0;
+    'ok
+}
+fn zero() { 1.0 / -0.0 }
+fn overflow() { 1e308 * 10.0 }
+fn remainder() { 1.5 % 1 }
+fn nonfinite() { bits_float(9218868437227405312) }
+fn badwire() { dist_wire.decode(<<12:8,9218868437227405312:64>>) }

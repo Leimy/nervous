@@ -1,0 +1,33 @@
+full median ms 529.036
+direct median ms 421.072
+order median ms 181.278
+stub median ms 27.329
+remainder median ms 2907.209
+difference median ms 2887.249
+real median ms 7.037
+oracle median ms 5.05
+full minus stub, normalized ms: 502.376 [498.932, 509.046]; 16/16 positive
+full minus direct, normalized ms: 109.522 [103.678, 123.626]; 16/16 positive
+direct minus order, normalized ms: 235.508 [225.202, 245.200]; 16/16 positive
+full minus order, normalized ms: 348.894 [344.041, 352.773]; 16/16 positive
+real minus oracle, normalized ms: 1.982 [1.965, 2.000]; 16/16 positive
+remainder minus difference, normalized ms: -4.034 [-9.221, 8.699]; 7/16 positive
+full median ms 544.669
+direct median ms 427.15
+immediate median ms 395.887
+order median ms 182.342
+extra_rem median ms 751.184
+extra_sub median ms 727.946
+full minus direct, normalized ms: 116.949 [113.107, 124.791]; 12/12 positive
+direct minus immediate, normalized ms: 33.623 [25.374, 41.554]; 12/12 positive
+immediate minus order, normalized ms: 213.747 [203.406, 222.806]; 12/12 positive
+full minus order, normalized ms: 360.655 [356.376, 372.411]; 12/12 positive
+extra_rem minus full, normalized ms: 25.643 [24.829, 26.333]; 12/12 positive
+extra_sub minus full, normalized ms: 22.567 [21.638, 23.554]; 12/12 positive
+extra_rem minus extra_sub, normalized ms: 2.990 [2.020, 3.751]; 12/12 positive
+remainder median ms 3068.488
+difference median ms 3075.137
+skip median ms 2991.24
+remainder minus difference, normalized ms: -0.525 [-6.803, 7.060]; 5/12 positive
+difference minus skip, normalized ms: 17.555 [6.238, 26.523]; 10/12 positive
+remainder minus skip, normalized ms: 21.180 [5.953, 31.072]; 10/12 positive

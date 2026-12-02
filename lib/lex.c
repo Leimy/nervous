@@ -226,16 +226,49 @@ lexnext(Lexer *l)
 	}
 	if(c == '"' && !l->compat) return quoted(l,p,line,col);
 	if(isdigit(c)){
-		v = c-'0';
-		while(isdigit(peek(l))){
-			c = get(l);
-			if(v > ((uvlong)0x7FFFFFFFFFFFFFFFULL - (c-'0'))/10){
-				snprint(l->err, sizeof l->err, "integer literal overflow");
-				return tok(l, Tbad, line, col);
-			}
-			v = v*10 + c-'0';
+		int real;
+		long i;
+		double d;
+		char *end;
+
+		while(isdigit(peek(l))) get(l);
+		real = peek(l)=='.' && l->p+1<l->n && isdigit((uchar)l->src[l->p+1]);
+		if(real){
+			get(l);
+			while(isdigit(peek(l))) get(l);
 		}
-		t = tok(l, Tint, line, col);
+		if(peek(l)=='e' || peek(l)=='E'){
+			real = 1;
+			get(l);
+			if(peek(l)=='+' || peek(l)=='-') get(l);
+			if(!isdigit(peek(l))){
+				snprint(l->err,sizeof l->err,"missing exponent digits");
+				return tok(l,Tbad,line,col);
+			}
+			while(isdigit(peek(l))) get(l);
+		}
+		if(real){
+			t = tok(l,Tfloat,line,col);
+			t.text = copytext(l,p);
+			d = strtod(t.text,&end);
+			if(*end || isInf(d,0) || isNaN(d)){
+				tokenfree(&t);
+				snprint(l->err,sizeof l->err,"float literal out of range");
+				return tok(l,Tbad,line,col);
+			}
+			memmove(&t.ival,&d,sizeof d);
+			return t;
+		}
+		v = 0;
+		for(i=p; i<l->p; i++){
+			c = l->src[i]-'0';
+			if(v > (0x7FFFFFFFFFFFFFFFULL-c)/10){
+				snprint(l->err,sizeof l->err,"integer literal overflow");
+				return tok(l,Tbad,line,col);
+			}
+			v = 10*v+c;
+		}
+		t = tok(l,Tint,line,col);
 		t.ival = v;
 		return t;
 	}
@@ -313,7 +346,7 @@ tokname(int k)
 		"and", "or", "not", "when",
 		"<<", ">>",
 		"{", "}", "(", ")", ",", ";", ":", "=>", "=", "!", "==", "!=", "<", "<=", ">", ">=",
-		"+", "-", "*", "/", "%", "${", "#{", "comment", ".", "string",
+		"+", "-", "*", "/", "%", "${", "#{", "comment", ".", "string", "float",
 	};
 	if(k == Tbad) return "invalid token";
 	if(k < 0 || k >= nelem(n)) return "token";

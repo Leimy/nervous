@@ -1,0 +1,260 @@
+// Read /value; /ctl accepts a signed decimal assignment or "add N" at offset zero.
+import ninep;
+import tcp;
+import fmt;
+import decimal;
+import counterlog;
+import counterseq;
+import intmap;
+import port;
+
+fn line(data) {
+    n = port.packet_size(data) - 1;
+    match data {
+        <<text:n/binary, 10:8>> => text;
+        _ => data
+    }
+}
+fn number(data) {
+    match decimal.parse(data) {
+        ${'ok, n} => ${'ok, n};
+        ${'error, 'overflow} => ${'error, "counter overflow"};
+        _ => ${'error, "expected a signed decimal integer"}
+    }
+}
+// A checked sum that overflows fails the guard and selects the next clause.
+fn add(n, delta) when is_int(n + delta) { ${'ok, n + delta} }
+fn add(_, _) { ${'error, "counter overflow"} }
+fn operand(id, kind, arg) {
+    match number(arg) {
+        ${'ok, n} => ${'ok, id, ${kind, n}};
+        err => err
+    }
+}
+fn command(id, <<97:8, 100:8, 100:8, 32:8, arg/binary>>) { operand(id, 'add, arg) }
+fn command(id, arg) { operand(id, 'set, arg) }
+
+// Return a positive decimal token and its unconsumed delimiter/suffix.
+fn digits(<<c:8, tail/binary>>, input, n) when c >= 48 and c <= 57 and n < 19 {
+    digits(tail, input, n + 1)
+}
+fn digits(rest, input, n) when n > 0 {
+    <<token:n/binary, _/binary>> = input;
+    match decimal.parse(token) {
+        ${'ok, id} when id > 0 => ${id, rest};
+        _ => 'invalid
+    }
+}
+fn digits(_, _, _) { 'invalid }
+fn token(input) { digits(input, input, 0) }
+fn bad_id() { ${'error, "invalid operation ID"} }
+fn parse(<<111:8, 112:8, 32:8, rest/binary>>) {
+    match token(rest) {
+        ${id, <<32:8, cmd/binary>>} => command(id, cmd);
+        ${client, <<58:8, tail/binary>>} => match token(tail) {
+            ${seq, <<32:8, cmd/binary>>} =>
+                if counterseq.valid(client, seq) { command(counterseq.key(client, seq), cmd) }
+                else { bad_id() };
+            _ => bad_id()
+        };
+        _ => bad_id()
+    }
+}
+fn parse(<<100:8, 111:8, 110:8, 101:8, 32:8, rest/binary>>) {
+    match token(rest) {
+        ${client, <<32:8, 116:8, 104:8, 114:8, 111:8, 117:8, 103:8, 104:8, 32:8, tail/binary>>} =>
+            match token(tail) {
+                ${seq, <<>>} => if counterseq.valid(client, seq) { ${'done, client, seq} }
+                    else { bad_id() };
+                _ => bad_id()
+            };
+        _ => bad_id()
+    }
+}
+fn parse(<<114:8, 101:8, 116:8, 105:8, 114:8, 101:8, 32:8, digits/binary>>) {
+    match token(digits) {
+        ${id, <<>>} => ${'retire, id};
+        _ => bad_id()
+    }
+}
+fn parse(data) { command('none, data) }
+
+fn evaluate(_, ${'set, n}) { ${'ok, n} }
+fn evaluate(value, ${'add, n}) { add(value, n) }
+fn record(seen, 'none, _, _) { seen }
+fn record(seen, id, cmd, outcome) { intmap.put(seen, id, ${cmd, outcome}) }
+fn prior(_, 'none) { 'none }
+fn prior(seen, id) {
+    match intmap.floor(seen, id) {
+        ${_, ${'retired, hi}} when id <= hi => 'retired;
+        ${id, receipt} => ${'ok, receipt};
+        _ => 'none
+    }
+}
+
+// The entry at id is a live receipt. Merge only immediately adjacent
+// retired ranges. Subtracting from the positive endpoints avoids overflow.
+fn retire_receipt(seen, id) {
+    lo = match intmap.floor(seen, id - 1) {
+        ${first, ${'retired, end}} when end == id - 1 => first;
+        _ => id
+    };
+    tree = if lo == id { seen } else { intmap.remove(seen, id) };
+    if id < 9223372036854775807 {
+        match intmap.get(tree, id + 1) {
+            ${'ok, ${'retired, hi}} => intmap.put(intmap.remove(tree, id + 1), lo, ${'retired, hi});
+            _ => intmap.put(tree, lo, ${'retired, id})
+        }
+    } else { intmap.put(tree, lo, ${'retired, id}) }
+}
+
+// Retiring an ID changes retry metadata only. Record the transition before
+// acknowledging it, just as for the original command.
+fn update(state, ${'error, why}, _) { ${state, ${'error, why}} }
+fn update(state, ${'done, client, seq}, journal) {
+    ${value, version, seen} = state;
+    if seq <= counterseq.through(seen, client) { ${state, 'ok} } else {
+        if journal != 'none { counterlog.done(journal, client, seq) } else { 'ok };
+        ${${value, version, counterseq.advance(seen, client, seq)}, 'ok}
+    }
+}
+fn update(state, ${'retire, id}, journal) {
+    ${value, version, seen} = state;
+    match prior(seen, id) {
+        'retired => ${state, 'ok};
+        'none => ${state, ${'error, "unknown operation ID"}};
+        ${'ok, _} => {
+            if journal != 'none { counterlog.retire(journal, id) } else { 'ok };
+            ${${value, version, retire_receipt(seen, id)}, 'ok}
+        }
+    }
+}
+fn update(state, ${'ok, id, cmd}, journal) {
+    ${value, version, seen} = state;
+    match prior(seen, id) {
+        'retired => ${state, ${'error, "operation ID retired"}};
+        ${'ok, ${cmd, outcome}} => ${state, outcome};
+        ${'ok, _} => ${state, ${'error, "operation ID conflict"}};
+        'none => {
+            result = evaluate(value, cmd);
+            // A keyed rejection is also a receipt. A failed append stops
+            // this actor before it can acknowledge or issue another write.
+            if journal != 'none and (id != 'none or is_success(result)) {
+                counterlog.append(journal, id, cmd)
+            } else { 'ok };
+            match result {
+                ${'ok, next} =>
+                    ${${next, (version + 1) % 4294967296, record(seen, id, cmd, 'ok)}, 'ok};
+                err => ${${value, version, record(seen, id, cmd, err)}, err}
+            }
+        }
+    }
+}
+fn is_success(${'ok, _}) { 'true }
+fn is_success(_) { 'false }
+
+fn recover(fd, state, offset) {
+    match counterlog.next(fd) {
+        'eof => state;
+        'incomplete => { counterlog.resume(fd, offset); state };
+        ${'snapshot, checkpoint, size} when offset == 0 => recover(fd, checkpoint, size);
+        ${'done, client, seq} => {
+            ${_, _, seen} = state;
+            if seq <= counterseq.through(seen, client) { exit 'invalid_counter_journal } else {
+                ${next, _} = update(state, ${'done, client, seq}, 'none);
+                recover(fd, next, offset + 25)
+            }
+        };
+        ${'retire, id} => {
+            ${_, _, seen} = state;
+            match prior(seen, id) {
+                ${'ok, _} => {
+                    ${next, _} = update(state, ${'retire, id}, 'none);
+                    recover(fd, next, offset + 25)
+                };
+                _ => exit 'invalid_counter_journal
+            }
+        };
+        'unsealed => exit 'invalid_counter_journal;
+        ${'ok, id, cmd} => {
+            ${_, _, seen} = state;
+            if prior(seen, id) != 'none { exit 'invalid_counter_journal } else {
+                ${next, _} = update(state, ${'ok, id, cmd}, 'none);
+                recover(fd, next, offset + 25)
+            }
+        };
+        _ => exit 'invalid_counter_journal
+    }
+}
+
+fn snapshot(value, version) {
+    ${'ok, data} = fmt.bytes("%d\n", ${value, 'end});
+    ${'ok, version, data}
+}
+fn write_ctl("checkpoint", state, 'none, journal) {
+    ${state, journal, ${'error, "checkpoint requires a state directory"}}
+}
+fn write_ctl("checkpoint", state, files, journal) {
+    ${state, counterlog.compact(files, journal, state), 'ok}
+}
+fn write_ctl(data, state, _, journal) {
+    ${next, outcome} = update(state, parse(data), journal);
+    ${next, journal, outcome}
+}
+
+fn counter(state, ownerwatch, files, journal) {
+    ${value, version, _} = state;
+    receive {
+        ${'ninep, from, ref, ${"value", 'snapshot}} => {
+            from ! ${ref, snapshot(value, version)};
+            counter(state, ownerwatch, files, journal)
+        };
+        ${'ninep, from, ref, ${"ctl", 'snapshot}} => {
+            from ! ${ref, ${'ok, version, ""}};
+            counter(state, ownerwatch, files, journal)
+        };
+        ${'ninep, from, ref, ${"ctl", ${'write, 0, bytes}}} => {
+            ${next, log, outcome} = write_ctl(line(bytes), state, files, journal);
+            ${_, v, _} = next;
+            reply = if outcome == 'ok { ${'ok, v, ""} } else { outcome };
+            from ! ${ref, reply};
+            counter(next, ownerwatch, files, log)
+        };
+        ${'ninep, from, ref, ${"ctl", ${'write, _, _}}} => {
+            from ! ${ref, ${'error, "write at offset zero"}};
+            counter(state, ownerwatch, files, journal)
+        };
+        ${'down, ownerwatch, _, _, _} => 'ok
+    }
+}
+fn start(owner, files) {
+    watch = monitor(owner);
+    empty = ${0, 0, intmap.new()};
+    ${journal, state} = if files == 'none { ${'none, empty} } else {
+        fd = counterlog.open_journal(files);
+        ${fd, recover(fd, empty, 0)}
+    };
+    owner ! ${'ready, self};
+    counter(state, watch, files, journal)
+}
+fn serve_tree(${'tcp, address, output}, files, tree) {
+    ninep.serve_tcp(files, address, tree, output)
+}
+fn serve_tree(peer, _, tree) { ninep.serve_files(peer, tree) }
+fn serve(files, endpoint) {
+    ${actor, watch} = spawn_monitor start(self, files);
+    receive {
+        ${'ready, actor} => {
+            ctl = ${"ctl", 'writeonly, actor, 'end};
+            serve_tree(endpoint, files, ${"value", 'readonly, actor, ctl})
+        };
+        ${'down, watch, actor, _, reason} => exit reason
+    }
+}
+fn main(files, peer) { serve(files, peer) }
+fn main(peer) { serve('none, peer) }
+
+fn listen(input, output, files) {
+    ${'ok, address} = tcp.readaddress(input);
+    serve(files, ${'tcp, address, output})
+}

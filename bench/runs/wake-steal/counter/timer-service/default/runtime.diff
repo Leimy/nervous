@@ -1,0 +1,202 @@
+--- a/include/nvsched.h
++++ b/include/nvsched.h
+@@ -217,6 +217,12 @@
+ 	uvlong execns;		/* includes host callbacks and nested spawn time */
+ 	uvlong gcns;		/* demand + idle collection, excludes startup */
+ 	uvlong spawnns;		/* all spawn attempts; overlaps execns for bytecode spawn */
++	/* Cold state for the lazy timer helper. The owner arms and joins it.
++	 * The helper posts sem after claiming an expired absolute deadline. */
++	Avlong timerdue;
++	Along timersleeping;
++	long timerrequest, timerdone, timerready;
++	int timerpid, timerfailed;
+ };
+ 
+ /*
+@@ -354,7 +360,7 @@
+  * The NvScheduler and everything it points at must be malloc'd: a
+  * forked proc shares data and heap but not the caller's stack. Root
+  * outcome is in rootstate/rootvalue as after an nvschedstep loop. At
+- * nsched == 1 nothing is forked and the result is what the nvschedstep
++ * nsched == 1 the caller runs the scheduler and the result is what the nvschedstep
+  * loop would have produced. nvmachineinterrupt, callable from a note
+  * handler, makes a running machine stop with NvSchedError "interrupted".
+  */
+--- a/lib/sched.c
++++ b/lib/sched.c
+@@ -1866,7 +1866,7 @@
+ 			return NvSchedProgress;
+ 		}
+ 	}
+-	if(multi || (machine && sc->gcoutstanding != 0)){
++	if(multi || (machine && (sc->gcoutstanding != 0 || s->clock.now == prodnow))){
+ 		sc->wakeat = earliest;
+ 		sc->wakeatvalid = havedeadline;
+ 		unlocklocal(s, sc);
+@@ -2220,15 +2220,129 @@
+ 			return 0;
+ 	}
+ 	return 1;
++}
++
++/* One reusable timer proc per scheduler that actually parks with a deadline.
++ * Only the owner changes the request. The helper may clear it on expiry.
++ * Zero disarms it; Timerquit requests final retirement. */
++#define Timerquit (~0ULL)
++static QLock timerinitlock;
++static void **timerlabel;  /* one libc private slot, distinct contents per proc */
++
++static void
++timernote(void *ureg, char *msg)
++{
++	if(strcmp(msg, "nervous timer") != 0)
++		noted(strcmp(msg, "interrupt") == 0 ? NCONT : NDFLT);
++	if(*timerlabel != nil)
++		notejmp(ureg, *timerlabel, 1);
++	noted(NCONT);
++}
++
++/* Install the jump target before advertising sleep. A rearm before the
++ * final comparison is seen in timerdue; a note after it skips the sleep,
++ * including the interval before entering the syscall. No locks here. */
++static void
++timersleep(NvSched *sc, uvlong due, long ms)
++{
++	jmp_buf label;
++
++	if(setjmp(label) == 0){
++		*timerlabel = label;
++		aswapl(&sc->timersleeping, 1);
++		if(agetv(&sc->timerdue) == due)
++			sleep(ms);
++	}
++	*timerlabel = nil;
++	aswapl(&sc->timersleeping, 0);
++}
++
++static void
++timerproc(NvSched *sc)
++{
++	uvlong due, now, ms;
++
++	*timerlabel = nil;
++	sc->timerfailed = notify(timernote) < 0;
++	semrelease(&sc->timerready, 1);
++	if(!sc->timerfailed)
++		for(;;){
++			due = agetv(&sc->timerdue);
++			if(due == Timerquit)
++				break;
++			if(due == 0){
++				semacquire(&sc->timerrequest, 1);
++				continue;
++			}
++			now = clockns();
++			if(now < due){
++				ms = 1 + (due-now-1)/1000000;
++				timersleep(sc, due, ms > 60000 ? 60000 : ms);
++			}else if(acasv(&sc->timerdue, due, 0))
++				semrelease(sc->sem, 1);
++		}
++	semrelease(&sc->timerdone, 1);
++	_exits(nil);
++}
++
++static int
++starttimer(NvSched *sc)
++{
++	int pid;
++
++	qlock(&timerinitlock);
++	if(timerlabel == nil)
++		timerlabel = privalloc();
++	qunlock(&timerinitlock);
++	if(timerlabel == nil)
++		return -1;
++	pid = rfork(RFPROC|RFMEM|RFNOWAIT|RFNOTEG);
++	if(pid == 0)
++		timerproc(sc);
++	sc->timerpid = pid;
++	if(pid < 0)
++		return -1;
++	while(semacquire(&sc->timerready, 1) < 0)
++		;
++	return sc->timerfailed ? -1 : 0;
+ }
+ 
++static void
++settimer(NvSched *sc, uvlong due)
++{
++	uvlong old;
++
++	old = aswapv(&sc->timerdue, due);
++	if(old == due)
++		return;
++	if(agetl((Along*)&sc->timerrequest) == 0)
++		semrelease(&sc->timerrequest, 1);
++	if(due == Timerquit || (due != 0 && (old == 0 || due < old)))
++		while(agetl(&sc->timersleeping) && postnote(PNPROC, sc->timerpid, "nervous timer") < 0)
++			sleep(1);
++}
++
++static void
++jointimer(NvSched *sc)
++{
++	if(sc->timerpid <= 0)
++		return;
++	settimer(sc, Timerquit);
++	while(semacquire(&sc->timerdone, 1) < 0)
++		;
++	while(semacquire(&sc->timerrequest, 0) > 0)
++		;
++	aswapv(&sc->timerdue, 0);
++	sc->timerpid = 0;
++}
++
+ /* D085's recheck + set-idle + semaphore protocol remains one all-shard
+  * transaction. No partially enqueued process or lost wake window is added. */
+ static void
+ idle(NvScheduler *s, NvSched *sc)
+ {
+-	uvlong start, bit;
+-	ulong ms, slot;
++	uvlong start, bit, due;
++	ulong slot;
+ 	int rc, i;
+ 
+ 	bit = 1ULL<<sc->index;
+@@ -2271,13 +2385,24 @@
+ 		unlockrt(s);
+ 		return;
+ 	}
+-	ms = sc->wakeatvalid ? deadlinems(s, sc->wakeat) : 0;
++	due = 0;
++	if(sc->wakeatvalid){
++		due = sc->wakeat;
++		if(s->clock.now != prodnow)
++			due = clockns() + 1000000ULL * deadlinems(s, sc->wakeat);
++	}
+ 	sc->sleeps++;
+ 	unlockrt(s);
++	if(due && sc->timerpid <= 0 && starttimer(sc) < 0){
++		stopmachine(s, NvStopError, "cannot start deadline timer");
++		return;
++	}
++	if(sc->timerpid > 0)
++		settimer(sc, due);
+ 	if(sc->beforewait != nil)
+ 		sc->beforewait(s, sc);
+ 	start = clockns();
+-	rc = ms ? tsemacquire(sc->sem, ms) : semacquire(sc->sem, 1);
++	rc = semacquire(sc->sem, 1);
+ 	sc->sleepns += clockns()-start;
+ 	lockrt(s, sc);
+ 	clearidle(s, sc->index);
+@@ -2306,6 +2431,7 @@
+ 		}
+ 		idle(s, sc);
+ 	}
++	jointimer(sc);
+ 	if(gcdrain(s, sc, err, sizeof err) < 0){
+ 		lockrt(s, sc);
+ 		aswapl(&s->stopping, NvStopError);

@@ -1,0 +1,35 @@
+#!/bin/rc
+rfork e
+root=$1
+tmp=$2
+mode=$3
+mkdir $tmp && cd $tmp && mkdir state mnt || exit setup
+awk '$3=="4u"{printf "%s!0",$1; exit}' /net/ipselftab >address
+test -s address || exit no-local-ipv4
+rc -c 'rfork s && cat /proc/$pid/noteid >group && cd $root && exec rc examples/counter9p.rc -tcp $tmp/state' <address >bound >[2]server.log &
+server=$apid
+for(delay in 0.02 0.05 0.1 0.2 0.5 1 2 3){
+	if(! test -s bound && test -e /proc/$server) sleep $delay
+}
+fn probe {
+	test -s bound || exit no-listener
+	if(~ $"mode deadline admission backlog overflow) $root/tests/io/ninepsessions $mode
+	if not $root/tests/io/ninepsessions tcp!^`{cat bound}
+}
+@{probe}
+result=$status
+if(test -e /proc/$server){
+	group=`{cat group}
+	if(~ $group `{cat /proc/$pid/noteid}) exit shared-note-group
+	~ `{cat /proc/$server/noteid} $group || exit test-note-group
+	echo -n interrupt >/proc/$server/notepg || exit stop
+}
+wait $server
+if(! ~ $result ''){cat server.log >[1=2]; echo ninep-sessions failed in $tmp >[1=2]; exit $result}
+grep -s interrupted server.log || exit shutdown
+rm -r $tmp || exit cleanup
+if(~ $"mode deadline) echo ok - whole-frame timeout frees all four 9P session slots
+if not if(~ $"mode admission) echo ok - bounded admission preserves four idle mounts
+if not if(~ $"mode backlog) echo ok - concurrent mounts bounded from dial through attach
+if not if(~ $"mode overflow) echo ok - server rejects overflow and promotes the waiting mount
+if not echo ok - supervised 9P sessions on independent TCP connections

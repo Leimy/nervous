@@ -1,0 +1,17 @@
+block 0 full direct oracle order real stub difference remainder
+block 1 direct order full stub oracle remainder real difference
+block 2 order stub direct remainder full difference oracle real
+block 3 stub remainder order difference direct real full oracle
+block 4 remainder difference stub real order oracle direct full
+block 5 difference real remainder oracle stub full order direct
+block 6 real oracle difference full remainder direct stub order
+block 7 oracle full real direct difference order remainder stub
+block 8 full direct oracle order real stub difference remainder
+block 9 direct order full stub oracle remainder real difference
+block 10 order stub direct remainder full difference oracle real
+block 11 stub remainder order difference direct real full oracle
+block 12 remainder difference stub real order oracle direct full
+block 13 difference real remainder oracle stub full order direct
+block 14 real oracle difference full remainder direct stub order
+block 15 oracle full real direct difference order remainder stub
+block 16 full direct oracle order real stub difference remainder

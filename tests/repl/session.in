@@ -1,0 +1,19 @@
+:load examples/repl_counter.nv
+me = self
+p = spawn counter(10)
+tag = 'kept
+self ! 'first
+p ! ${'add, self, 2}; 'sent
+receive { ${'count, 12} => self ! 'second }
+tag = 1 +
+tag = unbound
+tag = receive { 'first => { self ! 'leaked; 1 / 0 } }
+tag
+me == self
+receive { x => x; after 0 => 'missing }
+receive { x => x; after 0 => 'missing }
+receive { x => x; after 0 => 'empty }
+p ! ${'add, self, 5}; 'sent
+receive { ${'count, n} => n }
+p ! 'stop
+:quit

@@ -186,6 +186,7 @@ printexpr(Biobuf *b, Expr *e)
 		return;
 	}
 	switch(e->kind){
+	case Efloat: Bprint(b, "(float %s)", e->text); break;
 	case Eint: Bprint(b, "(int %lld)", e->ival); break;
 	case Eatom: Bprint(b, "(atom %s)", e->text); break;
 	case Evar: Bprint(b, "(var %s)", e->text); break;

@@ -4,6 +4,7 @@ BIN=$home/bin/$objtype
 
 TARG=nervous
 OFILES=\
+	cmd/nervous/repl.$O\
 	cmd/nervous/modules.$O\
 	cmd/nervous/main.$O\
 	lib/alloc.$O\
@@ -62,7 +63,7 @@ latency: bench/latency.$O lib/alloc.$O lib/ast.$O lib/lex.$O lib/parse.$O lib/pa
 bench/latency.$O: bench/latency.c include/nervous.h include/nvbc.h include/nvvm.h include/nvexec.h include/nvproc.h include/nvsched.h include/nvcompile.h
 	$CC $CFLAGS -o bench/latency.$O bench/latency.c
 
-tests:V: all tests/port/driver tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/multicore/stoptest tests/multicore/delprobe exitstormtest patterntest parsepatterntest patternbctest patterncompiletest processtest exectest schedtest iotest r2test memorytest automatictest offloadtest
+tests:V: all tests/process/timercheck tests/port/driver tests/io/countercut tests/io/ninepsessions tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/multicore/stoptest tests/multicore/delprobe exitstormtest patterntest parsepatterntest patternbctest patterncompiletest processtest exectest schedtest iotest r2test memorytest automatictest offloadtest
 
 automatictest: tests/memory/autotest.$O lib/alloc.$O lib/ast.$O lib/lex.$O lib/parse.$O lib/patcompile.$O lib/patbc.$O lib/compile.$O lib/verify.$O lib/pattern.$O lib/process.$O lib/sched.$O lib/port.$O lib/value.$O lib/vm.$O lib/exec.$O lib/bytecode.$O tests/memory/gc-fail.$O
 	$LD $LDFLAGS -o tests/memory/autotest $prereq
@@ -105,7 +106,7 @@ tests/process/process-fail.$O: lib/process.c include/nvbc.h include/nvvm.h inclu
 processtest: tests/process/ptest.$O lib/alloc.$O tests/process/process-fail.$O lib/pattern.$O tests/multicore/value-counted.$O lib/vm.$O lib/exec.$O lib/bytecode.$O lib/gc.$O
 	$LD $LDFLAGS -o tests/process/ptest $prereq
 
-exectest: tests/process/exectest.$O lib/exec.$O lib/value.$O lib/vm.$O lib/bytecode.$O lib/gc.$O
+exectest: tests/process/exectest.$O lib/verify.$O lib/exec.$O lib/value.$O lib/vm.$O lib/bytecode.$O lib/gc.$O
 	$LD $LDFLAGS -o tests/process/exectest $prereq
 
 tests/multicore/process-checked.$O: lib/process.c $HFILES include/nvpat.h
@@ -120,6 +121,12 @@ tests/multicore/stoptest.$O: tests/multicore/stoptest.c $HFILES
 tests/multicore/sched-stop.$O: lib/sched.c $HFILES
 	$CC $CFLAGS -DNVSTOPTEST -o $target lib/sched.c
 
+tests/process/timercheck: tests/process/timercheck.$O lib/port.$O lib/process.$O lib/pattern.$O lib/exec.$O lib/value.$O lib/vm.$O lib/verify.$O lib/bytecode.$O lib/gc.$O
+	$LD $LDFLAGS -o $target $prereq
+
+tests/process/timercheck.$O: tests/process/timercheck.c lib/sched.c $HFILES
+	$CC $CFLAGS -Ilib -o $target tests/process/timercheck.c
+
 schedtest: tests/process/schedtest.$O lib/sched.$O lib/port.$O tests/multicore/process-checked.$O lib/pattern.$O lib/exec.$O lib/value.$O lib/vm.$O lib/verify.$O lib/bytecode.$O lib/gc.$O
 	$LD $LDFLAGS -o tests/process/schedtest $prereq
 
@@ -131,6 +138,18 @@ tests/io/readtest.$O: tests/io/readtest.c $HFILES
 
 iotest: tests/process/iotest.$O lib/sched.$O lib/port.$O lib/process.$O lib/pattern.$O lib/exec.$O lib/value.$O lib/vm.$O lib/verify.$O lib/bytecode.$O lib/gc.$O
 	$LD $LDFLAGS -o tests/process/iotest $prereq
+
+tests/io/countercut: tests/io/countercut.$O
+	$LD $LDFLAGS -o $target $prereq
+
+tests/io/countercut.$O: tests/io/countercut.c
+	$CC $CFLAGS -o $target tests/io/countercut.c
+
+tests/io/ninepsessions: tests/io/ninepsessions.$O
+	$LD $LDFLAGS -o $target $prereq
+
+tests/io/ninepsessions.$O: tests/io/ninepsessions.c
+	$CC $CFLAGS -o $target tests/io/ninepsessions.c
 
 tests/io/tcpprobe: tests/io/tcpprobe.$O
 	$LD $LDFLAGS -o $target $prereq
@@ -201,10 +220,13 @@ tests/pattern/bctest.$O: tests/pattern/bctest.c include/nvbc.h include/nvvm.h in
 tests/pattern/compiletest.$O: tests/pattern/compiletest.c include/nervous.h include/nvbc.h include/nvvm.h include/nvcompile.h
 	$CC $CFLAGS -o tests/pattern/compiletest.$O tests/pattern/compiletest.c
 
+cmd/nervous/repl.$O: cmd/nervous/repl.c cmd/nervous/modules.h cmd/nervous/repl.h $HFILES
+	$CC $CFLAGS -o $target cmd/nervous/repl.c
+
 cmd/nervous/modules.$O: cmd/nervous/modules.c cmd/nervous/modules.h $HFILES
 	$CC $CFLAGS -o $target cmd/nervous/modules.c
 
-cmd/nervous/main.$O: cmd/nervous/main.c cmd/nervous/modules.h include/nervous.h include/nvbc.h include/nvvm.h include/nvexec.h include/nvcompile.h include/nvproc.h include/nvsched.h
+cmd/nervous/main.$O: cmd/nervous/main.c cmd/nervous/repl.h cmd/nervous/modules.h include/nervous.h include/nvbc.h include/nvvm.h include/nvexec.h include/nvcompile.h include/nvproc.h include/nvsched.h
 	$CC $CFLAGS -o cmd/nervous/main.$O cmd/nervous/main.c
 
 lib/alloc.$O: lib/alloc.c include/nvalloc.h
@@ -274,7 +296,8 @@ tests/port/driver.$O: tests/port/driver.c
 	$CC $CFLAGS -o $target $prereq
 
 clean:V:
-	rm -f nvport cmd/nvport/main.$O tests/port/driver tests/port/driver.$O tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/io/*.[$OS] tests/multicore/stoptest tests/process/process-fail.$O tests/multicore/delprobe tests/multicore/*.[$OS] tests/multicore/exitstormtest cmd/nervous/*.[$OS] lib/*.[$OS] tests/pattern/*.[$OS] tests/pattern/ptest tests/pattern/parsetest tests/pattern/bctest tests/pattern/compiletest tests/process/ptest tests/process/exectest tests/process/schedtest tests/process/iotest tests/process/r2test tests/memory/*.[$OS] tests/memory/gctest tests/memory/autotest tests/memory/offloadtest bench/perftest.$O bench/perftest bench/largelive.$O bench/largelive bench/latency.$O bench/latency bench/benchcmp.$O bench/benchcmp bench/scale.$O bench/scale $TARG
+	rm -f tests/*/*.[$OS]
+	rm -f tests/process/timercheck nvport cmd/nvport/main.$O tests/port/driver tests/io/countercut tests/io/ninepsessions tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/multicore/stoptest tests/multicore/delprobe tests/multicore/exitstormtest cmd/nervous/*.[$OS] lib/*.[$OS] tests/pattern/ptest tests/pattern/parsetest tests/pattern/bctest tests/pattern/compiletest tests/process/ptest tests/process/exectest tests/process/schedtest tests/process/iotest tests/process/r2test tests/memory/gctest tests/memory/autotest tests/memory/offloadtest bench/perftest.$O bench/perftest bench/largelive.$O bench/largelive bench/latency.$O bench/latency bench/benchcmp.$O bench/benchcmp bench/scale.$O bench/scale $TARG
 
 install:V: $TARG nvport
 	cp $TARG $BIN/

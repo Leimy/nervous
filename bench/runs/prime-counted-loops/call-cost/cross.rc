@@ -1,0 +1,28 @@
+#!/bin/rc
+rfork e
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+prime_probe=off
+fn cross {
+    b=$1
+    shift
+    for(a in $*){
+        ./probe -s -p 1 -X $a^.nvb count 2 250000 0 >ans >[2]stats || exit run
+        if(! ~ `{cat ans} 22044) exit answer
+        echo $b $a `{cat stats} >>cross.trials
+    }
+}
+cross 0 inline scalar full
+cross 1 full scalar inline
+cross 2 full inline scalar
+cross 3 scalar full inline
+cross 4 scalar inline full
+cross 5 inline full scalar
+cross 6 inline scalar full
+cross 7 full scalar inline
+cross 8 full inline scalar
+cross 9 scalar full inline
+cross 10 scalar inline full
+cross 11 inline full scalar
+cross 12 inline scalar full

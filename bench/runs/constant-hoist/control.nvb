@@ -1,0 +1,147 @@
+module
+const int 1
+const int 7
+const atom function_clause
+const int 0
+const func work
+const atom match_fail
+const atom result
+const atom ok
+const atom true
+const atom false
+const func worker
+const atom result
+const func start
+const func collect
+const int 4
+const int 700000
+func work 11
+0: testarity 0 3 17
+1: getelem 1 0 0
+2: getelem 2 0 1
+3: getelem 3 0 2
+4: testgt 1 2 7
+5: move 8 3
+6: jump 15
+7: loadk 4 0
+8: add 6 1 4
+9: mul 7 1 1
+10: loadk 5 1
+11: rem 9 7 5
+12: add 3 3 9
+13: move 1 6
+14: recur 4 5
+15: return 8
+16: fail 2
+17: fail 2
+end
+func worker 19
+0: testarity 0 2 22
+1: getelem 1 0 0
+2: move 2 1
+3: getelem 3 0 1
+4: move 4 3
+5: loadk 5 0
+6: loadk 6 3
+7: move 7 5
+8: move 8 4
+9: move 9 6
+10: tuple 10 7 3
+11: call 11 4 10
+12: move 12 11
+13: jump 15
+14: fail 5
+15: loadk 13 6
+16: move 14 13
+17: move 15 12
+18: tuple 16 14 2
+19: send 17 2 16
+20: loadk 18 7
+21: return 18
+22: fail 2
+end
+func start 14
+0: testarity 0 3 23
+1: getelem 1 0 0
+2: getelem 2 0 1
+3: getelem 3 0 2
+4: loadk 4 3
+5: testeq 1 4 8
+6: loadk 5 8
+7: jump 9
+8: loadk 5 9
+9: testatom 5 8 13
+10: loadk 7 7
+11: move 6 7
+12: jump 21
+13: move 8 3
+14: move 9 2
+15: tuple 10 8 2
+16: spawn 11 10 10
+17: loadk 12 0
+18: sub 13 1 12
+19: move 1 13
+20: recur 4 3
+21: return 6
+22: fail 2
+23: fail 2
+end
+func collect 15
+0: testarity 0 2 29
+1: getelem 1 0 0
+2: getelem 2 0 1
+3: loadk 3 3
+4: testeq 1 3 7
+5: loadk 4 8
+6: jump 8
+7: loadk 4 9
+8: testatom 4 8 11
+9: move 5 2
+10: jump 27
+11: recvbegin 6 7
+12: testatom 7 8 26
+13: testarity 6 2 24
+14: getelem 9 6 0
+15: testatom 9 11 24
+16: getelem 10 6 1
+17: move 11 10
+18: recvtake
+19: loadk 12 0
+20: sub 13 1 12
+21: add 2 2 11
+22: move 1 13
+23: recur 3 2
+24: recvnext 6 7
+25: jump 12
+26: recvwait 11
+27: return 5
+28: fail 2
+29: fail 2
+end
+func main 16
+0: testarity 0 2 18
+1: getelem 1 0 0
+2: getelem 2 0 1
+3: self 3
+4: move 4 3
+5: jump 7
+6: fail 5
+7: move 5 1
+8: move 6 2
+9: move 7 4
+10: tuple 8 5 3
+11: call 9 12 8
+12: loadk 10 3
+13: move 11 1
+14: move 12 10
+15: tuple 13 11 2
+16: tailcall 13 13
+17: fail 2
+18: testarity 0 0 24
+19: loadk 14 14
+20: loadk 15 15
+21: move 1 14
+22: move 2 15
+23: recur 3 2
+24: fail 2
+end

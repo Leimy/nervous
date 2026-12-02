@@ -1,0 +1,157 @@
+#!/bin/rc
+rfork e
+fn client { rc $root/examples/counter-client.rc $clientstate $* }
+fn value { ~ `{cat $mnt/value} $1 || exit wrong-value }
+
+# The callback runs as the client on a mount fronted by the wire relay.
+fn faultmount {
+	action=$1
+	shift
+	relayargs=$*
+	srv -e 'exec exportfs -r $mnt' upstream || exit export
+	srv -e 'exec $root/tests/io/countercut $relayargs >[2]$tmp/$action.wire' relay || exit relay
+	@{
+		rfork n && mount -n /srv/relay $peer || exit fault-mount
+		$action || exit $status
+		unmount $peer || exit unmount
+	} || exit fault-client
+	rm /srv/relay /srv/upstream || exit unpost
+}
+fn drop {
+	if(client $peer add 1 >$tmp/first >[2]$tmp/lost) exit unexpected-ack
+	grep -s 'mount rpc error' $tmp/lost
+}
+fn replay { client $peer resume >$tmp/second }
+fn loseack {
+	faultmount drop /srv/upstream 17:1 || exit drop
+	grep -s 'withheld Rwrite id=17:1 ' $tmp/drop.wire || exit wrong-cut
+	test -d $clientstate/outbox.pending.17.1.add.1 || exit missing-pending
+	value 1
+	ls -dq $mnt/value >$tmp/applied
+}
+fn confirm {
+	faultmount replay -a /srv/upstream 17:1 || exit fresh-process
+	grep -s 'forwarded Rwrite id=17:1 ' $tmp/replay.wire &&
+		grep -s '^17:1 ok$' $tmp/second || exit wrong-retry
+	value 1
+	ls -dq $mnt/value >$tmp/replayed
+	cmp $tmp/applied $tmp/replayed || exit duplicate-write
+	test -d $clientstate/outbox.ready.17.1.ok || exit unconfirmed
+}
+
+fn checkfiles {
+	clientstate=$tmp/client-state
+	peer=$tmp/client-mount
+	mkdir $peer && client init 17 || exit init
+	if(client init 18 >[2]/dev/null) exit reinitialized
+	if(client $mnt add bogus >[2]/dev/null) exit invalid-operand
+	value 0
+	lock $clientstate/client.lock rc -c '
+		if(client $mnt add 1 >[2]$tmp/locked) exit concurrent-write
+		test -d $clientstate/outbox.ready.17.0.ok
+	' || exit lock
+	loseack || exit lost-reply
+	if(client $mnt set 99 >[2]$tmp/err) exit skipped-pending
+	grep -s 'pending 17:1' $tmp/err || exit wrong-error
+	confirm || exit client-recovery
+
+	# A fresh process can recover an already recorded result without a mount.
+	client $tmp/absent resume >$tmp/last && grep -s '^17:1 ok$' $tmp/last || exit last-result
+	client $mnt add 0 >$tmp/next && grep -s '^17:2 ok$' $tmp/next || exit sequence
+	value 1
+	if(echo op 17:1 add 1 >$mnt/ctl >[2]$tmp/err) exit forgot-retirement
+	grep -s 'operation ID retired' $tmp/err || exit wrong-retirement
+
+	# A definite rejection is a result. It remains visible across restart.
+	client $mnt set 9223372036854775807 >$tmp/max || exit set-max
+	if(client $mnt add 1 >[2]$tmp/err) exit missing-overflow
+	test -d $clientstate/outbox.ready.17.4.overflow || exit overflow-pending
+	if(client $tmp/absent resume >[2]$tmp/err) exit forgot-overflow
+	grep -s '17:4 counter overflow' $tmp/err || exit wrong-overflow
+	client $mnt set 1 >$tmp/reset && value 1 || exit after-overflow
+}
+switch($"3){
+case both
+	first=original
+	second=restarted
+case done
+	first=retirement
+	second=advance
+case ''
+	rc $1/tests/io/mount9p.rc $1 $2 counter9p || exit $status
+	echo ok - client restarted after a lost reply, replayed its pending write and advanced once
+	exit ''
+case *
+	exit unknown-test-mode
+}
+
+root=$1
+tmp=$2
+mnt=$tmp/mnt
+state=$tmp/server-state
+clientstate=$tmp/client-state
+peer=$tmp/client-mount
+mkdir $tmp && mkdir $mnt $state $peer && cd $root && client init 17 || exit setup
+. $root/tests/io/counter-generation.rc || exit fixture
+fn original {
+	value 0
+	loseack || exit lost-reply
+	cp $state/counter.journal $tmp/committed || exit save-journal
+	~ `{wc -c <$tmp/committed} 25 || exit expected-one-record
+}
+fn restarted {
+	# The first client and server have exited. Read the recovered value
+	# before the fresh client is allowed to send anything.
+	value 1
+	test -d $clientstate/outbox.pending.17.1.add.1 || exit missing-pending
+	ls -dq $mnt/value >$tmp/recovered && cmp $tmp/applied $tmp/recovered || exit recovered-qid
+	confirm && cmp $tmp/committed $state/counter.journal || exit duplicate-commit
+}
+# Sequence 1 is settled locally before trying to submit sequence 2. The
+# failed retirement write must leave sequence 2 unallocated.
+fn cutdone {
+	if(client $peer add 1 >$tmp/submit >[2]$tmp/lost) exit unexpected-ack
+	grep -s 'mount rpc error' $tmp/lost
+}
+fn retirement {
+	value 0
+	client $mnt add 1 >$tmp/first && value 1 || exit first-update
+	ls -dq $mnt/value >$tmp/first.qid
+	faultmount cutdone -c /srv/upstream 'done 17 through 1' || exit drop-retirement
+	grep -s 'withheld Rwrite command=done 17 through 1 ' $tmp/cutdone.wire || exit wrong-cut
+	test -d $clientstate/outbox.ready.17.1.ok && value 1 || exit client-state
+	cp $state/counter.journal $tmp/retired && ~ `{wc -c <$tmp/retired} 50 || exit retire-record
+}
+fn retrydone {
+	client $peer add 1 >$tmp/next && grep -s '^17:2 ok$' $tmp/next || exit second-update
+	~ `{cat $peer/value} 2 || exit second-value
+	ls -dq $peer/value >$tmp/second.qid && cp $state/counter.journal $tmp/applied || exit save-state
+	echo op 17:2 add 1 >$peer/ctl && ~ `{cat $peer/value} 2 || exit second-retry
+	ls -dq $peer/value >$tmp/retry.qid && cmp $tmp/second.qid $tmp/retry.qid &&
+		cmp $tmp/applied $state/counter.journal || exit duplicate-effect
+}
+fn advance {
+	value 1
+	ls -dq $mnt/value >$tmp/recovered.qid && cmp $tmp/first.qid $tmp/recovered.qid || exit retire-qid
+	if(echo op 17:1 add 1 >$mnt/ctl >[2]$tmp/err) exit lost-cutoff
+	grep -s 'operation ID retired' $tmp/err && cmp $state/counter.journal $tmp/retired || exit cutoff
+	faultmount retrydone -a -c /srv/upstream 'done 17 through 1' 'op 17:2 add 1' 'op 17:2 add 1' || exit replay
+	grep -s 'forwarded Rwrite command=done 17 through 1 ' $tmp/retrydone.wire &&
+		~ `{grep -c 'forwarded Rwrite command=op 17:2 add 1 ' $tmp/retrydone.wire} 2 || exit wrong-retry
+	test -d $clientstate/outbox.ready.17.2.ok && value 2 || exit final-state
+	~ `{wc -c <$state/counter.journal} 75 && read -c 50 <$state/counter.journal >$tmp/prefix &&
+		cmp $tmp/retired $tmp/prefix || exit journal
+}
+<[4]/srv/clone {
+	board=`{read <[0=4]}
+	<[4=]@{
+		rfork n && bind -c /srv/$board /srv || exit board
+		generation $first && generation $second || exit joint-restart
+	}
+	outcome=$status
+}
+if(! ~ $outcome ''){echo both-restart failed in $tmp >[1=2]; exit $outcome}
+if(test -e /srv/$board) exit srv-board-leak
+rm -r $tmp || exit cleanup
+if(~ $3 done) echo ok - lost retirement reply, both sides restarted, sequence 2 applied once
+if not echo ok - both endpoints restarted before resume, one increment and unchanged journal

@@ -1,0 +1,10 @@
+2 base n 6144 p50 p95 p99 7.9503 10.4722 10.617 median trial metrics {'cpu': 17.20679, 'sched': 17.20679, 'helper': 0.0, 'cores': 0.00688, 'rate': 400.67967, 'overlap': 0.99786} fires 6144
+2 timer n 6144 p50 p95 p99 0.5251 0.5676 0.5956 median trial metrics {'cpu': 18.23458, 'sched': 13.53145, 'helper': 4.71277, 'cores': 0.02952, 'rate': 1608.27373, 'overlap': 0.98985} fires 6144
+2 p95 ms median paired difference -9.8649 95% bootstrap [-9.951, -9.7028] lower 12 of 12
+2 p99 ms median paired difference -10.0178 95% bootstrap [-10.0309, -9.9943] lower 12 of 12
+2 cpu us median paired difference 1.2269 95% bootstrap [-0.4443, 1.8647] lower 3 of 12
+20 base n 6144 p50 p95 p99 0.4229 1.7875 2.3917 median trial metrics {'cpu': 17.73816, 'sched': 17.73816, 'helper': 0.0, 'cores': 0.00339, 'rate': 193.04918, 'overlap': 0.99394} fires 6144
+20 timer n 6144 p50 p95 p99 0.4479 1.7093 1.9926 median trial metrics {'cpu': 24.05558, 'sched': 16.77812, 'helper': 7.27747, 'cores': 0.00466, 'rate': 193.88321, 'overlap': 0.99666} fires 6144
+20 p95 ms median paired difference -0.0516 95% bootstrap [-0.1405, -0.0015] lower 10 of 12
+20 p99 ms median paired difference -0.2878 95% bootstrap [-9.4373, -0.0975] lower 12 of 12
+20 cpu us median paired difference 5.178 95% bootstrap [4.3181, 5.6118] lower 0 of 12

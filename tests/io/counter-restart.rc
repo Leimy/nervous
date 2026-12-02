@@ -1,0 +1,220 @@
+#!/bin/rc
+rfork e
+root=$1
+tmp=$2
+mnt=$tmp/mnt
+state=$tmp/state
+mkdir $tmp && mkdir $mnt $tmp/client $state && cd $root || exit setup
+id=701
+fn value {
+    echo $1 >$tmp/want
+    cat $mnt/value >$tmp/got && cmp $tmp/want $tmp/got || exit counter-value
+}
+fn cutwrite {
+    value 0
+    for(i in `{seq 1 12}){echo 0 >$mnt/ctl || exit seed}
+    srv -e 'exec exportfs -r $mnt' upstream || exit export
+    srv -e 'exec $root/tests/io/countercut /srv/upstream $id >[2]$tmp/cut.log' cut || exit cut
+    @{
+        rfork n && mount -n /srv/cut $tmp/client || exit client-mount
+        if(echo op $id add 1 >$tmp/client/ctl >[2]$tmp/lost.err) exit unexpected-ack
+        unmount $tmp/client || exit client-unmount
+    } || exit client
+    grep -s 'withheld Rwrite id=701 ' $tmp/cut.log && test -s $tmp/lost.err || exit wrong-cut
+    rm /srv/cut /srv/upstream || exit unpost
+    value 1
+    ls -dq $mnt/value >$tmp/before
+    before=`{wc -c <$state/counter.journal}
+    echo checkpoint >$mnt/ctl || exit checkpoint
+    after=`{wc -c <$state/counter.journal}
+    test $after -lt $before && test ! -s $state/counter.pending || exit compact-size
+    ls -dq $mnt/value >$tmp/after && cmp $tmp/before $tmp/after || exit checkpoint-version
+    cp $state/counter.journal $tmp/image || exit save-image
+    echo checkpoint >$mnt/ctl && cmp $tmp/image $state/counter.journal || exit repeat-checkpoint
+    echo add 0 >$mnt/ctl || exit tail-append
+    ls -dq $mnt/value >$tmp/committed
+}
+fn replay {
+    value 1
+    echo op $id add 1 >$mnt/ctl || exit retry
+    value 1
+    ls -dq $mnt/value >$tmp/retried && cmp $tmp/committed $tmp/retried || exit replay-version
+    if(echo op $id add 2 >$mnt/ctl >[2]$tmp/err) exit conflict
+    grep -s 'operation ID conflict' $tmp/err || exit wrong-conflict
+    echo op 702 9223372036854775807 >$mnt/ctl || exit max
+    if(echo op 703 add 1 >$mnt/ctl >[2]$tmp/err) exit overflow
+    echo 7 >$mnt/ctl && echo checkpoint >$mnt/ctl || exit checkpoint-receipts
+}
+fn tailrecovery {
+    value 7
+    if(echo op 703 add 1 >$mnt/ctl >[2]$tmp/err) exit forgot-rejection
+    grep -s 'counter overflow' $tmp/err || exit wrong-rejection
+    echo op 702 9223372036854775807 >$mnt/ctl && echo op 704 add 1 >$mnt/ctl || exit update
+    value 8
+}
+fn verifytail { value 8 }
+fn rejected {
+    reason=$1
+    shift
+    if(echo $* >$mnt/ctl >[2]$tmp/err) exit unexpected-ack
+    grep -s $reason $tmp/err || exit wrong-rejection
+}
+fn retirements {
+    value 8
+    rejected 'unknown operation ID' retire 705
+    rejected 'invalid operation ID' retire +701
+    echo op 705 add 0 >$mnt/ctl || exit claimed-unknown
+    echo op 1 add 0 >$mnt/ctl && echo op 9223372036854775807 add 0 >$mnt/ctl || exit boundary-ops
+    echo checkpoint >$mnt/ctl || exit baseline
+    # Seven live receipts, including the original rejected overflow.
+    ~ `{wc -c <$state/counter.journal} 161 || exit baseline-size
+    ls -dq $mnt/value >$tmp/before-retire
+    for(key in 701 703 1 9223372036854775807){echo retire $key >$mnt/ctl || exit retire}
+}
+fn retiredwal {
+    value 8
+    rejected 'operation ID retired' op 701 add 1
+    rejected 'operation ID retired' op 703 add 1
+    rejected 'operation ID retired' op 1 add 0
+    rejected 'operation ID retired' op 9223372036854775807 add 0
+    # The intervening live receipt keeps its original outcome.
+    echo op 702 9223372036854775807 >$mnt/ctl || exit live-retry
+    echo retire 702 >$mnt/ctl && echo checkpoint >$mnt/ctl || exit merge
+    # Two singleton markers, one interval (701..703), two live receipts.
+    ~ `{wc -c <$state/counter.journal} 111 || exit merged-size
+}
+fn retiredsnapshot {
+    for(key in 701 702 703 1 9223372036854775807){
+        rejected 'operation ID retired' op $key add 1
+        echo retire $key >$mnt/ctl || exit repeat-retire
+    }
+    echo op 704 add 1 >$mnt/ctl && echo op 705 add 0 >$mnt/ctl || exit live-retry
+    value 8
+    ls -dq $mnt/value >$tmp/after-retire
+    cmp $tmp/before-retire $tmp/after-retire || exit retire-version
+    # A torn append is overwritten at the correct variable-size snapshot offset.
+    echo op 706 add 0 >$mnt/ctl && ~ `{wc -c <$state/counter.journal} 136 || exit retire-tail
+}
+fn verifynew {
+    echo op 706 add 0 >$mnt/ctl && value 8 || exit appended-retry
+    rejected 'operation ID retired' op 701 add 1
+    echo checkpoint >$mnt/ctl || exit compact
+    before=`{wc -c <$state/counter.journal}
+    for(key in `{seq 100 123}){echo op $key add 0 >$mnt/ctl || exit batch-op}
+    # Interleaved retirements exercise left/right/both-neighbour merges.
+    for(key in `{seq 100 123 | awk '$1%2==0'} `{seq 100 123 | awk '$1%2==1'}){echo retire $key >$mnt/ctl || exit batch-retire}
+    echo checkpoint >$mnt/ctl || exit batch-checkpoint
+    ~ $before `{wc -c <$state/counter.journal | awk '{print $1-17}'} || exit batch-size
+}
+fn verifybatch {
+    for(key in `{seq 100 123}){rejected 'operation ID retired' op $key add 1}
+    value 8
+}
+fn scoped {
+    value 8
+    for(bad in 0:1 1:0 2147483648:1 1:4294967296 17:+1 17:1:2){
+        rejected 'invalid operation ID' op $bad add 1
+    }
+    rejected 'invalid operation ID' done 17 through -1
+    echo op 17:4 add 2 >$mnt/ctl && echo op 17:1 add 1 >$mnt/ctl &&
+        echo op 17:3 add 0 >$mnt/ctl && echo op 18:1 add 3 >$mnt/ctl || exit issue
+    rejected 'counter overflow' op 18:4 add 9223372036854775807
+    # Boundary keys and an entirely unused client prefix.
+    echo op 2147483647:4294967295 add 0 >$mnt/ctl &&
+        echo done 2147483647 through 4294967295 >$mnt/ctl &&
+        echo done 1 through 4294967294 >$mnt/ctl || exit boundary
+    value 14
+    ls -dq $mnt/value >$tmp/before-done
+    echo done 17 through 3 >$mnt/ctl || exit done
+}
+fn checkprefix {
+    for(n in 1 2 3){rejected 'operation ID retired' op 17:^$n add 1}
+    rejected 'operation ID retired' op 2147483647:4294967295 add 0
+    rejected 'operation ID retired' op 1:4294967294 add 0
+    rejected 'operation ID conflict' op 18:1 add 2
+    rejected 'counter overflow' op 18:4 add 9223372036854775807
+    echo op 17:4 add 2 >$mnt/ctl && echo op 18:1 add 3 >$mnt/ctl &&
+        echo done 17 through 3 >$mnt/ctl && echo done 17 through 1 >$mnt/ctl || exit retry
+    value 14
+    ls -dq $mnt/value >$tmp/after-done && cmp $tmp/before-done $tmp/after-done || exit qid
+}
+fn scopedwal {
+    n=`{wc -c <$state/counter.journal}
+    checkprefix && ~ $n `{wc -c <$state/counter.journal} || exit repeated-write
+    echo checkpoint >$mnt/ctl || exit compact
+}
+fn scopedsnapshot {
+    n=`{wc -c <$state/counter.journal}
+    checkprefix && ~ $n `{wc -c <$state/counter.journal} || exit checkpoint-retry
+    # This client's sequence 2 is new, though client 17 has retired 2.
+    echo op 18:2 add 4 >$mnt/ctl && echo op 18:2 add 4 >$mnt/ctl || exit independent
+    echo op 1:4294967295 add 0 >$mnt/ctl || exit boundary-live
+    value 18
+    echo done 17 through 4 >$mnt/ctl && echo checkpoint >$mnt/ctl || exit advance
+    # Two new live receipts and one old receipt removed. Advancing the
+    # prefix replaces its one marker even when issued numbers had gaps.
+    ~ $n `{wc -c <$state/counter.journal | awk '{print $1-17}'} || exit prefix-size
+}
+fn verifyadvance {
+    rejected 'operation ID retired' op 17:4 add 2
+    echo op 18:2 add 4 >$mnt/ctl && value 18 || exit other-client
+}
+. $root/tests/io/counter-generation.rc || exit fixture
+fn rejectjournal {
+    srv -e 'exec rc $root/examples/counter9p.rc $state >[2]$tmp/corrupt.log' corrupt || exit publish
+    if(mount -n /srv/corrupt $mnt >[2]$tmp/mount.err) exit accepted-corruption
+    grep -s invalid_counter_journal $tmp/corrupt.log || exit wrong-corruption-error
+    rm /srv/corrupt || exit unpost
+}
+<[4]/srv/clone {
+    board=`{read <[0=4]}
+    <[4=]@{
+        rfork n && bind -c /srv/$board /srv || exit board
+        generation cutwrite || exit first
+        # Legacy NVS1 has the same header payload and live receipt layout.
+        # Exercise a legacy snapshot followed by the ordinary command tail.
+        < $state/counter.journal {
+            read -c 4 >/dev/null && echo -n NVS1 >$tmp/v1 && cat >>$tmp/v1
+        } && cp $tmp/v1 $state/counter.journal || exit legacy
+        # Interrupted preparation: all but the last byte of the seal. The
+        # original contains a later write and must retain its qid version.
+        n=`{wc -c <$tmp/image | awk '{print $1-1}'}
+        read -c $n <$tmp/image >$state/counter.pending || exit prepare
+        echo -n NVC1 >>$state/counter.journal || exit partial
+        generation replay || exit restart
+        # Interrupted installation: sealed redo image, truncated primary.
+        cp $state/counter.journal $state/counter.pending &&
+            echo -n NVS1 >$state/counter.journal || exit interrupted-install
+        generation tailrecovery || exit install
+        test ! -s $state/counter.pending || exit pending
+        # Simulate interruption in the next append. Only complete records count.
+        echo -n NVC1 >>$state/counter.journal || exit partial
+        generation verifytail || exit tail
+        generation retirements && generation retiredwal || exit retire-wal
+        echo -n NVC1 >>$state/counter.journal || exit partial
+        generation retiredsnapshot && generation verifynew && generation verifybatch || exit retire-snapshot
+        # NVS2 fixture with pre-existing retired global IDs.
+        < $state/counter.journal {
+            read -c 4 >/dev/null && echo -n NVS2 >$tmp/v2 && cat >>$tmp/v2
+        } && cp $tmp/v2 $state/counter.journal || exit legacy-v2
+        generation scoped && generation scopedwal && generation scopedsnapshot &&
+            generation verifyadvance || exit client-sequence
+        # A complete invalid record must prevent serving.
+        echo -n 1234567890123456789012345 >>$state/counter.journal || exit corrupt
+        rejectjournal || exit bad-record
+        # Change a receipt operand without changing the record length or seal.
+        < $tmp/image {
+            read -c 41 >$state/counter.journal && read -c 1 >/dev/null &&
+                echo -n X >>$state/counter.journal && cat >>$state/counter.journal
+        } || exit damage-receipt
+        rejectjournal || exit bad-receipt
+        echo -n NVS1 >$state/counter.journal || exit truncate-header
+        rejectjournal || exit bad-header
+    }
+    result=$status
+}
+if(! ~ $result ''){echo counter restart failed in $tmp >[1=2]; exit $result}
+if(test -e /srv/$board) exit srv-board-leak
+rm -r $tmp || exit cleanup
+echo ok - lost counter reply, live checkpoint, restart, client-scoped retirement, durable live and retired receipts, interrupted checkpoint and torn append recovery
+exit ''

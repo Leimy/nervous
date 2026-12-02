@@ -1,0 +1,16 @@
+#!/bin/rc
+# Run in a fresh scratch directory containing this script, semtime.c and replay.c.
+rfork e
+if(! ~ $objtype arm64) exit arm64
+7c -FTVw semtime.c && 7l -o semtime semtime.7 &&
+7c -FTVw replay.c && 7l -o replay replay.7 || exit build
+mkdir raw && mkdir controls || exit output
+./semtime natural 4000 plain >raw/natural-plain.txt &&
+./semtime natural 4000 trace >raw/natural-trace.txt &&
+./semtime phase 40 trace >raw/phase-trace.txt &&
+./semtime phase 40 plain >raw/phase-plain.txt || exit semaphore
+./replay elapsed 2000 >controls/elapsed1.txt &&
+./replay tick 2000 >controls/tick1.txt &&
+./replay tick 2000 >controls/tick2.txt &&
+./replay elapsed 2000 >controls/elapsed2.txt || exit replay
+exit ''

@@ -1,0 +1,182 @@
+--- a/include/nvsched.h
++++ b/include/nvsched.h
+@@ -141,6 +141,7 @@
+ 	 * D084's heap lives in the runtime-owned runq (like the FIFO).
+ 	 */
+ 	long *sem;
++	Avlong idleat; /* nonzero only across one committed idle wait */
+ 	/* Test hold point after publishing idle and unlocking, before the wait. */
+ 	void (*beforewait)(NvScheduler *, NvSched *);
+ 	uvlong wakeat;
+--- a/lib/sched.c
++++ b/lib/sched.c
+@@ -805,6 +805,30 @@
+ 	return -1;
+ }
+ 
++/* Called after dropping the destination shard. The sleep timestamp
++ * identifies this sleep episode. Recheck it and the complete PID under
++ * the existing all-shard transfer protocol. Leave the wake credit alone. */
++static void
++helpsignalled(NvScheduler *s, NvSched *sc, NvSched *dest, NvTerm pid, vlong since)
++{
++	NvProcess *p;
++	ulong slot;
++
++	if(clockns()-since < 5000000)
++		return;
++	lockrt(s, sc);
++	slot = nvpidslot(pid);
++	p = nvprocat(&s->runtime, slot);
++	if(agetl(&s->stopping) == NvStopNone && agetv(&dest->idleat) == since &&
++	   !(agetv(&s->idlemask) & (1ULL<<dest->index)) && p->owner == dest->index &&
++	   p->generation == nvpidgeneration(pid) && !p->oncpu &&
++	   nvprocsteal(&s->runtime, slot, sc->index) == 0){
++		dest->stealsgiven++;
++		sc->stealstaken += 1;
++	}
++	unlockrt(s);
++}
++
+ static int
+ hostsend(NvExec *e, NvTerm pid, NvTerm value, char *err, int nerr)
+ {
+@@ -812,7 +836,8 @@
+ 	NvSched *sc, *dest;
+ 	NvProcess *p;
+ 	ulong slot;
+-	int i, rc, owner;
++	int i, rc, owner, waiting;
++	vlong since;
+ 
+ 	s = e->host->aux;
+ 	sc = e->sched;
+@@ -835,8 +860,11 @@
+ 				p = nvprocat(&s->runtime, slot);
+ 			}
+ 			if(p->owner == dest->index && p->generation == nvpidgeneration(pid) && p->exec != nil){
++				waiting = dest != sc && p->state == Prwaiting && !p->oncpu;
+ 				rc = nvprocsendfrom(&s->runtime, sc->index, pid, value, err, nerr);
++				since = waiting && rc == 1 ? agetv(&dest->idleat) : 0;
+ 				unlocklocal(s, dest);
++				if(since != 0) helpsignalled(s, sc, dest, pid, since);
+ 				return rc < 0 ? -1 : 0;
+ 			}
+ 		}
+@@ -2265,12 +2293,14 @@
+ 	ms = sc->wakeatvalid ? deadlinems(s, sc->wakeat) : NvGcwaitmaxms;
+ 	if(sc->gcoutstanding != 0 && ms > NvGcwaitms)
+ 		ms = NvGcwaitms;
++	aswapv(&sc->idleat, clockns());
+ 	sc->sleeps++;
+ 	unlockrt(s);
+ 	if(sc->beforewait != nil)
+ 		sc->beforewait(s, sc);
+ 	start = clockns();
+ 	rc = tsemacquire(sc->sem, ms);
++	aswapv(&sc->idleat, 0);
+ 	sc->sleepns += clockns()-start;
+ 	lockrt(s, sc);
+ 	clearidle(s, sc->index);
+--- a/tests/process/schedtest.c
++++ b/tests/process/schedtest.c
+@@ -475,8 +475,9 @@
+ /* Static storage is shared by the two RFMEM scheduler procs. The two
+  * barriers order the send; the timeout only bounds a broken handshake. */
+ static struct {
+-	long ready, sent;
+-	int credit;
++	long ready, sent, taken, inspected;
++	int credit, assist, who;
++	int (*take)(NvExec *, NvFrag **, char *, int);
+ 	int (*send)(NvExec *, NvTerm, NvTerm, char *, int);
+ } window;
+ 
+@@ -485,8 +486,10 @@
+ {
+ 	sc->beforewait = nil;
+ 	semrelease(&window.ready, 1);
+-	if(tsemacquire(&window.sent, 5000) == 1)
++	if(tsemacquire(&window.sent, 5000) == 1 &&
++	   (!window.assist || tsemacquire(&window.taken, 5000) == 1))
+ 		window.credit = *sc->sem;
++	semrelease(&window.inspected, 1);
+ 	/* No other work can finish the machine while this root is waiting.
+ 	 * On failure, interrupt so we can join both procs and report it. */
+ 	if(window.credit != 1)
+@@ -502,20 +505,36 @@
+ 		snprint(err, nerr, "idle barrier timed out");
+ 		return -1;
+ 	}
++	if(window.assist) sleep(10); /* Exercise the long-idle eligibility threshold. */
+ 	rc = window.send(e, pid, value, err, nerr);
+ 	semrelease(&window.sent, 1);
++	if(!window.assist && tsemacquire(&window.inspected, 5000) != 1)
++		sysfatal("idle/wake credit inspection timed out");
+ 	return rc;
+ }
+ 
++/* Keep the receiver alive until its old owner inspects the wake credit. */
++static int
++takeonhelper(NvExec *e, NvFrag **taken, char *err, int nerr)
++{
++	int rc;
++	rc = window.take(e, taken, err, nerr);
++	window.who = ((NvSched *)e->sched)->index;
++	semrelease(&window.taken, 1);
++	if(tsemacquire(&window.inspected, 5000) != 1)
++		sysfatal("wake-steal: owner did not inspect credit");
++	return rc;
++}
++
+ static void
+-idlewake(NvModule *m, NvLimits *limits, NvTerm arg)
++idlewake(NvModule *m, NvLimits *limits, NvTerm arg, int assist)
+ {
+ 	NvScheduler *s;
+ 	NvTerm receiver, sender;
+ 	char err[128];
+ 	int mode, state;
+ 
+-	for(mode = 0; mode <= 1; mode++){
++	for(mode = assist ? 1 : 0; mode <= 1; mode++){
+ 		s = mallocz(sizeof *s, 1);
+ 		check(s != nil, "idle/wake allocation");
+ 		check(nvschedinit(s, m, limits, 90, 20, err, sizeof err) == 0, err);
+@@ -528,6 +547,12 @@
+ 		check(nvschedspawn(s, "waker", receiver, &sender, err, sizeof err) == 0, err);
+ 		check(nvprocsteal(&s->runtime, nvpidslot(sender), 1) == 0, "place remote sender");
+ 		memset(&window, 0, sizeof window);
++		window.assist = assist;
++		if(assist){
++			window.who = -1;
++			window.take = s->host.recvtake;
++			s->host.recvtake = takeonhelper;
++		}
+ 		window.send = s->host.send;
+ 		s->host.send = sendinwindow;
+ 		s->sched[0]->beforewait = holdidle;
+@@ -540,6 +565,13 @@
+ 		check(s->sched[1]->wakessent == 1 && s->sched[0]->wakesrecv >= 1 &&
+ 			s->completed == 2 && s->faulted == 0 && s->runtime.nlive == 0,
+ 			"idle/wake credit and completion accounting");
++		if(assist){
++			check(window.who == 1 && s->sched[1]->stealstaken == 1 &&
++				s->sched[0]->stealsgiven == 1 && s->runtime.nsent == 1 &&
++				s->runtime.ndropped == 0, "helper took and delivered singleton exactly once");
++			print("ok - signalled owner retained credit while scheduler 1 ran the singleton (%s lock)\n",
++				mode ? "sharded" : "global");
++		}
+ 		nvschedfree(s);
+ 		free(s);
+ 	}
+@@ -1145,7 +1177,8 @@
+ 	deadlineunderload(&module, &limits, arg);
+ 	multideadlines(&module, &limits, arg);
+ 	relay(&module, &limits, arg);
+-	idlewake(&module, &limits, arg);
++	idlewake(&module, &limits, arg, 0);
++	idlewake(&module, &limits, arg, 1);
+ 	timersend(&module, &limits, arg);
+ 
+ 	/* A bounded cross-proc probe: scheduler 0 must dispatch/yield while

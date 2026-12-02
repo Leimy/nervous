@@ -1,0 +1,38 @@
+#!/bin/rc
+rfork e
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+prime_probe=off
+fn block {
+    b=$1
+    shift
+    for(a in $*){
+        want=22044
+        if(~ $a remainder difference skip) want=88176
+        if(~ $a stub) want=249999
+        switch($a){
+        case real oracle
+            t=`{./native $a}
+            if(! ~ $#t 1) exit native
+            echo $b $a $t >>skip.trials
+        case *
+            ./probe -s -p 1 -X $a^.nvb count 2 250000 0 >ans >[2]stats || exit vm
+            if(! ~ `{cat ans} $want) exit wrong
+            echo $b $a `{cat stats} >>skip.trials
+        }
+    }
+}
+block 0 skip difference remainder
+block 1 remainder difference skip
+block 2 remainder skip difference
+block 3 difference remainder skip
+block 4 difference skip remainder
+block 5 skip remainder difference
+block 6 skip difference remainder
+block 7 remainder difference skip
+block 8 remainder skip difference
+block 9 difference remainder skip
+block 10 difference skip remainder
+block 11 skip remainder difference
+block 12 skip difference remainder

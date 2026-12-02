@@ -10,6 +10,7 @@
 #include "../../include/nvsched.h"
 
 #include "modules.h"
+#include "repl.h"
 
 static char *version = "nervous frontend 4";
 
@@ -38,7 +39,7 @@ interrupt(void *ureg, char *note)
 static void
 usage(void)
 {
-	fprint(2, "usage: nervous [-sGIODP] [-L directory] [-H heapwords] [-o words] [-w visits] [-p schedulers] [-a file | -A v2file | -b bytecode | -c source | -f file | -F v2file | -r source entry [args...] | -x bytecode entry [args...] | -t bytecode entry [args...] | -X bytecode entry [args...]]\n");
+	fprint(2, "usage: nervous [-sGIODP] [-U fd] [-L directory] [-H heapwords] [-o words] [-w visits] [-p schedulers] [-i | -a file | -A v2file | -b bytecode | -c source | -f file | -F v2file | -r source entry [args...] | -x bytecode entry [args...] | -t bytecode entry [args...] | -X bytecode entry [args...]]\n");
 	exits("usage");
 }
 
@@ -177,10 +178,28 @@ parseint(char *s, vlong *out)
 	return 0;
 }
 
+/* Reuse the source lexer so CLI and source agree on decimal/exponent syntax. */
+static int
+parsefloatarg(char *s, vlong *bits)
+{
+	Lexer l;
+	Token t;
+	int neg, ok;
+
+	neg = *s=='-';
+	if(neg) s++;
+	lexinit(&l,"argument",s,strlen(s));
+	t = lexnext(&l);
+	ok = t.kind==Tfloat && strcmp(s,t.text)==0;
+	if(ok)
+		*bits = neg ? t.ival ^ (1ULL<<63) : t.ival;
+	tokenfree(&t);
+	return ok;
+}
+
 /*
  * Builds the CLI argument tuple in the host-owned heap h: each argv item
- * is nvatom(name) (quoted-atom convention unchanged) or a parsed integer
- * boxed by nvint. The tuple itself, and any boxed integers among its
+ * is a quoted atom, decimal integer, or finite float. The tuple and its boxed
  * elements, live in h; the caller frees h once the callee has copied the
  * tuple out (nvexecinit / spawn), or at exit.
  */
@@ -214,8 +233,15 @@ makeargs(NvHeap *h, int argc, char **argv, int adddevice, NvTerm *args, char *er
 				free(av);
 				return -1;
 			}
+		}else if(parsefloatarg(argv[i],&v)){
+			av[i] = nvfloatbits(h,v);
+			if(av[i] == NvNil){
+				snprint(err,nerr,"out of memory");
+				free(av);
+				return -1;
+			}
 		}else{
-			snprint(err, nerr, "bad argument %s: expected integer or atom", argv[i]);
+			snprint(err, nerr, "bad argument %s: expected integer, float or atom", argv[i]);
 			free(av);
 			return -1;
 		}
@@ -258,7 +284,7 @@ printroot(Biobuf *b, NvFrag *f)
  * never returns.
  */
 static void
-runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress, uvlong gcoffload, uvlong worklimit, int nsched, int stats, int input, int output, int files, int ports)
+runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress, uvlong gcoffload, uvlong worklimit, int nsched, int stats, int input, int output, int files, int ports, int peerfd)
 {
 	Biobuf *bout, *berr;
 	NvHeap h;
@@ -289,7 +315,7 @@ runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress,
 		sysfatal("out of memory");
 	Binit(bout, 1, OWRITE);
 	nvheapinit(&h, 0);
-	if(makeargs(&h,argc-1,argv+1,input+output+files+ports,&args,err,sizeof err)<0){
+	if(makeargs(&h,argc-1,argv+1,input+output+files+ports+(peerfd>=0),&args,err,sizeof err)<0){
 		nvheapfree(&h);
 		Bterm(bout);
 		fprint(2,"%s\n",err);
@@ -319,6 +345,11 @@ runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress,
 		nvmodulefree(m);
 		exits("run");
 	}
+	{
+		char *disable = getenv("nervous_disableloops");
+		sched->disableloops = disable != nil && strcmp(disable,"1") == 0;
+		free(disable);
+	}
 	Binit(berr, 2, OWRITE);
 	io.out = bout;
 	io.err = berr;
@@ -342,6 +373,14 @@ runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress,
 	if(rc==0 && ports){
 		rc = nvschedports(sched,&device,err,sizeof err);
 		if(rc==0) nvtupleelems(args)[input+output+files] = device;
+	}
+	if(peerfd >= 0){
+		if(rc == 0){
+			rc = nvschedduplex(sched,peerfd,&device,err,sizeof err);
+			if(rc == 0)
+				nvtupleelems(args)[input+output+files+ports] = device;
+		}
+		close(peerfd);
 	}
 	if(rc == 0)
 		rc = nvschedspawnroot(sched, entry, args, &rootpid, err, sizeof err);
@@ -394,8 +433,8 @@ runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress,
 		nvmodulefree(m);
 		exits("deadlock");
 	}
-	printroot(output ? berr : bout, sched->rootvalue);
-	Bputc(output ? berr : bout, '\n');
+	printroot((output || peerfd >= 0) ? berr : bout, sched->rootvalue);
+	Bputc((output || peerfd >= 0) ? berr : bout, '\n');
 	Bterm(bout);
 	Bterm(berr);
 	nvschedfree(sched);
@@ -420,11 +459,14 @@ main(int argc, char **argv)
 	NvTerm args;
 	NvFrag *result;
 	char err[256], *entry;
-	int fd, rc, stats, input, output, files, ports;
+	int fd, rc, stats, input, output, files, ports, peerfd;
+	vlong fdnum;
+	char fdpath[32];
 
 	file = nil;
 	mode = 0;
 	stats = 0;
+	peerfd = -1;
 	input = output = files = ports = 0;
 	heaplimit = 0;
 	gcstress = 0;
@@ -462,6 +504,7 @@ main(int argc, char **argv)
 		free(offloadenv);
 	}
 	ARGBEGIN{
+	case 'i': mode = 'i'; break;
 	case 'L': libdir = EARGF(usage()); break;
 	case 's': stats = 1; break;
 	case 'G': gcstress = 1; break;
@@ -469,6 +512,17 @@ main(int argc, char **argv)
 	case 'D': files = 1; break;
 	case 'O': output = 1; break;
 	case 'I': input = 1; break;
+	case 'U':
+		parg = EARGF(usage());
+		if(peerfd >= 0 || *parg < '0' || *parg > '9' || parseint(parg,&fdnum) < 0 || fdnum != (int)fdnum)
+			usage();
+		/* Check the inherited channel's open mode before loading the program
+		 * or allocating any scheduler descriptors that could reuse its number. */
+		snprint(fdpath,sizeof fdpath,"#d/%lld",fdnum);
+		peerfd = open(fdpath,ORDWR);
+		if(peerfd < 0)
+			sysfatal("-U %s: expected an open read/write fd: %r",parg);
+		break;
 	case 'H':
 		if(parseint(EARGF(usage()), &heaplimit) < 0 || heaplimit < 0)
 			usage();
@@ -502,8 +556,13 @@ main(int argc, char **argv)
 	case 'X': mode = 'X'; file = EARGF(usage()); break;
 	default: usage();
 	}ARGEND
+	if(mode=='i'){
+		if(file!=nil || argc!=0 || nsched!=1 || input || output || files || ports || peerfd >= 0 || stats || gcoffload!=0)
+			usage();
+		nvrepl(libdir, heaplimit, worklimit, gcstress);
+	}
 	if(libdir!=nil && mode!='r' && mode!='c') usage();
-	if((input || output || files || ports) && mode != 'r' && mode != 'X') usage();
+	if((input || output || files || ports || peerfd >= 0) && mode != 'r' && mode != 'X') usage();
 	if(file == nil){
 		if(argc != 0) usage();
 		print("%s\n", version);
@@ -531,7 +590,7 @@ main(int argc, char **argv)
 			exits("verify");
 		}
 		if(mode == 'X')
-			runscheduled(m, argc, argv, heaplimit, gcstress, gcoffload, worklimit, (int)nsched, stats, input, output, files, ports);
+			runscheduled(m, argc, argv, heaplimit, gcstress, gcoffload, worklimit, (int)nsched, stats, input, output, files, ports, peerfd);
 		Binit(&bout, 1, OWRITE);
 		if(mode == 'b'){
 			nvdisasm(&bout, m);
@@ -597,7 +656,7 @@ main(int argc, char **argv)
 			 * control never returns here to reach the shared tail below.
 			 */
 			programfree(pr);
-			runscheduled(m, argc, argv, heaplimit, gcstress, gcoffload, worklimit, (int)nsched, stats, input, output, files, ports);
+			runscheduled(m, argc, argv, heaplimit, gcstress, gcoffload, worklimit, (int)nsched, stats, input, output, files, ports, peerfd);
 		}
 	}else if(mode == 'a' || mode == 'A')
 		programprint(&bout, pr);

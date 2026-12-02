@@ -271,8 +271,8 @@ main(void)
 				seen[in->op] = 1;
 		}
 	}
-	if(!seen[Otailcall] || seen[Ocall])
-		fail("tail-position call did not lower to tailcall");
+	if(!seen[Orecur] || seen[Otuple] || seen[Otailcall] || seen[Ocall])
+		fail("direct self-tail call did not lower to a register backedge");
 	nvmodulefree(m);
 	print("ok - tail calls run in constant frame depth; non-tail calls still bounded\n");
 

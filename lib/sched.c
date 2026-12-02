@@ -27,7 +27,7 @@ clockns(void)
 
 /*
  * Sharding, first slice. A local operation takes ONLY its owner's QLock.
- * Structural/cross-owner operations take the machine gate followed by ALL
+ * Structural operations take the machine gate followed by ALL
  * shards, ascending, and release in reverse. Never upgrade a held shard:
  * release it before requesting the machine gate. No lock across execution,
  * collection, rfork, blocking semaphore waits or I/O.
@@ -37,7 +37,7 @@ clockns(void)
  * directory, nslot/nlive and ownership; it does NOT authorize reading another
  * owner's mutable state/exec. Table walks must test owner BEFORE those reads.
  * An on-CPU process cannot migrate/reap, so its exec survives callback gaps.
- * Remote send/steal/idle remain all-shard operations in this first slice.
+ * A remote send releases its discovery shard before locking the destination.
  */
 static void
 lockrt(NvScheduler *s, NvSched *sc)
@@ -77,18 +77,12 @@ unlockrt(NvScheduler *s)
 }
 
 static void
-locklocal(NvScheduler *s, NvSched *sc)
+lockshard(NvSched *sc, NvSched *dest)
 {
 	uvlong start;
 
-	if(!s->locking)
-		return;
-	if(!s->sharded){
-		lockrt(s, sc);
-		return;
-	}
 	start = sc->profile ? clockns() : 0;
-	qlock(&sc->lock);
+	qlock(&dest->lock);
 	sc->lockacq++;
 	sc->localacq++;
 	if(sc->profile){
@@ -96,6 +90,18 @@ locklocal(NvScheduler *s, NvSched *sc)
 		sc->lockwaitns += start;
 		sc->localwaitns += start;
 	}
+}
+
+static void
+locklocal(NvScheduler *s, NvSched *sc)
+{
+	if(!s->locking)
+		return;
+	if(!s->sharded){
+		lockrt(s, sc);
+		return;
+	}
+	lockshard(sc, sc);
 }
 
 static void
@@ -121,9 +127,23 @@ currentpid(NvExec *e, NvTerm *pid, char *err, int nerr)
 	return 0;
 }
 
-/* Remote wake is called behind the all-shard gate; a local deadline wake
- * returns before touching global idle state. The semaphore credit persists
- * across the set-idle / release-lock / sleep window (D085). */
+/* The destination shard serializes a wake with its idle commit. Clears
+ * on different shards may race, so claim only the destination's bit. */
+static int
+clearidle(NvScheduler *s, int owner)
+{
+	uvlong bit, mask;
+
+	bit = 1ULL<<owner;
+	for(;;){
+		mask = agetv(&s->idlemask);
+		if((mask & bit) == 0)
+			return 0;
+		if(acasv(&s->idlemask, mask, mask & ~bit))
+			return 1;
+	}
+}
+
 static void
 wakehook(void *aux, int from, int owner)
 {
@@ -134,9 +154,7 @@ wakehook(void *aux, int from, int owner)
 		return;
 	if(from >= 0)
 		s->sched[from]->remoteenq++;
-	if(s->idlemask & (1ULL<<owner)){
-		s->idlemask &= ~(1ULL<<owner);
-		s->nidle--;
+	if(clearidle(s, owner)){
 		semrelease(s->sched[owner]->sem, 1);
 		if(from >= 0)
 			s->sched[from]->wakessent++;
@@ -194,7 +212,7 @@ hostdemonitor(NvExec *e, NvTerm ref, char *err, int nerr)
 	return rc;
 }
 
-enum { DevInput, DevOutput, DevFiles, DevHandle, DevPorts, DevPort, DevEvent };
+enum { DevInput, DevOutput, DevFiles, DevHandle, DevDuplex, DevPorts, DevPort, DevEvent };
 enum { IoRead, IoWrite, IoOpen, IoClose, IoCreate, IoPacket, IoEvent, IoRewind };
 
 /* A write to a closed Plan 9 pipe also posts this note to the writer.
@@ -397,6 +415,12 @@ int
 nvschedoutput(NvScheduler *s, int fd, NvTerm *pid, char *err, int nerr)
 {
 	return adddevice(s,DevOutput,fd,pid,err,nerr);
+}
+
+int
+nvschedduplex(NvScheduler *s, int fd, NvTerm *pid, char *err, int nerr)
+{
+	return adddevice(s,DevDuplex,fd,pid,err,nerr);
 }
 
 /* Allocate stable slots before schedulers start. A parked handle PID is
@@ -721,8 +745,8 @@ devicerequest(NvScheduler *s, NvDevice *dev, NvExec *e, NvTerm msg, char *err, i
 	}else if(len==3 && v[0]==nvatomlookup("rewind") && dev->kind==DevHandle){
 		if(dev->owner!=client) goto foreign;
 		op = IoRewind;
-	}else if(len==3 && v[0]==nvatomlookup("close") && dev->kind==DevHandle){
-		if(dev->owner!=client) goto foreign;
+	}else if(len==3 && v[0]==nvatomlookup("close") && (dev->kind==DevHandle || dev->kind==DevDuplex)){
+		if(dev->kind==DevHandle && dev->owner!=client) goto foreign;
 		op = IoClose;
 	}else if(len==4 && v[0]==nvatomlookup("write") && dev->kind!=DevInput && nvtermkind(v[3])==Vbin){
 		op = IoWrite;
@@ -791,11 +815,39 @@ static int
 hostsend(NvExec *e, NvTerm pid, NvTerm value, char *err, int nerr)
 {
 	NvScheduler *s;
-	NvSched *sc;
-	int i, rc;
+	NvSched *sc, *dest;
+	NvProcess *p;
+	ulong slot;
+	int i, rc, owner;
 
 	s = e->host->aux;
 	sc = e->sched;
+	/* Any held shard stabilizes the slot directory and ownership.
+	 * Only inspect the exec after checking owner. Native devices have
+	 * parked slots without execs. Recheck slow cases under all shards. */
+	if(s->nsched > 1 && s->locking && s->sharded && sc != nil && nvtermkind(pid) == Vpid){
+		slot = nvpidslot(pid);
+		dest = sc;
+		locklocal(s, sc);
+		if(slot < s->runtime.nslot){
+			p = nvprocat(&s->runtime, slot);
+			owner = p->owner;
+			if(owner != sc->index && owner >= 0 && owner < s->nsched){
+				unlocklocal(s, sc);
+				dest = s->sched[owner];
+				lockshard(sc, dest);
+				/* Slots never shrink. Re-fetch after possible migration,
+				 * directory growth or reuse during the unlocked gap. */
+				p = nvprocat(&s->runtime, slot);
+			}
+			if(p->owner == dest->index && p->generation == nvpidgeneration(pid) && p->exec != nil){
+				rc = nvprocsendfrom(&s->runtime, sc->index, pid, value, err, nerr);
+				unlocklocal(s, dest);
+				return rc < 0 ? -1 : 0;
+			}
+		}
+		unlocklocal(s, dest);
+	}
 	lockrt(s, sc);
 	for(i=0; i<s->ndevice; i++)
 		if(s->devices[i]->pid==pid && pid!=NvNil)
@@ -808,7 +860,7 @@ hostsend(NvExec *e, NvTerm pid, NvTerm value, char *err, int nerr)
 	return rc < 0 ? -1 : 0;
 }
 
-static int spawntimed(NvScheduler *, NvSched *, char *, NvTerm, NvTerm *, NvWork *, char *, int);
+static int spawntimed(NvScheduler *, NvSched *, NvModule *, char *, NvTerm, NvTerm *, NvWork *, char *, int);
 
 static int
 hostspawn(NvExec *e, char *entry, NvTerm arg, NvTerm *pid, char *err, int nerr)
@@ -820,7 +872,7 @@ hostspawn(NvExec *e, char *entry, NvTerm arg, NvTerm *pid, char *err, int nerr)
 	if(e->sched == nil){ snprint(err,nerr,"bad_process_context"); return -1; }
 	/* Slot allocation, directory growth and exec publication are structural. */
 	lockrt(s, e->sched);
-	rc = spawntimed(s, e->sched, entry, arg, pid, &e->work, err, nerr);
+	rc = spawntimed(s, e->sched, e->module, entry, arg, pid, &e->work, err, nerr);
 	unlockrt(s);
 	return rc;
 }
@@ -845,7 +897,7 @@ hostspawnmonitor(NvExec *e, char *entry, NvTerm arg, NvTerm *out, char *err, int
 	fields = nvtupleelems(pair);
 	s = e->host->aux;
 	lockrt(s, e->sched);
-	rc = spawntimed(s, e->sched, entry, arg, &fields[0], &e->work, err, nerr);
+	rc = spawntimed(s, e->sched, e->module, entry, arg, &fields[0], &e->work, err, nerr);
 	if(rc == 0){
 		rc = nvprocmonitor(&s->runtime, watcher, fields[0], &e->heap, &fields[1], err, nerr);
 		if(rc < 0)
@@ -1384,7 +1436,7 @@ nvschedgchold(NvScheduler *s, int hold)
 /* Spawn and failure rollback are behind the all-shard gate. D080 charges
  * argument traversal to the spawning exec, host spawns remain uncounted. */
 static int
-spawn(NvScheduler *s, NvSched *sc, char *entry, NvTerm arg, NvTerm *pid, NvWork *w, char *err, int nerr)
+spawn(NvScheduler *s, NvSched *sc, NvModule *module, char *entry, NvTerm arg, NvTerm *pid, NvWork *w, char *err, int nerr)
 {
 	NvExec *e;
 
@@ -1398,7 +1450,7 @@ spawn(NvScheduler *s, NvSched *sc, char *entry, NvTerm arg, NvTerm *pid, NvWork 
 		nvprocexit(&s->runtime, *pid);
 		return -1;
 	}
-	if(nvexecinitw(e, s->module, entry, arg, s->runtime.limits.maxheap, nil, 0, w, err, nerr) < 0 ||
+	if(nvexecinitw(e, module, entry, arg, s->runtime.limits.maxheap, nil, 0, w, err, nerr) < 0 ||
 	   nvexecsetframelimit(e, s->runtime.limits.maxframe) < 0){
 		if(err[0] == 0)
 			snprint(err, nerr, "bad process limits");
@@ -1407,6 +1459,7 @@ spawn(NvScheduler *s, NvSched *sc, char *entry, NvTerm arg, NvTerm *pid, NvWork 
 		nvprocexit(&s->runtime, *pid);
 		return -1;
 	}
+	e->countedloops = !s->disableloops;
 	nvexecsethost(e, &s->host);
 	nvexecsetworklimit(e, s->maxtermwork);
 	e->gcstress = s->runtime.limits.gcstress;
@@ -1415,13 +1468,13 @@ spawn(NvScheduler *s, NvSched *sc, char *entry, NvTerm arg, NvTerm *pid, NvWork 
 }
 
 static int
-spawntimed(NvScheduler *s, NvSched *sc, char *entry, NvTerm arg, NvTerm *pid, NvWork *w, char *err, int nerr)
+spawntimed(NvScheduler *s, NvSched *sc, NvModule *module, char *entry, NvTerm arg, NvTerm *pid, NvWork *w, char *err, int nerr)
 {
 	uvlong start;
 	int rc;
 
 	start = sc->profile ? clockns() : 0;
-	rc = spawn(s, sc, entry, arg, pid, w, err, nerr);
+	rc = spawn(s, sc, module, entry, arg, pid, w, err, nerr);
 	if(sc->profile)
 		sc->spawnns += clockns()-start;
 	return rc;
@@ -1433,7 +1486,7 @@ nvschedspawn(NvScheduler *s, char *entry, NvTerm arg, NvTerm *pid, char *err, in
 	int rc;
 
 	lockrt(s, nil);
-	rc = spawntimed(s, s->sched[0], entry, arg, pid, nil, err, nerr);
+	rc = spawntimed(s, s->sched[0], s->module, entry, arg, pid, nil, err, nerr);
 	unlockrt(s);
 	return rc;
 }
@@ -1521,7 +1574,7 @@ childfinished(long *credit)
  * Idle collection is a real nvexeccollect, not no-op nvexecgc (R3-F05).
  * Publication uses heap.lock; semrelease is its final shared-memory touch. */
 static void
-collectorchild(NvExec *e, int demand, long *gcsem, long *gchold)
+collectorchild(NvExec *e, int demand, long *gcsem, long *gchold, long *wake)
 {
 	int rc;
 
@@ -1538,6 +1591,9 @@ collectorchild(NvExec *e, int demand, long *gcsem, long *gchold)
 	lock(&e->heap.lock);
 	e->heap.owner = NvHeapIdle;
 	unlock(&e->heap.lock);
+	/* Publish first, ring the scheduler, then retire with the final credit. */
+	if(agetl((Along*)wake) == 0)
+		semrelease(wake, 1);
 	childfinished(gcsem);
 }
 
@@ -1592,7 +1648,7 @@ collect(NvScheduler *s, NvSched *sc, NvExec *e, int demand, int allowoffload)
 		unlocklocal(s, sc);
 		pid = rfork(RFPROC|RFMEM|RFNOWAIT);
 		if(pid == 0)
-			collectorchild(e, demand, sc->gcsem, sc->gchold);
+			collectorchild(e, demand, sc->gcsem, sc->gchold, sc->sem);
 		locklocal(s, sc);
 		if(pid > 0){
 			sc->gclaunched++;
@@ -1753,7 +1809,7 @@ firedeadlines(NvScheduler *s, NvSched *sc, char *err, int nerr)
  * and GC semaphore behavior. N>1 returns a sleep bound, never blocks here.
  * No foreign state/exec read in these walks; table/owner changes hold all shards. */
 static int
-idlestep(NvScheduler *s, NvSched *sc, char *err, int nerr)
+idlestep(NvScheduler *s, NvSched *sc, int machine, char *err, int nerr)
 {
 	NvRuntime *r;
 	NvProcess *p;
@@ -1817,7 +1873,7 @@ idlestep(NvScheduler *s, NvSched *sc, char *err, int nerr)
 			return NvSchedProgress;
 		}
 	}
-	if(multi){
+	if(multi || (machine && (sc->gcoutstanding != 0 || s->clock.now == prodnow))){
 		sc->wakeat = earliest;
 		sc->wakeatvalid = havedeadline;
 		unlocklocal(s, sc);
@@ -1853,9 +1909,7 @@ kickidle(NvScheduler *s, NvSched *sc)
 	int i;
 
 	for(i = 0; i < s->nsched; i++)
-		if(s->idlemask & (1ULL<<i)){
-			s->idlemask &= ~(1ULL<<i);
-			s->nidle--;
+		if(clearidle(s, i)){
 			semrelease(s->sched[i]->sem, 1);
 			sc->wakessent++;
 			return;
@@ -1865,7 +1919,7 @@ kickidle(NvScheduler *s, NvSched *sc)
 /* Local dispatch/quantum-end/GC, structural reap behind all shards. No held
  * shard is upgraded: oncpu protects the kick gap; Prrunning protects reap gap. */
 static int
-step(NvScheduler *s, NvSched *sc, char *err, int nerr)
+step(NvScheduler *s, NvSched *sc, NvTerm keep, int machine, char *err, int nerr)
 {
 	NvRuntime *r;
 	NvProcess *p;
@@ -1923,7 +1977,7 @@ step(NvScheduler *s, NvSched *sc, char *err, int nerr)
 		return NvSchedError;
 	}
 	if(!finddispatchable(s, sc, &slot))
-		return idlestep(s, sc, err, nerr);
+		return idlestep(s, sc, machine, err, nerr);
 	p = nvprocat(r, slot);
 	if(p->exec == nil){
 		unlocklocal(s, sc);
@@ -1941,7 +1995,7 @@ step(NvScheduler *s, NvSched *sc, char *err, int nerr)
 	sc->currentgeneration = p->generation;
 	sc->currentvalid = 1;
 	e->sched = sc;
-	kick = s->idlemask != 0 && sc->runq->nrunnable >= NvStealmin;
+	kick = sc->runq->nrunnable >= NvStealmin && agetv(&s->idlemask) != 0;
 	unlocklocal(s, sc);
 	if(kick){
 		lockrt(s, sc);
@@ -1985,6 +2039,12 @@ step(NvScheduler *s, NvSched *sc, char *err, int nerr)
 			snprint(err, nerr, "yielded process has bad lifecycle state");
 			return NvSchedError;
 		}
+		unlocklocal(s, sc);
+		return NvSchedProgress;
+	}
+	/* The single-step shell owns this slot across evaluations. Its caller
+	 * takes the result and installs the next exec before requeueing it. */
+	if(pid == keep && state == NvDone && p->state == Prrunning){
 		unlocklocal(s, sc);
 		return NvSchedProgress;
 	}
@@ -2064,7 +2124,13 @@ step(NvScheduler *s, NvSched *sc, char *err, int nerr)
 int
 nvschedstep(NvScheduler *s, char *err, int nerr)
 {
-	return step(s, s->sched[0], err, nerr);
+	return step(s, s->sched[0], NvNil, 0, err, nerr);
+}
+
+int
+nvschedstepkeep(NvScheduler *s, NvTerm pid, char *err, int nerr)
+{
+	return step(s, s->sched[0], pid, 0, err, nerr);
 }
 
 /* Dedicated R4 regression object only; production has no probe calls. */
@@ -2150,7 +2216,7 @@ machineidle(NvScheduler *s)
 	NvSched *sc;
 	int i;
 
-	if(s->nidle != s->nsched)
+	if((uvlong)agetv(&s->idlemask) != (~0ULL >> (64-s->nsched)))
 		return 0;
 	for(i=0; i<s->ndevice; i++)
 		if(s->devices[i]->reply!=nil || (s->devices[i]->port!=nil && s->devices[i]->port->notice!=nil))
@@ -2163,13 +2229,127 @@ machineidle(NvScheduler *s)
 	return 1;
 }
 
+/* One reusable timer proc per scheduler that actually parks with a deadline.
+ * Only the owner changes the request. The helper may clear it on expiry.
+ * Zero disarms it; Timerquit requests final retirement. */
+#define Timerquit (~0ULL)
+static QLock timerinitlock;
+static void **timerlabel;  /* one libc private slot, distinct contents per proc */
+
+static void
+timernote(void *ureg, char *msg)
+{
+	if(strcmp(msg, "nervous timer") != 0)
+		noted(strcmp(msg, "interrupt") == 0 ? NCONT : NDFLT);
+	if(*timerlabel != nil)
+		notejmp(ureg, *timerlabel, 1);
+	noted(NCONT);
+}
+
+/* Install the jump target before advertising sleep. A rearm before the
+ * final comparison is seen in timerdue; a note after it skips the sleep,
+ * including the interval before entering the syscall. No locks here. */
+static void
+timersleep(NvSched *sc, uvlong due, long ms)
+{
+	jmp_buf label;
+
+	if(setjmp(label) == 0){
+		*timerlabel = label;
+		aswapl(&sc->timersleeping, 1);
+		if(agetv(&sc->timerdue) == due)
+			sleep(ms);
+	}
+	*timerlabel = nil;
+	aswapl(&sc->timersleeping, 0);
+}
+
+static void
+timerproc(NvSched *sc)
+{
+	uvlong due, now, ms;
+
+	*timerlabel = nil;
+	sc->timerfailed = notify(timernote) < 0;
+	semrelease(&sc->timerready, 1);
+	if(!sc->timerfailed)
+		for(;;){
+			due = agetv(&sc->timerdue);
+			if(due == Timerquit)
+				break;
+			if(due == 0){
+				semacquire(&sc->timerrequest, 1);
+				continue;
+			}
+			now = clockns();
+			if(now < due){
+				ms = 1 + (due-now-1)/1000000;
+				timersleep(sc, due, ms > 60000 ? 60000 : ms);
+			}else if(acasv(&sc->timerdue, due, 0))
+				semrelease(sc->sem, 1);
+		}
+	semrelease(&sc->timerdone, 1);
+	_exits(nil);
+}
+
+static int
+starttimer(NvSched *sc)
+{
+	int pid;
+
+	qlock(&timerinitlock);
+	if(timerlabel == nil)
+		timerlabel = privalloc();
+	qunlock(&timerinitlock);
+	if(timerlabel == nil)
+		return -1;
+	pid = rfork(RFPROC|RFMEM|RFNOWAIT|RFNOTEG);
+	if(pid == 0)
+		timerproc(sc);
+	sc->timerpid = pid;
+	if(pid < 0)
+		return -1;
+	while(semacquire(&sc->timerready, 1) < 0)
+		;
+	return sc->timerfailed ? -1 : 0;
+}
+
+static void
+settimer(NvSched *sc, uvlong due)
+{
+	uvlong old;
+
+	old = aswapv(&sc->timerdue, due);
+	if(old == due)
+		return;
+	if(agetl((Along*)&sc->timerrequest) == 0)
+		semrelease(&sc->timerrequest, 1);
+	if(due == Timerquit || (due != 0 && (old == 0 || due < old)))
+		while(agetl(&sc->timersleeping) && postnote(PNPROC, sc->timerpid, "nervous timer") < 0)
+			sleep(1);
+}
+
+static void
+jointimer(NvSched *sc)
+{
+	if(sc->timerpid <= 0)
+		return;
+	settimer(sc, Timerquit);
+	while(semacquire(&sc->timerdone, 1) < 0)
+		;
+	while(semacquire(&sc->timerrequest, 0) > 0)
+		;
+	aswapv(&sc->timerdue, 0);
+	sc->timerpid = 0;
+}
+
 /* D085's recheck + set-idle + semaphore protocol remains one all-shard
  * transaction. No partially enqueued process or lost wake window is added. */
 static void
 idle(NvScheduler *s, NvSched *sc)
 {
-	uvlong start, bit;
-	ulong ms, slot;
+	uvlong start, bit, due;
+	ulong slot;
 	int rc, i;
 
 	bit = 1ULL<<sc->index;
@@ -2182,8 +2362,14 @@ idle(NvScheduler *s, NvSched *sc)
 	 * timer between idlestep and here. Termination uses the heap itself. */
 	sc->wakeatvalid = nvprocnextdeadline(&s->runtime, sc->index, &sc->wakeat);
 	nvstoptestcredits(sc);
-	while(tsemacquire(sc->sem, 0) > 0)
-		;
+	/* A collector can publish without the gate, including during the scan
+	 * above. A pending credit requires a fresh dispatch/idle decision. */
+	if(semacquire(sc->sem, 0) > 0){
+		while(semacquire(sc->sem, 0) > 0)
+			;
+		unlockrt(s);
+		return;
+	}
 	for(i=0; sc->index==0 && i<s->ndevice; i++){
 		if(agetl(&s->devices[i]->ready) || (s->devices[i]->port!=nil && agetl(&s->devices[i]->port->exited))){
 			unlockrt(s);
@@ -2196,11 +2382,9 @@ idle(NvScheduler *s, NvSched *sc)
 		unlockrt(s);
 		return;
 	}
-	s->idlemask |= bit;
-	s->nidle++;
+	aswapv(&s->idlemask, agetv(&s->idlemask) | bit);
 	if(machineidle(s)){
-		s->idlemask &= ~bit;
-		s->nidle--;
+		clearidle(s, sc->index);
 		/* Commit the idle decision while the snapshot is still protected.
 		 * Do not drop the gate then reacquire it to set stopping. */
 		publishstop(s, NvStopIdle);
@@ -2208,21 +2392,27 @@ idle(NvScheduler *s, NvSched *sc)
 		unlockrt(s);
 		return;
 	}
-	ms = sc->wakeatvalid ? deadlinems(s, sc->wakeat) : NvGcwaitmaxms;
-	if(sc->gcoutstanding != 0 && ms > NvGcwaitms)
-		ms = NvGcwaitms;
+	due = 0;
+	if(sc->wakeatvalid){
+		due = sc->wakeat;
+		if(s->clock.now != prodnow)
+			due = clockns() + 1000000ULL * deadlinems(s, sc->wakeat);
+	}
 	sc->sleeps++;
 	unlockrt(s);
+	if(due && sc->timerpid <= 0 && starttimer(sc) < 0){
+		stopmachine(s, NvStopError, "cannot start deadline timer");
+		return;
+	}
+	if(sc->timerpid > 0)
+		settimer(sc, due);
 	if(sc->beforewait != nil)
 		sc->beforewait(s, sc);
 	start = clockns();
-	rc = tsemacquire(sc->sem, ms);
+	rc = semacquire(sc->sem, 1);
 	sc->sleepns += clockns()-start;
 	lockrt(s, sc);
-	if(s->idlemask & bit){
-		s->idlemask &= ~bit;
-		s->nidle--;
-	}
+	clearidle(s, sc->index);
 	if(rc > 0)
 		sc->wakesrecv++;
 	unlockrt(s);
@@ -2235,7 +2425,7 @@ schedproc(NvScheduler *s, NvSched *sc)
 	int rc;
 
 	while(agetl(&s->stopping) == NvStopNone){
-		rc = step(s, sc, err, sizeof err);
+		rc = step(s, sc, NvNil, 1, err, sizeof err);
 		if(rc == NvSchedProgress)
 			continue;
 		if(rc == NvSchedDone){
@@ -2248,6 +2438,7 @@ schedproc(NvScheduler *s, NvSched *sc)
 		}
 		idle(s, sc);
 	}
+	jointimer(sc);
 	if(gcdrain(s, sc, err, sizeof err) < 0){
 		lockrt(s, sc);
 		aswapl(&s->stopping, NvStopError);
@@ -2266,8 +2457,7 @@ void
 nvmachineprepare(NvScheduler *s)
 {
 	s->stoperr[0] = 0;
-	s->idlemask = 0;
-	s->nidle = 0;
+	aswapv(&s->idlemask, 0);
 	aswapl(&s->stopping, NvStopNone);
 	s->needsreset = 0;
 }

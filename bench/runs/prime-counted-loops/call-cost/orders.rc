@@ -1,0 +1,17 @@
+block 0 full stub profile tuple room staged scalar outer
+block 1 stub tuple full staged profile outer room scalar
+block 2 tuple staged stub outer full scalar profile room
+block 3 staged outer tuple scalar stub room full profile
+block 4 outer scalar staged room tuple profile stub full
+block 5 scalar room outer profile staged full tuple stub
+block 6 room profile scalar full outer stub staged tuple
+block 7 profile full room stub scalar tuple outer staged
+block 8 full stub profile tuple room staged scalar outer
+block 9 stub tuple full staged profile outer room scalar
+block 10 tuple staged stub outer full scalar profile room
+block 11 staged outer tuple scalar stub room full profile
+block 12 outer scalar staged room tuple profile stub full
+block 13 scalar room outer profile staged full tuple stub
+block 14 room profile scalar full outer stub staged tuple
+block 15 profile full room stub scalar tuple outer staged
+block 16 full stub profile tuple room staged scalar outer

@@ -476,6 +476,166 @@ worktests(void)
 	nvheapfree(&h);
 }
 
+/* A successful comparison and branch may straddle a scheduler quantum. */
+static void
+branchquanta(NvTerm arg)
+{
+	NvInsn code[] = {
+		{Oloadk, 1, 0}, {Oloadk, 2, 1}, {Otestlt, 1, 2, 4},
+		{Oreturn, 1}, {Oreturn, 2},
+	};
+	NvConst k[2];
+	NvFunc f;
+	NvModule m;
+	NvExec e;
+	int i;
+
+	memset(k, 0, sizeof k);
+	k[0].kind = k[1].kind = Kint;
+	f.name = "branch";
+	f.nreg = 3;
+	f.ninsn = nelem(code);
+	f.insn = code;
+	m.nconst = nelem(k);
+	m.konst = k;
+	m.nfunc = 1;
+	m.func = &f;
+	for(i = 0; i < 2; i++){
+		k[0].ival = i == 0 ? -2 : 7;
+		k[1].ival = i == 0 ? 7 : -2;
+		if(nvexecinit(&e, &m, "branch", arg, 0, nil, 0, nil, 0) < 0)
+			fail("branch init");
+		if(nvexecrun(&e, 3) != NvYield || e.reductions != 3 ||
+		   nvexecrun(&e, 0) != NvYield || e.reductions != 3)
+			fail("branch compare quantum");
+		if(nvexecrun(&e, 1) != NvYield || e.reductions != 4)
+			fail("branch charge quantum");
+		if(nvexecrun(&e, 1) != NvDone || e.reductions != 5 ||
+		   e.result == nil || nvtermint(e.result->root) != -2)
+			fail("branch resume");
+		nvexecfree(&e);
+	}
+	code[2].a = 0; /* The entry argument is a tuple. */
+	if(nvexecinit(&e, &m, "branch", arg, 0, nil, 0, nil, 0) < 0)
+		fail("branch fault init");
+	if(nvexecrun(&e, 5) != NvFault || e.reductions != 3 || strcmp(e.fault, "badarith") != 0)
+		fail("branch fault charge");
+	nvexecfree(&e);
+	print("ok - numeric branches preserve split quanta and fault cost\n");
+}
+
+/* Compare scheduler-visible equality costs with the ordinary (traced)
+ * executor. Both outcomes occur in a loop that crosses work-unit boundaries. */
+static void
+equalityquanta(NvTerm arg)
+{
+	NvInsn code[] = {
+		{Oloadk,1,0}, {Oloadk,2,1}, {Oloadk,3,2}, {Osub,1,1,2},
+		{Otesteq,1,3,6}, {Oreturn,1}, {Ojump,3},
+	};
+	NvConst k[3];
+	NvFunc f = {"eqloop",4,nelem(code),code};
+	NvModule m = {nelem(k),k,1,&f};
+	NvExec fast, slow;
+	int q, st;
+
+	memset(k,0,sizeof k);
+	k[0].ival=77;
+	k[1].ival=1;
+	for(q=1;q<=24;q++){
+		if(nvexecinit(&fast,&m,"eqloop",arg,0,nil,0,nil,0)<0 ||
+		   nvexecinit(&slow,&m,"eqloop",arg,0,nil,1,nil,0)<0)
+			fail("eq quantum init");
+		do{
+			st=nvexecrun(&fast,q);
+			if(st!=nvexecrun(&slow,q) || fast.reductions!=slow.reductions ||
+			   fast.work.count!=slow.work.count || fast.stack[NvFramepc]!=slow.stack[NvFramepc])
+				fail("eq quantum divergence");
+		}while(st==NvYield);
+		if(st!=NvDone || nvtermint(fast.result->root)!=0)
+			fail("eq quantum result");
+		nvexecfree(&fast);
+		nvexecfree(&slow);
+	}
+	print("ok - immediate equality preserves visits and quantum boundaries\n");
+}
+
+/* A permuted register layout, with yield-by-yield comparison against the
+ * existing interpreter, including scratch registers used by GC. */
+static void
+looporacle(void)
+{
+	NvInsn code[] = {
+		{Oloadk,3,0}, {Oloadk,1,1}, {Oloadk,4,2}, {Oloadk,2,3}, {Oloadk,5,4},
+		{Otestgt,3,1,7}, {Oreturn,4},
+		{Oadd,8,3,2}, {Omul,6,3,3}, {Orem,6,6,5}, {Oadd,4,4,6},
+		{Omove,3,8}, {Orecur,5,5}
+	};
+	NvConst k[5];
+	NvFunc f = {"work", 9, nelem(code), code};
+	NvModule m = {nelem(k), k, 1, &f};
+	NvHeap heap;
+	NvTerm arg;
+	NvExec a,b;
+	int q, scenario, st, j;
+	char err[128];
+
+	memset(k,0,sizeof k);
+	nvheapinit(&heap,0);
+	arg = nvtuple(&heap,nil,0);
+	for(scenario=0; scenario<9; scenario++){
+		k[0].ival = scenario == 2 ? 1518500240LL : -8;
+		k[1].ival = k[0].ival+70;
+		k[2].ival = scenario == 1 ? NvMaxsmall-35 : 0;
+		k[3].ival = 1;
+		k[4].ival = scenario == 3 ? 0 : 11;
+		if(scenario == 4){
+			k[2].ival = 0x7fffffffffffffffLL-10;
+		}
+		if(scenario == 5)
+			code[8].op = Oadd;
+		if(scenario >= 6){
+			/* sum(i+1,n,acc+i), using the same permuted register roles. */
+			if(scenario == 6){
+				code[8] = code[10]; code[8].c = 3;
+				code[9] = code[11]; code[10] = code[12];
+			}
+			f.ninsn = 11;
+			if(scenario == 7)
+				k[2].ival = NvMaxsmall-80;
+			if(scenario == 8)
+				k[3].ival = 2;
+		}
+		if(nvverify(&m,err,sizeof err)<0 || f.loop.cost != (scenario >= 6 ? 6 : scenario == 5 ? 0 : 8))
+			fail("loop recognition");
+		for(q=1;q<=32;q++){
+			if(nvexecinit(&a,&m,"work",arg,0,nil,0,err,sizeof err)<0 ||
+			   nvexecinit(&b,&m,"work",arg,0,nil,0,err,sizeof err)<0)
+				fail("loop oracle init");
+			b.countedloops = 1;
+			do{
+				st = nvexecrun(&a,q);
+				if(st != nvexecrun(&b,q) || a.reductions != b.reductions ||
+				   a.branchpending != b.branchpending || a.sp != b.sp ||
+				   a.fp != b.fp || a.stack[NvFramepc] != b.stack[NvFramepc])
+					fail("loop quantum state");
+				for(j=NvFramehdr;j<a.sp;j++)
+					if(a.stack[j] != b.stack[j] && nvtermequal(a.stack[j],b.stack[j]) != 1)
+						fail("loop register divergence");
+			}while(st == NvYield);
+			if(st == NvDone){
+				if(nvtermequal(a.result->root,b.result->root) != 1)
+					fail("loop result");
+			}else if(st != NvFault || strcmp(a.fault,b.fault) != 0)
+				fail("loop fault");
+			nvexecfree(&a);
+			nvexecfree(&b);
+		}
+	}
+	nvheapfree(&heap);
+	print("ok - counted loop registers, PC, reductions and faults across quanta 1..32\n");
+}
+
 void
 main(void)
 {
@@ -489,6 +649,7 @@ main(void)
 	char err[128];
 	int i, state;
 
+	looporacle();
 	/*
 	 * A small host-owned heap for the (trivial, shared) argument tuple.
 	 * nvexecinit copies arg into each exec's own process heap, so one
@@ -593,6 +754,8 @@ main(void)
 	print("ok - execution resumes across quanta\n");
 	/* nvexecfree owns and frees exec.result since we never took it. */
 	nvexecfree(&exec);
+	branchquanta(arg);
+	equalityquanta(arg);
 	bintests();
 	worktests();
 	nvheapfree(&h);

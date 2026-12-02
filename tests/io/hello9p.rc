@@ -1,0 +1,16 @@
+#!/bin/rc
+rfork e
+fn checkfiles {
+    echo 'Hello from Nervous on 9front!' >$tmp/want
+    echo hello >$tmp/name
+    cat $mnt/hello >$tmp/got && cmp $tmp/want $tmp/got || exit cat
+    @{cd $mnt && ls} >$tmp/list && cmp $tmp/name $tmp/list || exit directory
+    <[3]$mnt/hello {
+        read -c 5 <[0=3] && cat <[0=3]
+    } >$tmp/parts && cmp $tmp/want $tmp/parts || exit offset
+    if(test -e $mnt/missing) exit unexpected-file
+    if(cp $tmp/name $mnt/hello >[2]$tmp/write.err) exit writable
+    grep -s 'read only' $tmp/write.err || exit write-error
+    cat $mnt/hello >$tmp/after && cmp $tmp/want $tmp/after || exit changed
+}
+rc $1/tests/io/mount9p.rc $1 $2 hello9p

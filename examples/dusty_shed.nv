@@ -1,0 +1,42 @@
+// Advent of Code 2026, Day 1. Frequencies rank the IDs; the products use the IDs.
+import lines;
+import decimal;
+import intmap;
+import fmt;
+
+// Keep the first three entries by descending score. Equal scores retain ranking traversal order.
+fn best(0, _, _, _) { 'end }
+fn best(_, score, id, 'end) { ${score, id, 'end} }
+fn best(n, score, id, ${s, k, rest}) {
+    if score > s { ${score, id, best(n - 1, s, k, rest)} }
+    else { ${s, k, best(n - 1, score, id, rest)} }
+}
+fn product(${_, a, ${_, b, ${_, c, 'end}}}) { a * b * c }
+fn rank(0, _, _, high, low) { ${product(high), product(low)} }
+fn rank(n, ids, counts, high, low) {
+    ${'ok, id} = intmap.get(ids, n);
+    ${'ok, count} = intmap.get(counts, id);
+    rank(n - 1, ids, counts, best(3, count, id, high), best(3, 0 - count, id, low))
+}
+fn read(reader, counts, ids, n) {
+    match lines.next(reader) {
+        'eof => if n < 3 { ${'error, 'too_few_ids} } else { rank(n, ids, counts, 'end, 'end) };
+        ${'ok, line, next} => match decimal.parse(line) {
+            ${'ok, id} => match intmap.get(counts, id) {
+                'none => read(next, intmap.put(counts, id, 1), intmap.put(ids, n + 1, id), n + 1);
+                ${'ok, count} => read(next, intmap.put(counts, id, count + 1), ids, n)
+            };
+            err => err
+        };
+        err => err
+    }
+}
+fn main(input) { read(lines.reader(input), intmap.new(), intmap.new(), 0) }
+
+fn main(input, output) {
+    match main(input) {
+        ${part1, part2} when is_int(part1) =>
+            fmt.write(output, "Part 1: %d\nPart 2: %d\n", ${part1, ${part2, 'end}});
+        err => err
+    }
+}

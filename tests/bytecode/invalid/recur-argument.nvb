@@ -1,0 +1,4 @@
+module
+func main 2
+0: recur 0 1
+end

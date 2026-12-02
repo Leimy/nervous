@@ -1,8 +1,41 @@
 # Examples
 
+Load `examples/repl_counter.nv` at the prompt to exchange messages with a stateful counter. [M30 transcript and semantics](../milestones/30-repl.md)
+
 M28 demonstrates local one-for-one supervision with a remote observer. [Experiment and regression](../milestones/28-local-supervision.md)
 
 Keep examples small and assign each to the earliest milestone that can execute it. Each one should demonstrate a stated runtime goal, not just syntax; the comment at the top of the file says which goal and what output to expect.
+
+## Puzzle input and collections
+
+From the project root, run the 2021 Day 1 Sonar Sweep example on the published sample:
+
+```rc
+./nervous -I -L lib -r examples/sonar.nv main <tests/puzzles/sonar.in
+```
+
+The result is `${7, 5}`. The first count compares consecutive depths. The second compares the entering and leaving depths of consecutive three-reading windows. The example skips empty lines and returns a parsing error for a malformed reading. [Source](sonar.nv) · [Original puzzle](https://adventofcode.com/2021/day/1)
+
+- Import `lines` and start with `r = lines.reader(input)`. Each `lines.next(r)` returns `${'ok, line, next}`, `'eof`, or an I/O error. Pass the returned reader to the next call since it can hold unread bytes. It works with stdin or an open file device. The caller owns the device. Lines are binaries with LF, CRLF or CR removed. Empty lines are preserved, including when a terminator crosses a read boundary. A final unterminated line is returned once. Reads are buffered in 256-byte chunks; a complete line must fit in memory.
+- Import `decimal` and call `decimal.parse(line)` for a signed 64-bit decimal. It accepts ASCII digits with an optional leading plus or minus, including the minimum signed value. Results are `${'ok, integer}`, `${'error, 'invalid_integer}`, or `${'error, 'overflow}`. Surrounding whitespace must be handled by the caller.
+- Import `intmap` for an immutable integer-keyed map. `m = intmap.put(intmap.new(), 17, 1)` creates a one-entry map. `intmap.get(m, 17)` returns `${'ok, 1}` and a missing key returns `'none`. Keep the map returned by each insertion or replacement. For a visited set, store `'true` at each visited integer key. The AVL tree gives logarithmic lookup and update and shares unchanged branches between versions.
+
+### 2026 Day 1 · Dusty Shed
+
+```rc
+./nervous -I -O -L lib -r examples/dusty_shed.nv main <day1.in
+```
+
+The solver counts IDs with `intmap` and returns the products for the three most frequent and three least frequent IDs. With the stdout device enabled, the public sample prints two lines:
+
+```text
+Part 1: 186276
+Part 2: 193050
+```
+
+The CLI reports the root result on stderr. Omit `-O` to get the original answer tuple `${186276, 193050}`. Supply your input as `day1.in`. [Solution](dusty_shed.nv) · [Collection API and idioms](../docs/collections.md) · [Puzzle](https://adventofcode.com/2026/day/1)
+
+## Examples
 
 Current examples, roughly in reading order:
 
@@ -14,14 +47,14 @@ Current examples, roughly in reading order:
 - `ring.nv` - message passing: a token circulates a ring of ten processes for 2000 laps; root value 20000. Every node handles 2000 messages in one frame. `main nodes laps` sets the size; `main 65535 2000` is the benchmark that motivated D059's run queue.
 - `isolation.nv` - fault isolation: one of three workers faults (`divide_by_zero`); its siblings and the root are unaffected, and the root detects the missing reply with `after`. For the monitored form, `spawn_monitor` registers for the child’s actual outcome even if it faults immediately (D093).
 - `protocol.nv` - binaries (milestone 09 exit criterion): a length-prefixed protocol. Frames `<<length:16, payload/binary>>` are sent to a consumer in chunks that split frames; the consumer buffers and decodes every complete frame, waiting when one is incomplete. Root value `${<<104, 105>>, <<1, 2, 3>>, <<>>, 3}`.
-- `ioserver.nv` - I/O as messages: clients send Ref-correlated requests to a device process and receive completions, never calling `print` themselves. The device calls synchronous host output. The M15 pipe-read fixture in `tests/io/` exercises helper-backed completion separately.
+- `ioserver.nv` - a printer actor formats terms with `print` and acknowledges writes by Ref. For byte-oriented device I/O, see [the io module](../lib/io.nv) and [the TCP echo example](echo.nv).
 
 Every example runs unchanged under `-p N` (milestone 10); `sieve.nv` and `ring.nv` are the two used to accept multicore correctness (`nervous -s -p 4 -r examples/sieve.nv main 5000`, `nervous -s -p 2 -r examples/ring.nv main 1000 2000`). `bench/cpubound.nv` is the CPU-bound shape and lives under `bench/` because its purpose is measurement.
 
 Still wanted (in the order the language will be able to express them):
 
 - a receive-timeout example on its own;
-- a registry/key-value server (wants lists or maps to be interesting);
+- a registry/key-value server using a collection of entries;
 - a multicore fan-out example whose output demonstrates, rather than merely tolerates, several schedulers -- something with observable per-scheduler behaviour (`self` distribution, `-s` rows), once `tests/multicore/` has settled the shapes.
 
 `sieve.nv`, `ring.nv`, `isolation.nv`, `ioserver.nv`, and `protocol.nv` are run by `tests/run.rc` (`isolation`/`ioserver` against goldens under `tests/process/cli/`, `protocol` against `tests/frontend/protocol.out`, both from source and from saved bytecode), so changing their output means updating the check. Edge cases and malformed programs belong under `tests/` instead.
@@ -41,6 +74,147 @@ The TCP server accepts an additional whole-frame timeout after the driver timeou
 The coordinator keeps one session per active worker, with one job outstanding on each. The fixture interrupts a worker on its second job and checks every completed range and accepted connection. [M22](../milestones/22-persistent-connections.md)
 
 M23 accepts up to eight worker addresses. The aggregate checks multiple losses with a busy survivor. The optional LAN fixture starts three workers across two hosts and interrupts the remote VM after acceptance. [API and rerun instructions](../milestones/23-configurable-pool.md)
+
+### Mount a Nervous 9P file server
+
+`hello9p.nv` serves a root directory containing one file, `hello` (mode `0444`). The example handles a single 9P2000 connection serially, negotiates a maximum 2048-byte message, and accepts an unauthenticated attach to the default tree. The example supplies the name and bytes to the shared `ninep` module, which implements the wire protocol and file handles.
+
+From the project root in rc, use a fresh service name and an empty mount point:
+
+```rc
+@{
+    rfork n || exit namespace
+    name=hello9p-$pid
+    mnt=/tmp/$name
+    mkdir $mnt || exit mkdir
+    srv -e 'exec ./nervous -U 0 -L lib -r examples/hello9p.nv main' $name || exit post
+    @{rfork n && mount /srv/$name $mnt && cat $mnt/hello && unmount $mnt}
+    rm /srv/$name
+    rm $mnt
+}
+```
+
+`cat` prints `Hello from Nervous on 9front!` followed by a newline. After unmount and removal of the posting, the server receives EOF and returns `'ok` on stderr. The regression exercises the same kernel mount in a disposable service directory, checks directory and offset reads, and attempts to overwrite the file. [Server source](hello9p.nv) · [Mount regression](../tests/io/hello9p.rc)
+
+### Mount an actor-backed counter
+
+`counter9p.nv` exports `value` (0444) and `ctl` (0222) at the root of the mount. Read `value` and send commands to `ctl`. Both files use one actor, which owns the signed 64-bit value, which starts at zero in a fresh state directory. An integer sets it, and `add N` applies a signed delta. Each successful write is one complete command at offset zero. A trailing newline is optional. Opening with `>` leaves the value intact until the actor accepts the command.
+
+Run these lines in rc from the project root. Keep the shell open to use the mount:
+
+```rc
+name=nervous-counter-$pid
+mnt=/tmp/$name
+mkdir $mnt
+# Pick a stable directory on a writable 9front filesystem.
+state=$home/counter-state
+if(! test -d $state) mkdir $state
+srv -e 'exec rc examples/counter9p.rc $state' $name
+rfork n
+mount /srv/$name $mnt
+
+cat $mnt/value
+echo 41 >$mnt/ctl
+echo add 1 >$mnt/ctl
+cat $mnt/value
+```
+
+The reads print `0` and `42`. Each new open sees the latest committed value. A reader already partway through a number finishes its original snapshot. Malformed commands and overflow fail the write and preserve the value. The new namespace keeps the mount out of the server's own namespace. When finished, run:
+
+```rc
+unmount $mnt
+rm /srv/$name
+rm $mnt
+```
+
+To give separate TCP clients their own 9P sessions, run the persistent counter from the project root with `-tcp`. The launcher reads a numeric listen address on stdin and prints its bound address on stdout. Use a state directory belonging to this server. For example, this runs until DEL:
+
+```rc
+state=$home/counter-tcp-state
+if(! test -d $state) mkdir $state
+awk '$3=="4u"{printf "%s!0",$1; exit}' /net/ipselftab |
+    rc examples/counter9p.rc -tcp $state
+```
+
+From a client rc, use the printed address for `address` and an existing mount point for `mnt`. Each separate dial gets its own session. All mounts see the same counter. Each of the four TCP slots allows two seconds to finish a started frame. An established mount may stay idle between requests. The example gives the dial and mount a single 1.5-second client deadline, including time in the TCP backlog. When all four slots are occupied, the listener holds the next connection for up to three seconds and immediately closes further accepted connections while that place is taken. If the mount fails at capacity, retry with a fresh dial. The server accepts unauthenticated 9P2000 clients. [Session deadlines](../docs/ninep.md#independent-tcp-sessions)
+
+```rc
+rfork n
+if(alarm 1.5 aux/dial tcp!^$address /bin/mount -n /fd/0 $mnt){
+    cat $mnt/value
+    echo add 1 >$mnt/ctl
+    unmount $mnt
+}
+```
+
+For clients with independent sequences, use `op CLIENT:SEQ COMMAND`. Assign each writer a distinct, stable numeric client ID (1–2147483647). Each client allocates its own increasing sequence numbers (1–4294967295) and retains the ID, sequence and command across reconnects. Requests may arrive out of order. Any writer with access to `ctl` can supply a client ID, so cooperating writers must agree on ownership.
+
+```rc
+echo op 17:1 add 1 >$mnt/ctl
+echo op 18:1 add 10 >$mnt/ctl
+echo done 17 through 1 >$mnt/ctl
+```
+
+`done CLIENT through N` permanently closes that client's sequence numbers 1 through N, including gaps that never arrived. Send it once every operation in that prefix has a known outcome or may be abandoned. Later writes in the closed prefix receive `operation ID retired`. Repeating the declaration or sending a lower cutoff succeeds without another journal write. Higher numbers and other clients remain usable. After a client restart, resume its saved sequence or allocate a fresh client ID. Use a fresh client ID when its sequence space is exhausted.
+
+#### A restartable rc client
+
+Use the same local state directory every time you run this client. Assign client 17 to one writer and reconnect it to the same logical counter after a disconnect. Run these commands from the repository root, using the mounted counter directory for `$mnt`.
+
+```rc
+client=examples/counter-client.rc
+state=$home/counter-client-17
+rc $client $state init 17
+rc $client $state $mnt add 1
+# After a lost reply, remount the counter and start a fresh client process.
+rc $client $state $mnt resume
+# This is a new request, with the next sequence number.
+rc $client $state $mnt add 0
+```
+
+`init` creates a new private state directory and refuses to replace an existing one. `add N` and `set N` take canonical signed decimal integers. Before sending an update, the client saves its ID, sequence, operation and operand. An uncertain write leaves that command pending. A new submission is refused until `resume` replays it. Calling `resume` with a settled state reports the saved result locally. Arithmetic overflow is a settled rejection and is reported again on resume.
+
+The state is a single empty directory named for the pending command or last settled result. Under 9front's `lock`, each transition uses a same-directory rename. A client process that exits on either side of the rename leaves one complete state. Keep the state on a filesystem supporting same-directory rename and exclusive locks. The `wire` and `reply.err` files are scratch. A new submission sends `done CLIENT through LAST` only after the previous outcome has been recorded locally. If that retirement fails, the new operation has no sequence yet. Submit it again after reconnecting. Keep the state directory when restarting; initializing another writer with the same ID can reuse sequences.
+
+If both processes stop with a write pending, restart and mount the server with its original state directory, then run `resume` with the original client state directory. The server reads its journal before serving. The client resends the saved ID and command. A matching receipt supplies the reply without advancing the value or file version. The joint restart regression exercises this sequence after withholding the first write reply. [Client and joint restart regression](../tests/io/counter-client.rc)
+
+If the reply to `done 17 through 1` is lost while submitting sequence 2, the client still records sequence 1 as settled. After reconnecting to the recovered server, submit the intended update again. The client repeats the same retirement and assigns sequence 2 after its acknowledgement. Calling `resume` at this point only reports the saved result for sequence 1.
+
+#### Global operation IDs
+
+The original global-ID form also accepts a positive signed 64-bit number, shared across all clients. For example, if this client allocated ID `701`, its first attempt and every retry use the same line:
+
+```rc
+echo op 701 add 1 >$mnt/ctl
+```
+
+The counter keeps a **receipt** for each live ID: the command and its original outcome. Retrying the same assignment or addition returns that outcome, including an arithmetic overflow, without changing the value or qid version. A different operation or operand under that ID fails with `operation ID conflict`. Numeric operands are compared as integers. Malformed commands do not reserve an ID. Plain integers and `add N` still apply once per write and are unsafe to automatically retry after a lost reply.
+
+Once the client knows the outcome and will no longer need it, it can retire that exact ID:
+
+```rc
+echo retire 701 >$mnt/ctl
+```
+
+A repeat retirement succeeds, so the client can repeat this command if its reply is lost. A later `op 701 ...` fails with `operation ID retired` and leaves the value and qid version unchanged. The original outcome is gone. Retiring an unknown ID fails with `unknown operation ID` and leaves it available for a future operation. IDs are shared across writers, so clients retire only their own IDs and never reuse them. The server merges adjacent retired IDs and preserves the gaps for other writers.
+
+Restart with the same state directory to recover the value, qid version, live receipts, retired IDs and each client’s cutoff. The launcher uses 9front's `lock` to hold the directory for one running counter. Choose a different directory for an independent counter. The one-argument Nervous entry (`-U 0` alone) remains available for a deliberately memory-only instance.
+
+The **journal** is the counter's on-disk history. The actor appends a 25-byte record to `counter.journal` before acknowledging a new keyed command, successful unkeyed write, or retirement that advances the recorded state. Repeated retirements, retries and conflicts add no records. On restart the actor replays complete commands, ignores a torn final append, and rejects an invalid complete record.
+
+To compact a mounted, persistent counter, issue one control write:
+
+```rc
+echo checkpoint >$mnt/ctl
+```
+
+The write returns when the live actor has replaced the journal. Other counter requests wait during compaction. The **checkpoint** replaces that history with the value, qid version, live receipts and retired ID ranges. Later writes append to it. A fresh checkpoint occupies 42 bytes plus 17 per live receipt, 9 per client with a cutoff, 9 per isolated retired global ID, and 17 per contiguous range of two or more retired global IDs. Consecutive IDs from a client-owned block can collapse to one range. Scattered random IDs can still require one marker apiece.
+
+The counter example implements these rules in Nervous. The language provides actors, messages and binary matching. The `io` and `ninep` modules provide file access and the 9P interface. Other actors and 9P services choose their own persistence and retry rules.
+
+The actor first writes a complete image to `counter.pending`, sealed with a receipt count and checksum. It then copies that image over the journal and clears the pending file before serving another request. If the server stops during preparation, it recovers from the existing journal. If it stops during replacement, startup reinstalls the sealed image. Keep both files together in the state directory. This protocol covers a server process restart on a filesystem that retains completed writes. Power-loss durability depends on the backing filesystem.
+
+[Counter source](counter9p.nv) · [9P file API](../docs/ninep.md) · [Mount regression](../tests/io/counter9p.rc) · [Restart regression](../tests/io/counter-restart.rc)
 
 ### Named node mapper
 

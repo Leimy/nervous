@@ -1,0 +1,19 @@
+#!/bin/rc
+rfork e
+root=$1
+tmp=$2
+mkdir $tmp || exit mkdir
+bin=$root/nervous
+src=$root/tests/io/fmt.nv
+echo '''ok' >$tmp/ok
+$bin -L $root/lib -r $src main >$tmp/result &&
+	cmp $tmp/ok $tmp/result || exit format-values
+$bin -L $root/lib -c $src >$tmp/module &&
+	$bin -O -X $tmp/module output >$tmp/bytes >[2]$tmp/result &&
+	cmp $tmp/ok $tmp/result || exit format-output
+# "Day 1: 186276, 193050\n", then the raw bytes 00 ff.
+echo 44617920313a203138363237362c203139333035300a00ff >$tmp/want
+xd -1 $tmp/bytes | awk '{for(i=2;i<=NF;i++) printf "%s",$i} END{print ""}' >$tmp/got
+cmp $tmp/want $tmp/got || exit format-bytes
+echo ok - formatted binaries, integer limits, format errors and exact stdout bytes
+exit ''

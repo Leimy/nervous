@@ -1,0 +1,18 @@
+#!/bin/rc
+rfork e
+ringplacement=0
+ringprobe=0
+ringforce=1
+for(round in (warm 1 2 3 4 5 6 7 8 9)){
+	order=(1 2 4)
+	if(~ $round 2 4 6 8){order=(4 2 1)}
+	for(n in ($order)){
+		ns=`{./split $n} || exit split
+		files=(split.0.out)
+		want=400000
+		if(~ $n 2){files=(split.0.out split.1.out); want=200000}
+		if(~ $n 4){files=(split.0.out split.1.out split.2.out split.3.out); want=100000}
+		for(f in ($files)){if(! ~ `{cat $f} $want) exit wrong-count}
+		echo $round $n $ns
+	}
+}

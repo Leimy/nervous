@@ -1,0 +1,35 @@
+#!/bin/rc
+fn pair {
+	for(m in $3 $4){
+		enabled=0
+		if(~ $m timer) enabled=1
+		./timer/switch $2 $enabled >control/$1.$2.$m || exit trial
+	}
+	echo completed $1 $2
+}
+pair 0 2 base timer
+pair 0 20 base timer
+pair 1 2 base timer
+pair 1 20 base timer
+pair 2 2 timer base
+pair 2 20 timer base
+pair 3 20 timer base
+pair 3 2 timer base
+pair 4 20 base timer
+pair 4 2 timer base
+pair 5 2 timer base
+pair 5 20 base timer
+pair 6 2 base timer
+pair 6 20 timer base
+pair 7 2 base timer
+pair 7 20 timer base
+pair 8 2 timer base
+pair 8 20 base timer
+pair 9 2 base timer
+pair 9 20 timer base
+pair 10 2 base timer
+pair 10 20 base timer
+pair 11 2 base timer
+pair 11 20 base timer
+pair 12 2 timer base
+pair 12 20 timer base

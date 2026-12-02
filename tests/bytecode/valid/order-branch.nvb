@@ -1,0 +1,11 @@
+module
+func main 3
+0: getelem 1 0 0
+1: getelem 2 0 1
+2: testlt 1 2 4
+3: testle 1 2 6
+4: testgt 1 2 6
+5: testge 1 2 7
+6: return 1
+7: return 2
+end

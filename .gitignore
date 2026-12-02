@@ -9,6 +9,7 @@
 /tests/process/ptest
 /tests/process/exectest
 /tests/process/schedtest
+/tests/process/timercheck
 /tests/process/iotest
 /tests/process/r2test
 /tests/memory/gctest
@@ -24,4 +25,6 @@
 /nvport
 /tests/port/driver
 
+/tests/io/countercut
+/tests/io/ninepsessions
 /tests/io/tcpprobe

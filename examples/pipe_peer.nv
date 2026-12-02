@@ -1,0 +1,10 @@
+// Reply on the same inherited pipe endpoint that supplied the request.
+import io;
+
+fn main(peer) {
+    match io.ioread(peer, 4096) {
+        ${'ok, "ping\n"} => io.iowriteall(peer, "pong\n");
+        ${'ok, _} => ${'error, 'bad_request};
+        result => result
+    }
+}

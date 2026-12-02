@@ -1,0 +1,6 @@
+fn sum(n, acc, step) {
+    if n > 0 { sum(n-1, acc+step, step) } else { acc }
+}
+fn small() { sum(700000, 0, 3) }
+fn boxed() { sum(700000, 2305843009213693952, 3) }
+fn real() { sum(700000, 0.0, 0.25) }

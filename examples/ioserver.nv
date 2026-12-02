@@ -1,15 +1,10 @@
-// I/O as messages: the shape a future io module could take, built today
-// from nothing but print, send, receive, and refs.
+// A printer actor accepts Nervous terms and acknowledges each request by Ref.
+// The caller can select its own reply even when other messages arrive first.
+// An expired wait does not cancel a write already sent to the printer.
 //
-// Clients never call print themselves. They send a request to a device
-// pid and receive a Ref-correlated completion, exactly the way a 9P client
-// sends Twrite and receives Rwrite without knowing whether the server is a
-// kernel driver, a user process, or a machine across the network. Here the
-// device is a local process wrapping the host print callback; nothing in
-// write/2 or close/1 would change if it were on another scheduler or
-// another node. The `after` clause in write/2 is the client's timeout,
-// which the language already had -- no I/O-specific timeout mechanism is
-// needed.
+// For byte I/O, lib/io.nv provides io.iowrite and io.iowriteall on device
+// PIDs. The VM supplies a stdout device to the entry function with -O.
+// See examples/echo.nv for a program using the I/O and TCP libraries.
 //
 // Expected output:
 //   'hello

@@ -1,0 +1,19 @@
+#!/bin/rc
+# Run from the project root. One state directory identifies one counter.
+rfork e
+args=(-U 0 -D)
+entry=main
+if(~ $1 -tcp){
+    shift
+    args=(-I -O -D)
+    entry=listen
+}
+if(! ~ $#* 1){ echo 'usage: rc examples/counter9p.rc [-tcp] state-directory' >[1=2]; exit usage }
+root=`{pwd}
+cd $1 || exit state-directory
+if(! test -e counter.lock){touch counter.lock || exit lock-file}
+exec lock counter.lock rc -c '
+    if(! test -e counter.journal){touch counter.journal || exit journal-file}
+    if(! test -e counter.pending){touch counter.pending || exit checkpoint-file}
+    exec $root/nervous $args -L $root/lib -r $root/examples/counter9p.nv $entry
+'

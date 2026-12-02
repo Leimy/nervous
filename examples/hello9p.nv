@@ -1,0 +1,6 @@
+// One 9P2000 connection, one directory, one immutable file.
+import ninep;
+
+fn main(peer) {
+    ninep.serve(peer, "hello", 'readonly, "Hello from Nervous on 9front!\n")
+}

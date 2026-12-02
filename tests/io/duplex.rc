@@ -1,0 +1,32 @@
+#!/bin/rc
+rfork e
+root=$1
+tmp=$2
+mkdir $tmp || exit mkdir
+bin=$root/nervous
+src=$root/examples/pipe_peer.nv
+echo pong >$tmp/pong
+echo '''ok' >$tmp/ok
+$bin -L $root/lib -c $src >$tmp/peer.nvb || exit compile
+
+# rc supplies opposite ends of one pipe on fd 3. Keep the ordinary streams
+# separate so writing the reply to stdout cannot satisfy the comparison.
+fn exchange {
+    @{echo ping >[1=3]; alarm 10 read <[0=3] >$tmp/reply} |[3=3] alarm 15 $bin $* </dev/null >$tmp/out >[2]$tmp/result
+    if(! ~ $status '') exit exchange
+    cmp $tmp/reply $tmp/pong && cmp $tmp/result $tmp/ok || exit reply
+}
+exchange -U 3 -L $root/lib -r $src main && cmp $tmp/out /dev/null || exit duplex-source
+exchange -U 3 -p 4 -X $tmp/peer.nvb main && cmp $tmp/out /dev/null || exit duplex-bytecode
+echo stdout >$tmp/stdout
+exchange -U 3 -P -D -O -I -L $root/lib -r $root/tests/io/duplex.nv main 42 &&
+    cmp $tmp/out $tmp/stdout || exit duplex-combined
+
+# Descriptor 8 is closed, or explicitly opened for just one direction.
+fn invalid {
+    if($bin -U 8 -X $tmp/peer.nvb main >$tmp/out >[2]$tmp/error) exit accepted-invalid-fd
+    grep -s 'expected an open read/write fd' $tmp/error || exit missing-fd-error
+}
+invalid >[8=] && invalid <[8]$tmp/pong && invalid >[8]$tmp/writeonly || exit duplex-invalid
+echo ok - duplex pipe request and reply, source and saved bytecode, combined services and fd validation
+exit ''

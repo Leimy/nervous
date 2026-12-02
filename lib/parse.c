@@ -618,6 +618,12 @@ parseprimary(Parser *p)
 	sp = p->tok.span;
 	switch(p->tok.kind){
 	case Tstring: return parsestring(p);
+	case Tfloat:
+		e = exprnew(Efloat, sp);
+		e->text = xstrdup(p->tok.text);
+		e->ival = p->tok.ival;
+		next(p);
+		return e;
 	case Tint:
 		e = exprnew(Eint, sp);
 		e->ival = p->tok.ival;
@@ -797,6 +803,7 @@ patternok(Parser *p, Expr *e)
 	if(e == nil)
 		return 0;
 	switch(e->kind){
+	case Efloat:
 	case Eint:
 	case Eatom:
 	case Evar:
@@ -804,7 +811,7 @@ patternok(Parser *p, Expr *e)
 		return 1;
 	case Eunary:
 		/* D060: a negative integer literal is a pattern. */
-		if(strcmp(e->text, "-") == 0 && e->left->kind == Eint)
+		if(strcmp(e->text, "-") == 0 && (e->left->kind == Eint || e->left->kind == Efloat))
 			return 1;
 		break;
 	case Etuple:

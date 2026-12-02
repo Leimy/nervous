@@ -1,16 +1,8 @@
 # Nervous
 
-The build queue runs Nervous regressions or an isolated 9front rebuild on an authenticated CPU server. [Using the queue](milestones/29-build-queue.md)
+Nervous is a concurrent language and portable 64-bit VM for 9front. Start `./nervous -i` to load a module, spawn an actor, and exchange messages across prompts. The language supports checked integers and finite binary64 floats. Try `5 / 2.0` for a float result. [REPL transcript](milestones/30-repl.md) · [Numeric semantics](docs/semantics.md#floating-point)
 
-M28 demonstrates local one-for-one supervision with a remote observer. [Experiment and regression](milestones/28-local-supervision.md)
-
-M27 adds atomic lookup and monitoring of a remote actor. A watch survives an individual channel failure and stays bound to the original actor across service replacement. [Process monitor API and regression](milestones/27-process-monitors.md)
-
-Nervous is an experimental concurrent language and portable 64-bit virtual machine for 9front.
-
-## Development handoff
-
-Nervous actors can supervise a C driver, serve TCP clients, and divide a computation between arm64 and amd64 machines. The prime pool uses persistent TCP sessions and retries unfinished ranges after a worker exits. Actors can now look up a service on a named node and share one connection for messages and monitors. [Node sessions](milestones/25-node-sessions.md) · [Starting and using the mapper](milestones/26-node-mapper.md) [Distributed messaging](milestones/24-distributed-messaging.md) [TCP service example](examples/tcp_driver.nv) · [Worker-pool results](milestones/23-configurable-pool.md#verification)
+Actors can supervise C drivers, serve TCP clients and exchange messages with registered actors on other nodes. The build queue uses these capabilities to dispatch jobs to a second 9front host. [Distribution](docs/distribution.md) · [Build queue](milestones/29-build-queue.md)
 
 ## How to read this repository
 
@@ -23,7 +15,7 @@ Minimum context for making progress, in order:
 5. `docs/architecture.md`: how the components fit together (overview, not normative).
 6. `docs/semantics.md`: the normative language contract.
 7. `docs/bytecode.md`: instruction set and verification rules.
-8. `docs/decisions.md`: settled design decisions D001–D104.
+8. `docs/decisions.md`: settled design decisions through D105.
 
 `docs/README.md` indexes every file in `docs/`. The design-rationale files (`docs/language-semantics.md`, `runtime.md`, `distribution.md`, `language-philosophy.md`, `future-work.md`) explain why the language is shaped as it is. They are split from the deprecated `nervous_design.md` and still use superseded syntax, so read them for motivation, not for rules.
 
@@ -37,7 +29,7 @@ Full map:
 - `docs/README.md`: index of `docs/`, marking which files are normative.
 - `docs/architecture.md`: component overview with pointers to source and decisions (not normative).
 - `docs/semantics.md`: compact normative language contract.
-- `docs/decisions.md`: compact decision records (D001–D104).
+- `docs/decisions.md`: compact decision records.
 - `docs/language-semantics.md`, `docs/runtime.md`, `docs/distribution.md`, `docs/language-philosophy.md`, `docs/future-work.md`: design rationale split from `nervous_design.md`. They are not normative and still use superseded syntax; see each file's header note.
 - `docs/questions.md`: unresolved semantic questions by owning milestone.
 - `docs/format.md`: canonical formatting contract and current limitations.
@@ -84,11 +76,20 @@ Implementation source lives under `cmd/`, `lib/`, and `include/`. Tests and exam
 30. `milestones/25-node-sessions.md` - shared connections and registered actors.
 31. `milestones/26-node-mapper.md` - host-local registration and named discovery.
 
-Transparent forwarding of PID values, maps, floats, links, general FFI, code replacement, and static analysis are intentionally outside this sequence. D053 explains why basic I/O does not need general FFI and is in scope as its own milestone instead.
+32. `milestones/27-process-monitors.md` - atomically resolve and watch a remote actor.
+33. `milestones/28-local-supervision.md` - local one-for-one supervision with a remote observer.
+34. `milestones/29-build-queue.md` - queue builds and rebuild 9front in an isolated worker root.
+35. `milestones/30-repl.md` - keep actors, bindings and a mailbox across interactive prompts.
+
+Transparent forwarding of PID values, general-purpose built-in maps, links, general FFI, code replacement, and static analysis are intentionally outside this sequence. D053 explains why basic I/O does not need general FFI and is in scope as its own milestone instead.
 
 ## Current position
 
-Milestones 00–22 and reviews R1–R4 are complete on 9front/arm64. Actors can watch a child's outcome, use inherited streams, open files and TCP connections, and launch external drivers. Source modules compile into self-contained bytecode. The M23 full checkpoint stopped in the M20 supervised TCP whole-frame expiry test. [Guest results](bench/runs/m23-configurable-pool/summary.txt)
+M30 is the latest numbered milestone. Subsequent work added finite floats and improved call dispatch and actor sends. A parked scheduler now receives actor deadline wakes on its ordinary work semaphore. The milestone ledger records acceptance, and the benchmark guide points to the measurements and outstanding performance questions. [Ledger](STATUS.md#milestone-ledger) · [Performance](bench/README.md#current-performance-work)
+
+Use the [formatted output module](docs/formatted-output.md) to build a binary or write a formatted record to a device.
+
+For puzzle programs, see [collections and integer maps](docs/collections.md) and the [runnable Day 1 examples](examples/README.md#puzzle-input-and-collections).
 
 ## Try it
 
@@ -98,7 +99,58 @@ runs all three regression modes and the checkpoint benchmarks, and saves
 labeled logs in a new results directory. See `tests/README.md` for scope and
 remaining manual checks.
 
-To read stdin by message on 9front, run `echo abc | ./nervous -I -r tests/io/read.nv main`. The CLI passes a device PID as the first argument. This program requests four bytes and returns `${'ok, <<97, 98, 99, 10>>}`. Saved bytecode accepts the same option with `-X`. For raw output, `./nervous -O -r tests/io/stdout.nv writeonly >payload` writes bytes 0, 255 and 65 to the file and reports `${'ok, 3}` on stderr. With both flags the entry arguments begin with stdin, then stdout.
+### Standard input and output
+
+The shell connects stdin and stdout with pipes or file redirection. For source runs (`-r`) and saved bytecode runs (`-X`), `-I` and `-O` give the entry actor device PIDs for those streams. Both flags stand alone. To pass one read/write descriptor, use `-U` followed by its number. With no other services or arguments, the launcher calls the entry as shown below.
+
+| Flags | Entry called | Where the CLI prints the returned value |
+|---|---|---|
+| None | `main()` | stdout |
+| `-I` | `main(input)` | stdout |
+| `-O` | `main(output)` | stderr |
+| `-I -O` | `main(input, output)` | stderr |
+| `-U fd` | `main(peer)` | stderr |
+
+The caller chooses the devices. Actors can pass their PIDs to workers. For example, this rc command lets Dusty Shed read from a file and write just the two labeled answers to another:
+
+```rc
+./nervous -I -O -L lib -r examples/dusty_shed.nv main <day1.in >answers.txt
+```
+
+Here `<day1.in` supplies stdin and `>answers.txt` captures stdout. Dusty Shed writes the answer bytes with `fmt.write(output, ...)` and returns `'ok`, which the CLI displays on stderr. The built-ins `print(value)` and `eprint(value)` display a term directly on host stdout and stderr without a device argument. An explicit `print` in this example would also go into `answers.txt`. [Formatted output](docs/formatted-output.md)
+
+### Talking to one peer over a pipe
+
+Use `-U fd` to give an actor one device PID for both directions of an inherited read/write descriptor. In rc, this command connects descriptor 3 on each side to opposite ends of one pipe:
+
+```rc
+@{echo ping >[1=3]; read <[0=3]} |[3=3] ./nervous -U 3 -L lib -r examples/pipe_peer.nv main
+```
+
+The left side writes `ping` and reads `pong` back on fd 3. The Nervous actor calls `io.ioread(peer, ...)` and `io.iowriteall(peer, ...)` on the same PID. The left side displays the reply on stdout. Nervous reports its return value `'ok` on stderr. Use `-I -O` for a filter that reads from one stream and writes to another. [Pipe peer source](examples/pipe_peer.nv)
+
+### Publishing a peer in /srv
+
+`srv -e` runs its first argument as an rc command. It creates one pipe, connects the command's fd 0 and fd 1 to the same end, and posts the other end under the supplied service name. Nervous uses `-U 0` to read and write through fd 0. Keep diagnostics on stderr because anything written to stdout also reaches the client.
+
+Run this from the project root on 9front. The outer block holds a lease on a fresh service directory. The inner shell binds it over its own `/srv`, so the example can always use the name `nervous-ping`.
+
+```rc
+<[4]/srv/clone {
+    board=`{read <[0=4]}
+    <[4=]@{
+        rfork n || exit namespace
+        bind -c /srv/$board /srv || exit bind
+        srv -e 'exec ./nervous -U 0 -L lib -r examples/pipe_peer.nv main' nervous-ping || exit post
+        <>[3]/srv/nervous-ping {
+            echo ping >[1=3]
+            read <[0=3]
+        }
+    }
+}
+```
+
+The client opens the name once for reading and writing and receives `pong`. The actor's return value `'ok` goes to stderr. When the outer block ends, fd 4 closes and 9front drops the posting. Other opens of the same name share the posted endpoint, so independent clients could consume one another's replies. Mounting a service requires a peer that speaks 9P. [Regression](tests/io/srv-peer.rc) · [srv(3)](https://man.aiju.de/3/srv) · [srv(4)](https://man.aiju.de/4/srv)
 
 With `-D`, the entry function receives a file-service PID after any stdin and stdout PIDs. Use `import io;` and qualified calls such as `io.ioread(dev, 4096)`. Use `import tcp;` for TCP connections. Compile with `-L lib` from the project root. Applications built by concatenating library files should switch to imports and qualify their library calls. The [M15 record](milestones/15-message-io.md) includes the protocol and guest regression commands.
 
@@ -128,7 +180,7 @@ Missing, empty or `0` means normal execution; `1` enables stress, and `-G` also 
 
 ## Multicore
 
-`-p N` (D081-D089; 1 through 64, default 1) runs the scheduler on N Plan 9 procs created with `rfork(RFPROC|RFMEM)`. They share the process table, run queues, mailboxes and atom table; a message between processes on different schedulers is the same single copy into a malloc'd fragment it always was, appended under the machine gate plus all owner shards, and the receiver reads it in place. Each process is owned by one scheduler at a time: a new process starts on its spawner's scheduler, a wake goes to the owner's queue, and an idle scheduler steals from another's backlog. Language semantics do not change with N (`docs/semantics.md`, "Processes and messages"); the one visible difference is that output lines from processes on different schedulers have no defined relative order (D086). `-p` applies to `-r`/`-X` only, like `-o` and `-w`. With `-s`, one `stats: sched N:` row per scheduler follows the totals, with the D088 counters: dispatches, own and remote enqueues, steals taken and given, wakes sent and received, sleeps and sleep time, deadline fires, lock acquisitions and wait time. For example:
+`-p N` (D081-D089; 1 through 64, default 1) runs the scheduler on N Plan 9 procs created with `rfork(RFPROC|RFMEM)`. They share the process table, run queues, mailboxes and atom table; a message between processes on different schedulers is the same single copy into a malloc'd fragment it always was, appended under the verified recipient’s shard on the ordinary actor path, and the receiver reads it in place. Each process is owned by one scheduler at a time: a new process starts on its spawner's scheduler, a wake goes to the owner's queue, and an idle scheduler steals from another's backlog. Language semantics do not change with N (`docs/semantics.md`, "Processes and messages"); the one visible difference is that output lines from processes on different schedulers have no defined relative order (D086). `-p` applies to `-r`/`-X` only, like `-o` and `-w`. With `-s`, one `stats: sched N:` row per scheduler follows the totals, with the D088 counters: dispatches, own and remote enqueues, steals taken and given, wakes sent and received, sleeps and sleep time, deadline fires, lock acquisitions and wait time. For example:
 
 ```rc
 ./nervous -s -p 4 -r examples/sieve.nv main 5000
@@ -138,11 +190,7 @@ Missing, empty or `0` means normal execution; `1` enables stress, and `-G` also 
 
 N=1 skips runtime locking by default. Matched pre/post T02 runs did not
 reproduce the earlier broad single-scheduler slowdown.
-At N>1, local scheduling/receive/GC use owner shards; send/ref/steal/idle still
-use the machine gate plus all shards (`docs/sharding.md`). CPU/GC scales in
-the retained first slice; message-bound workloads still do not. Validate future
-runtime changes with the one-command checkpoint above and review its timing
-flags separately from correctness.
+At N>1, local dispatch, receive and GC use the owner shard. Ordinary sends recheck the PID generation and owner under the recipient shard. Devices and failed rechecks take the structural path. Stealing and idle publication still take the gate and all shards. [Protection map](docs/sharding.md) · [Four-scheduler results](bench/runs/remote-send/README.md)
 
 `-w visits` (D080) caps the node visits one traversing instruction (`==`, `print`/`eprint`, the root `return`/`exit` copy, `spawn`'s argument copy) may make; a traversal beyond it faults that process with `system_limit`, the same way the depth ceiling does. `0` (the default) is no cap. Independently of the cap, those instructions always charge one reduction per 8 visits, so `nervous -s` reduction totals for programs heavy in `==` are slightly higher than before D080. Like `-o`, this applies to `-r`/`-X` only.
 

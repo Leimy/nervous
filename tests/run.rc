@@ -31,6 +31,8 @@ rc $testroot/bytecode/run.rc $bin || exit bytecode
 rc $testroot/vm/run.rc $bin || exit vm
 rc $testroot/pattern/run.rc || exit pattern
 rc $testroot/process/run.rc || exit process
+$testroot/process/timercheck || exit deadline-service
+@{cd $root && rc tests/process/float.rc} || exit float
 rc $testroot/memory/run.rc || exit memory
 
 out=`{$bin -r $root/examples/arithmetic.nv main} || exit source-run
@@ -73,7 +75,23 @@ echo ok - token ring message passing
 
 tmp=/tmp/nervous-cli-$pid
 mkdir $tmp || exit mkdir
+rc $testroot/io/duplex.rc $root $tmp/duplex || exit duplex
+rc $testroot/io/srv-peer.rc $root $tmp/srv-peer || exit srv-peer
+rc $testroot/io/hello9p.rc $root $tmp/hello9p || exit hello9p
+rc $testroot/io/ninep-sessions.rc $root $tmp/ninep-sessions || exit ninep-sessions
+rc $testroot/io/ninep-sessions.rc $root $tmp/ninep-deadline deadline || exit ninep-deadline
+rc $testroot/io/ninep-sessions.rc $root $tmp/ninep-admission admission || exit ninep-admission
+rc $testroot/io/ninep-sessions.rc $root $tmp/ninep-backlog backlog || exit ninep-backlog
+rc $testroot/io/ninep-sessions.rc $root $tmp/ninep-overflow overflow || exit ninep-overflow
+rc $testroot/io/counter9p.rc $root $tmp/counter9p || exit counter9p
+alarm 60 rc $testroot/io/counter-client.rc $root $tmp/counter-client || exit counter-client
+alarm 60 rc $testroot/io/counter-client.rc $root $tmp/counter-both both || exit counter-both
+alarm 60 rc $testroot/io/counter-client.rc $root $tmp/counter-done done || exit counter-done
+alarm 90 rc $testroot/io/counter-restart.rc $root $tmp/counter-restart || exit counter-restart
+rc $testroot/io/fmt.rc $root $tmp/fmt || exit formatted-output
+rc $testroot/puzzles/run.rc $root $tmp/puzzles || exit puzzles
 rc $testroot/queue/run.rc $root $tmp/queue || exit build-queue
+rc $testroot/repl/run.rc $root $tmp/repl || exit repl
 
 $bin -c $testroot/io/read.nv >$tmp/read.nvb && $testroot/io/readtest $tmp/read.nvb || {
 	echo FAIL: message I/O fixture, bytecode in $tmp/read.nvb >[1=2]

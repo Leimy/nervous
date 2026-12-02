@@ -1,0 +1,15 @@
+fn work(i, n, acc) {
+    if i > n { acc } else { work(i+1, n, acc+(i*i)%7) }
+}
+fn peer(p) { p ! 'ready }
+fn fair() {
+    spawn peer(self);
+    1400000 = work(1,700000,0);
+    receive { 'ready => 'ok; after 0 => exit 'starved }
+}
+fn wide_square() { work(1518500200,1518500260,0) }
+fn wide_sum() { work(1,2000,2305843009213693000) }
+fn overflow() { work(3037000498,3037000500,0) }
+fn wide_overflow() { work(1,4,9223372036854775805) }
+fn negative() { work(-511,511,-712) }
+fn floated() { work(1,128,0.25) }

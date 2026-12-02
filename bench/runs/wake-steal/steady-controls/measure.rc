@@ -1,0 +1,21 @@
+#!/bin/rc
+rfork e
+nervous_gcstress=0
+nervous_gcoffload=0
+if(! ~ $#* 1 || ! ~ $1 timing counts) exit usage
+kind=$1
+mkdir $kind/logs || exit output
+fn runblock {
+    block=$1
+    shift
+    for(v in $*){
+        log=$kind/logs/$block.$v
+        nvwakesteal=$v $kind/nervous -p 4 -s -X manyrings.nvb run >$kind/answer >[2]$log || exit run
+        if(! ~ `{cat $kind/answer} 400000) exit result
+        grep -s '^policy '^$v^'$' $log || exit policy
+        grep -s '440096 sent, 0 dropped' $log || exit sends
+        grep -s '89 completed, 0 faulted' $log || exit actors
+    }
+}
+. ./$kind.orders
+echo $kind complete

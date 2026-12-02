@@ -1,0 +1,30 @@
+#!/bin/rc
+rfork e
+tmp=/tmp/nervous-float-test-$pid
+mkdir $tmp || exit mkdir
+cp tests/process/float.nv lib/dist_wire.nv lib/port.nv $tmp/ || exit modules
+src=$tmp/float.nv
+./nervous -c $src >$tmp/program || exit compile
+./nervous -b $tmp/program >$tmp/listing && cmp $tmp/program $tmp/listing || exit bytecode
+for(p in 1 4){
+	for(mode in -r -X){
+		file=$src
+		if(~ $mode -X) file=$tmp/program
+		out=`{nervous_gcstress=1 ./nervous -p $p $mode $file main 1.25} || exit float
+		if(! ~ $"out '''ok') exit value
+	}
+}
+sed 's/^const float .*/const float 7ff0000000000000/' $tmp/program >$tmp/invalid
+if(./nervous -b $tmp/invalid >$tmp/out >[2]$tmp/err) exit nonfinite-constant
+grep -s 'bad float constant' $tmp/err || exit constant-error
+fn fault {
+	if(./nervous -X $tmp/program $1 >$tmp/out >[2]$tmp/err) exit expected-fault
+	grep -s $2 $tmp/err || exit wrong-fault
+}
+fault zero divide_by_zero
+fault overflow overflow
+fault remainder badarith
+fault nonfinite badarith
+fault badwire bad_frame
+rm -rf $tmp
+echo ok - floating arithmetic, patterns, GC, messages and wire encoding

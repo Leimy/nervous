@@ -70,7 +70,7 @@ constant(Builder *b, int kind, vlong n, char *s)
 
 	for(i = 0; i < b->code->nconst; i++){
 		k = &b->code->konst[i];
-		if(k->kind == kind && (kind == Kint ? k->ival == n : strcmp(k->text, s) == 0))
+		if(k->kind == kind && ((kind == Kint || kind == Kfloat) ? k->ival == n : strcmp(k->text, s) == 0))
 			return b->constbase+i;
 	}
 	if(b->code->nconst == NvMaxitem){
@@ -87,7 +87,7 @@ constant(Builder *b, int kind, vlong n, char *s)
 	memset(k, 0, sizeof *k);
 	k->kind = kind;
 	k->ival = n;
-	if(kind != Kint){
+	if(kind != Kint && kind != Kfloat){
 		k->text = strdup(s);
 		if(k->text == nil){
 			snprint(b->err, b->nerr, "out_of_memory");
@@ -246,11 +246,12 @@ compile(Builder *b, NvPattern *p, int src)
 		if(r < 0 || emit(b, Omove, r, src, 0) < 0 || addbind(b, p->name, r) < 0)
 			return -1;
 		return 0;
+	case Pfloat:
 	case Pint:
-		k = constant(b, Kint, p->ival, nil);
+		k = constant(b, p->kind == Pfloat ? Kfloat : Kint, p->ival, nil);
 		if(k < 0)
 			return -1;
-		return emit(b, Otestint, src, k, b->failpc);
+		return emit(b, p->kind == Pfloat ? Otestfloat : Otestint, src, k, b->failpc);
 	case Patom:
 		k = constant(b, Katom, 0, p->name);
 		if(k < 0)

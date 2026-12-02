@@ -8,10 +8,14 @@ enum {
 	NvMaxitem = 65535,
 };
 
+/* Exponent 0x7ff identifies infinities and NaNs in binary64. */
+#define NvFloatFinite(bits) ((((uvlong)(bits) >> 52) & 0x7ff) != 0x7ff)
+
 enum {
 	Kint,
 	Katom,
 	Kfunc,
+	Kfloat, /* ival holds the binary64 bits */
 };
 
 struct NvConst {
@@ -25,7 +29,14 @@ struct NvConst {
 	 * as uvlong rather than NvTerm because nvbc.h does not include
 	 * nvvm.h; they are the same type.
 	 */
-	uvlong atom;
+	union {
+		uvlong atom;
+		/* Kfunc caches the first matching index, or -1 for bad_function. */
+		struct {
+			int resolved;
+			int index;
+		} call;
+	};
 };
 
 enum {
@@ -86,6 +97,11 @@ enum {
 	Omonitor,	/* a=destination ref, b=target pid */
 	Ospawnmonitor,	/* dst, function constant, argument register */
 	Odemonitor,	/* destination, ref register */
+	Orecur,	/* jump to a register entry, retaining r1..rb */
+	Otestfloat,
+	Ofloatbits,
+	Obitsfloat,
+	Otestlt, Otestle, Otestgt, Otestge, /* a,b: numeric operands; c: false target */
 	Nopcode,
 };
 
@@ -98,11 +114,17 @@ struct NvInsn {
 	int d;
 };
 
+typedef struct NvLoop NvLoop;
+struct NvLoop {
+	int pc, cost, keep, index, limit, step, acc, divisor;
+};
+
 struct NvFunc {
 	char *name;
 	int nreg;
 	int ninsn;
 	NvInsn *insn;
+	NvLoop loop; /* derived from verified instructions, never serialized */
 };
 
 struct NvModule {

@@ -1,0 +1,53 @@
+// Eight persistent rings; only the coordinator has a deadline.
+fn node(next) {
+    receive {
+        ${'token, h} => { next ! ${'token,h+1}; node(next) };
+        'stop => { next ! 'stop; 'ok }
+    }
+}
+fn chain(0,next) { next }
+fn chain(n,next) { chain(n-1,spawn node(next)) }
+fn laps(head,0,h) { h }
+fn laps(head,n,h) {
+    head ! ${'token,h};
+    receive { ${'token,x} => laps(head,n-1,x) }
+}
+fn owner(parent,id) {
+    head=chain(10,self);
+    parent ! 'ready;
+    serve(parent,id,head)
+}
+fn serve(parent,id,head) {
+    receive {
+        ${'go,b,n} => {
+            print(b*100+20+id);
+            h=laps(head,n,0);
+            parent ! ${'done,b,h};
+            serve(parent,id,head)
+        };
+        'quit => { head ! 'stop; receive { 'stop => 'ok } }
+    }
+}
+fn setup(0) { 'end }
+fn setup(n) { p=spawn owner(self,n); ${p,n,setup(n-1)} }
+fn ready(0) { 'ok }
+fn ready(n) { receive { 'ready => ready(n-1) } }
+fn release('end,b,n) { 'ok }
+fn release(${p,id,rest},b,n) {
+    print(b*100+10+id);
+    p ! ${'go,b,n};
+    release(rest,b,n)
+}
+fn collect(0,b,h) { 'ok }
+fn collect(k,b,h) { receive { ${'done,b,h} => collect(k-1,b,h); _ => exit 'bad_reply } }
+fn quit('end) { 'ok }
+fn quit(${p,id,rest}) { p ! 'quit; quit(rest) }
+fn rounds(ps,0,n) { quit(ps); 'ok }
+fn rounds(ps,b,n) {
+    receive { 'unexpected => exit 'unexpected; after 40000000 => 'tick };
+    release(ps,b,n);
+    collect(8,b,n*10);
+    print(b*100+90);
+    rounds(ps,b-1,n)
+}
+fn run(n) { ps=setup(8); ready(8); rounds(ps,13,n) }

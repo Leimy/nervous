@@ -9,6 +9,7 @@ enum {
 	Pwild,
 	Pvar,
 	Pint,
+	Pfloat,
 	Patom,
 	Ptuple,
 	Pbin,

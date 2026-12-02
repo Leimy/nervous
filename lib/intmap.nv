@@ -1,0 +1,72 @@
+// Immutable AVL tree keyed by signed integers. Each node caches its height.
+export fn new() { 'empty }
+
+export fn get(tree,key) when is_int(key) { lookup(tree,key) }
+fn lookup('empty,_) { 'none }
+fn lookup(${k,v,_,left,right},key) {
+    if key==k { ${'ok,v} } else if key<k { lookup(left,key) } else { lookup(right,key) }
+}
+export fn put(tree,key,value) when is_int(key) { insert(tree,key,value) }
+fn insert('empty,key,value) { ${key,value,1,'empty,'empty} }
+fn insert(${k,v,h,left,right},key,value) {
+    if key==k { ${k,value,h,left,right} }
+    else if key<k { balance(k,v,insert(left,key,value),right) }
+    else { balance(k,v,left,insert(right,key,value)) }
+}
+fn height('empty) { 0 }
+fn height(${_,_,h,_,_}) { h }
+fn node(k,v,left,right) {
+    a=height(left); b=height(right);
+    h=if a>b { a+1 } else { b+1 };
+    ${k,v,h,left,right}
+}
+fn rotate_left(k,v,left,${rk,rv,_,rl,rr}) { node(rk,rv,node(k,v,left,rl),rr) }
+fn rotate_right(k,v,${lk,lv,_,ll,lr},right) { node(lk,lv,ll,node(k,v,lr,right)) }
+fn balance(k,v,left,right) {
+    delta=height(left)-height(right);
+    if delta>1 {
+        ${lk,lv,_,ll,lr}=left;
+        child=if height(ll)<height(lr) { rotate_left(lk,lv,ll,lr) } else { left };
+        rotate_right(k,v,child,right)
+    } else if delta < -1 {
+        ${rk,rv,_,rl,rr}=right;
+        child=if height(rr)<height(rl) { rotate_right(rk,rv,rl,rr) } else { right };
+        rotate_left(k,v,left,child)
+    } else { node(k,v,left,right) }
+}
+
+fn descend('empty, stack) { stack }
+fn descend(node, stack) {
+    ${_, _, _, left, _} = node;
+    descend(left, ${node, stack})
+}
+export fn iterator(tree) { descend(tree, 'end) }
+export fn next('end) { 'end }
+export fn next(${${key, value, _, _, right}, stack}) {
+    ${key, value, descend(right, stack)}
+}
+
+// Greatest key <= the requested key, including its value.
+export fn floor(tree, key) when is_int(key) { below(tree, key, 'none) }
+fn below('empty, _, best) { best }
+fn below(${k, v, _, left, right}, key, best) {
+    if key == k { ${k, v} } else if key < k { below(left, key, best) }
+    else { below(right, key, ${k, v}) }
+}
+
+export fn remove('empty, _) { 'empty }
+export fn remove(${k, v, _, left, right}, key) when is_int(key) {
+    if key < k { balance(k, v, remove(left, key), right) }
+    else if key > k { balance(k, v, left, remove(right, key)) }
+    else if left == 'empty { right }
+    else if right == 'empty { left }
+    else {
+        ${first, value, rest} = pop_min(right);
+        balance(first, value, left, rest)
+    }
+}
+fn pop_min(${k, v, _, 'empty, right}) { ${k, v, right} }
+fn pop_min(${k, v, _, left, right}) {
+    ${first, value, rest} = pop_min(left);
+    ${first, value, balance(k, v, rest, right)}
+}

@@ -1,0 +1,20 @@
+// Advent of Code 2021 Day 1. Return both increase counts in one pass.
+import lines;
+import decimal;
+
+fn increased(_, 'none) { 0 }
+fn increased(x, old) { if x > old { 1 } else { 0 } }
+
+// Adjacent windows share two measurements. Compare the entering and leaving ones.
+fn solve(reader,a,b,c,singles,windows) {
+    match lines.next(reader) {
+        'eof => ${singles,windows};
+        ${'ok,"",next} => solve(next,a,b,c,singles,windows);
+        ${'ok,line,next} => match decimal.parse(line) {
+            ${'ok,x} => solve(next,x,a,b,singles+increased(x,a),windows+increased(x,c));
+            err => err
+        };
+        err => err
+    }
+}
+fn main(input) { solve(lines.reader(input),'none,'none,'none,0,0) }

@@ -1,0 +1,7 @@
+#!/bin/rc
+root=/usr/dave/work/nervous
+7c -FTVw -I$root/cmd/nervous probe.c || exit compile
+objects=()
+for(i in alloc ast bcread bytecode compile exec format gc lex parse patbc patcompile pattern process port sched value verify vm)
+    objects=($objects $root/lib/$i.7)
+7l -o probe probe.7 $root/cmd/nervous/repl.7 $root/cmd/nervous/modules.7 $objects || exit link

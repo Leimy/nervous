@@ -1,0 +1,77 @@
+// Message passing: a token circulates a ring of processes.
+//
+// build/2 spawns n node processes, each holding the pid of the next, with
+// main closing the ring. main injects a token carrying a hop count, every
+// node increments it and forwards it, and main counts laps as the token
+// comes back around. When the laps are done main sends 'stop, which drains
+// around the ring once and lets every node return.
+//
+// Each node handles thousands of messages through node/1's self-call in
+// its receive clause. That call is in tail position, so the node runs in
+// one frame no matter how many messages it forwards (D047).
+//
+// `nervous -r ring.nv main` runs 10 nodes for 2000 laps (root value 20000
+// hops); `main nodes laps` sets both. Note the ring is built so the token
+// travels downward through process slots: the scheduler's per-hop cost must
+// not depend on that (D059), and 65535 nodes x 2000 laps is the benchmark
+// that showed it once did.
+
+fn node(next) {
+	receive {
+		${'token, hops} => {
+			next ! ${'token, hops + 1};
+			node(next)
+		}
+		'stop => {
+			next ! 'stop;
+			'ok
+		}
+	}
+}
+
+fn build(0, next) {
+	next
+}
+
+fn build(n, next) {
+	build(n - 1, spawn node(next))
+}
+
+fn laps(head, 0, hops) {
+	head ! 'stop;
+	receive {
+		'stop => hops;
+	}
+}
+
+fn laps(head, n, hops) {
+	head ! ${'token, hops};
+	receive {
+		${'token, h} => laps(head, n - 1, h);
+	}
+}
+
+fn main() {
+	head = build(10, self);
+	laps(head, 2000, 0)
+}
+
+fn main(nodes, n) {
+	head = build(nodes, self);
+	laps(head, n, 0)
+}
+
+fn owner(parent) {
+    hops = main(10, 5000);
+    parent ! ${'done, hops}
+}
+fn launch(0, parent) { 'ok }
+fn launch(n, parent) { spawn owner(parent); launch(n - 1, parent) }
+fn collect(0, sum) { sum }
+fn collect(n, sum) {
+    receive {
+        ${'done, 50000} => collect(n - 1, sum + 50000);
+        _ => exit 'wrong_hops
+    }
+}
+fn run() { launch(8, self); collect(8, 0) }

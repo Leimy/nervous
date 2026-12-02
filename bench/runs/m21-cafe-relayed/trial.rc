@@ -1,0 +1,23 @@
+#!/bin/rc
+rfork e
+cd /tmp/nervous || exit cwd
+rep=$1
+chunk=$2
+mode=$3
+result=/usr/dave/work/nervous/bench/runs/m21-cafe-relayed
+name=$rep^.^$chunk^.^$mode
+peers=bound
+if(~ $mode two) peers=pair
+test -e $result/$name^.out && exit exists
+before=`{grep -c computed local.log}
+echo BEGIN $name
+time ./nervous -p 1 -I -D -X coord.nvb main 10000 $chunk 30000000000 <$peers >$result/$name^.out >[2]$result/$name^.log
+s=$status
+echo END $name
+~ $"s '' || exit coordinator
+grep -s '^\$\{''ok, 1229\}$' $result/$name^.out || exit count
+secs=`{awk 'NR==1 && $3 ~ /^[0-9.]+r$/ {s=$3;sub(/r$/,"",s)} END{if(NR==1 && s!="")print s}' $result/$name^.log}
+~ $#secs 1 || exit retry
+after=`{grep -c computed local.log}
+awk 'BEGIN{local=ARGV[1]-ARGV[2]; k=ARGV[3]; m=ARGV[4]; remote=int((9999+k-1)/k)-local;if(local<1 || (m=="two" && remote<1) || (m=="one" && remote!=0))exit 1;print ARGV[5],k,m,ARGV[6],local,remote;exit}' $after $before $chunk $mode $rep $secs >>$result/guest-times.txt || exit participation
+echo VALID $name

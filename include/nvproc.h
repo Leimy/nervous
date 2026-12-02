@@ -141,7 +141,7 @@ struct NvRunq {
 	/* D084: owner-local indexed min-heap, ordered by (when, slot).
 	 * Stored with the runtime-owned queue so bare runtime APIs maintain
 	 * it too. NvSched.runq reaches the same storage. Owner shard protects
-	 * it; remote wake/exit/transfer require the all-shard gate. */
+	 * it during wake, including remote sends. Exit and transfer take all shards. */
 	NvDeadline *timer;
 	ulong ntimer;
 	ulong captimer;
@@ -213,7 +213,11 @@ struct NvRuntime {
 	/* Lifetime counters for `nervous -s`; never read by the runtime itself. */
 	uvlong nspawned;
 	ulong maxlive;
-	uvlong nsent;
+	/* Owner shards can publish successful sends concurrently. */
+	union {
+		uvlong nsent; /* snapshot after join, or while quiescent */
+		Avlong sentcount;
+	};
 	uvlong ndropped;
 	uvlong incarnation;
 	uvlong nextref;

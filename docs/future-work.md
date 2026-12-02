@@ -1,9 +1,11 @@
 # Nervous Future Work (design rationale)
 
-> **Not normative, and partly out of date.** This file is Sections 46-47 of the deprecated `nervous_design.md` ("Decisions Now Considered Settled" and "Open Questions"), split out for readability. It holds no numbered decision records; those are in `docs/decisions.md` (D001–D104), which wins on any conflict. Live open questions, by owning milestone, are in `docs/questions.md`. "Section N" references point into `language-semantics.md`.
+> **Not normative, and partly out of date.** This file is Sections 46-47 of the deprecated `nervous_design.md` ("Decisions Now Considered Settled" and "Open Questions"), split out for readability. It holds no numbered decision records; those are in `docs/decisions.md`, which wins on any conflict. Live open questions, by owning milestone, are in `docs/questions.md`. "Section N" references point into `language-semantics.md`.
 >
 > Several items in the open-question list below have since been settled or narrowed:
 >
+> - D105 settles finite binary64. The wider-precision question remains open. [Numeric contract](semantics.md#floating-point)
+
 > - 64-bit term tagging: D061.
 > - Atom table and limits: D062 (`NvLimits.maxatom`).
 > - GC algorithm: per-process Cheney copying with instruction-boundary reservation (D063, D067), optional off-process collection (D074, D075).

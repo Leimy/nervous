@@ -157,11 +157,17 @@ convert(NvPattern *p, Expr *e, char *err, int nerr)
 		p->kind = Pvar;
 		p->name = strdup(e->text);
 		break;
+	case Efloat:
 	case Eint:
-		p->kind = Pint;
+		p->kind = e->kind == Efloat ? Pfloat : Pint;
 		p->ival = e->ival;
 		return 0;
 	case Eunary:
+		if(strcmp(e->text,"-")==0 && e->left != nil && e->left->kind == Efloat){
+			p->kind = Pfloat;
+			p->ival = e->left->ival ^ (1ULL<<63);
+			return 0;
+		}
 		/* D060: a negative integer literal pattern is the constant it denotes. */
 		if(strcmp(e->text, "-") == 0 && e->left != nil && e->left->kind == Eint){
 			p->kind = Pint;

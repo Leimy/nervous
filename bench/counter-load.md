@@ -25,4 +25,4 @@ Use distinct directory basenames for different batches. The audit rejects missin
 
 The output includes per-trial completed replies per elapsed second, pooled nearest-rank p50/p95/p99 scheduled-to-reply times by operation, p95 enqueue lag, client queueing, and send-to-reply time. Those component percentiles cannot be added. The incident table records fault detection and replacement latency. The sibling table pairs individual overlapping requests with the same request IDs in the control. The interrupted request has an observed actor fault and no ordinary reply. Only the offline journal audit establishes whether its update took effect.
 
-[Measured results on limb and zombie](runs/m28-counter-load/results.md)
+[Measured results on limb and zombie](runs/m28-counter-load/results.md) · [Four-scheduler server with sender assistance on and off](runs/wake-steal/counter/README.md)

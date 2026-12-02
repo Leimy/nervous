@@ -1,0 +1,17 @@
+# Run one mounted server to completion using the same state directory across calls.
+fn generation {
+    phase=$1
+    srv -e 'cd $root && rc examples/counter9p.rc $state >[2]$tmp/$phase.log && echo done >$tmp/$phase.done' counter || exit publish
+    @{
+        rfork n && mount -n /srv/counter $mnt || exit mount
+        $phase || exit $status
+        unmount $mnt || exit unmount
+    }
+    outcome=$status
+    rm /srv/counter || exit unpost
+    for(delay in 0.05 0.1 0.2 0.5 1 2){
+        if(! test -e $tmp/$phase.done) sleep $delay
+    }
+    test -e $tmp/$phase.done && grep -s '^''ok$' $tmp/$phase.log || exit server-shutdown
+    ~ $outcome '' || exit $outcome
+}

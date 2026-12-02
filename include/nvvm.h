@@ -70,6 +70,7 @@ enum {
 	Vpid,
 	Vref,
 	Vbin,
+	Vfloat,
 	Vnil = -1,
 };
 
@@ -96,6 +97,7 @@ enum {
 	Bref = 2,
 	Bint = 3,
 	Bbin = 4,
+	Bfloat = 5,
 };
 
 /*
@@ -192,6 +194,8 @@ ulong nvatomcount(void);
  * system_limit from the heap's state (nvheapexhausted).
  */
 NvTerm nvpid(ulong slot, ulong generation);
+NvTerm nvfloatbits(NvHeap *, vlong);
+double nvtermfloat(NvTerm);
 NvTerm nvint(NvHeap *, vlong);
 NvTerm nvref(NvHeap *, uvlong incarnation, uvlong counter);
 NvTerm nvtuple(NvHeap *, NvTerm *elem, int n);

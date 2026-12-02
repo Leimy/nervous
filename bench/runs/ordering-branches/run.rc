@@ -1,0 +1,47 @@
+#!/bin/rc
+rfork e
+nervous_gcstress=0
+nervous_gcoffload=0
+fn trial {
+    variant=$1
+    shape=$2
+    binary=./work/nervous
+    mod=fused.nvb
+    if(~ $variant before) binary=./baseline
+    if(~ $variant before legacy) mod=old.nvb
+    switch($shape){
+    case short
+        args=(1 700000)
+        answer=1400000
+    case long
+        args=(1 7000000)
+        answer=14000000
+    case ring
+        mod=oldring.nvb
+        args=(10 20000)
+        answer=200000
+    }
+    $binary -s -p 1 -X $mod main $args >ans >[2]stats || exit benchmark
+    if(! ~ `{cat ans} $answer) exit wrong-result
+    echo $block $shape $variant `{awk '/^stats: wall /{w=$3} /^stats: dispatches /{d=$3;sub(/,/,"",d);r=$5} /^stats: GC /{print w,d,r,$3}' stats} || exit output
+}
+for(block in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24){
+    switch($block){
+    case 0 6 12 18 24
+        variants=(before legacy after)
+    case 1 7 13 19
+        variants=(after before legacy)
+    case 2 8 14 20
+        variants=(legacy after before)
+    case 3 9 15 21
+        variants=(before after legacy)
+    case 4 10 16 22
+        variants=(after legacy before)
+    case 5 11 17 23
+        variants=(legacy before after)
+    }
+    for(shape in short long ring)
+        for(variant in $variants)
+            if(! ~ $shape ring || ! ~ $variant legacy) trial $variant $shape
+}
+exit ''

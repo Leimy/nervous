@@ -1,0 +1,17 @@
+--- a/lib/sched.c
++++ b/lib/sched.c
+@@ -2226,8 +2226,13 @@
+ {
+ 	uvlong start, bit;
+ 	ulong ms, slot;
+-	int rc, i;
++	int rc, i, pre;
+ 
++	locklocal(s, sc);
++	pre = sc->gcoutstanding == 0 && sc->runq->nrunnable != 0;
++	unlocklocal(s, sc);
++	if(pre)
++		return;
+ 	bit = 1ULL<<sc->index;
+ 	lockrt(s, sc);
+ 	if(agetl(&s->stopping) != NvStopNone || finddispatchable(s, sc, &slot) || trysteal(s, sc)){

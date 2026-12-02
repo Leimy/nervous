@@ -13,9 +13,22 @@ Formatting must be:
 
 The formatter never overwrites its input. Redirect output to a new file and inspect it before replacing source.
 
+## Spacing in Nervous source
+
+Put one space after a comma in a parameter list, call, tuple, pattern, or binary segment list. Apply the same rule inside nested expressions. Put one space on each side of binary operators, including arithmetic, comparison, `and`, `or`, and send. Use the same spacing around binding `=` and clause arrows `=>`.
+
+```nv
+${'ok, count} = intmap.get(counts, id);
+rank(n - 1, ids, counts, best(3, count, id, high), best(3, 0 - count, id, low))
+```
+
+A unary minus stays with its operand, as in `-1`. Inside a binary segment, the width and modifier stay attached, as in `<<tag:8, rest/binary>>`.
+
 ## Layout
 
 Imports appear before the functions, one `import name;` per line. Exported declarations start with `export fn`. Qualified calls retain the spelling `module.function(args)`.
+
+The formatter preserves the spelling of a float literal, including fractional digits and the exponent. [Numeric syntax](semantics.md#floating-point)
 
 Each function clause is its own declaration, `fn name(patterns) {` on one line, body indented, `}` alone. Clauses of one function are consecutive declarations separated by an empty line like any other declarations.
 

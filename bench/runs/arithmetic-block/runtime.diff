@@ -1,0 +1,69 @@
+--- a/lib/exec.c
++++ b/lib/exec.c
+@@ -642,6 +642,57 @@
+ }
+ 
+ /*
++ * Scratch specialization of the compiler's sum-of-squared-residues loop.
++ * Match the actual instructions and operands, never the function name.
++ * The exit arm is arbitrary: only take complete continuing iterations.
++ */
++static uvlong
++squareblock(NvFunc *f, NvInsn *p, NvTerm *r, uvlong budget)
++{
++	enum { Cost = 8, Maxfactor = 1518500249 };
++	vlong i, n, acc, count, end;
++	int pc, j;
++
++	pc = p - f->insn;
++	if(budget < Cost || f->ninsn-pc < 9 || p->op != Otestgt ||
++	   p->a != 1 || p->b != 2 || p->c != pc+3)
++		return 0;
++	if(p[3].op != Oadd || p[3].a != 7 || p[3].b != 1 || p[3].c != 4 ||
++	   p[4].op != Omul || p[4].a != 8 || p[4].b != 1 || p[4].c != 1 ||
++	   p[5].op != Orem || p[5].a != 9 || p[5].b != 8 || p[5].c != 5 ||
++	   p[6].op != Oadd || p[6].a != 3 || p[6].b != 3 || p[6].c != 9 ||
++	   p[7].op != Omove || p[7].a != 1 || p[7].b != 7 ||
++	   p[8].op != Orecur || p[8].a != pc || p[8].b != 5)
++		return 0;
++	if((r[1]&NvTagmask) != NvTagint || (r[2]&NvTagmask) != NvTagint ||
++	   (r[3]&NvTagmask) != NvTagint || r[4] != (1<<2 | NvTagint) ||
++	   r[5] != (7<<2 | NvTagint))
++		return 0;
++	i = (vlong)r[1] >> 2;
++	n = (vlong)r[2] >> 2;
++	acc = (vlong)r[3] >> 2;
++	if(n > Maxfactor)
++		n = Maxfactor;
++	if(i < -Maxfactor || i > n)
++		return 0;
++	count = n-i+1;
++	if((uvlong)count > budget/Cost)
++		count = budget/Cost;
++	/* A square contributes 0..6. Leave uncertain sums to the VM. */
++	if(acc > NvMaxsmall - 6*count)
++		return 0;
++	end = i+count;
++	for(; i < end; i++)
++		acc += (i*i)%7;
++	r[1] = ((NvTerm)i << 2) | NvTagint;
++	r[3] = ((NvTerm)acc << 2) | NvTagint;
++	r[0] = NvNil;
++	for(j = 6; j < f->nreg; j++)
++		r[j] = NvNil;
++	return count*Cost;
++}
++
++/*
+  * At a backedge, execute nonallocating instructions in this frame
+  * with one local PC. Stop before the first instruction needing the general
+  * executor. No frame change, allocation, traversal, or host call is allowed
+@@ -657,7 +708,7 @@
+ 	int j;
+ 
+ 	in = f->insn + curpc(e);
+-	for(used = 0; used < budget; used++){
++	for(used = squareblock(f, in, r, budget); used < budget; used++){
+ 		switch(in->op){
+ 		case Oloadk:
+ 			k = &e->module->konst[in->b];

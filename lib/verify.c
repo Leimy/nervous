@@ -12,7 +12,7 @@ enum {
 static int
 kindok(int k)
 {
-	return k == Vint || k == Vatom || k == Vtuple || k == Vpid || k == Vref || k == Vbin;
+	return k == Vint || k == Vatom || k == Vtuple || k == Vpid || k == Vref || k == Vbin || k == Vfloat;
 }
 
 /* D078: a binary integer segment's width is a compile-time byte count. */
@@ -57,13 +57,17 @@ verifyinsn(NvModule *m, NvFunc *f, int pc, NvInsn *i, char *err, int nerr)
 	case Oloadk:
 		if(!regok(f, i->a) || i->b < 0 || i->b >= m->nconst) return bad(err,nerr,f,pc,"bad loadk operand");
 		break;
-	case Omove:
+	case Ofloatbits: case Obitsfloat: case Omove:
 		if(!regok(f, i->a) || !regok(f, i->b)) return bad(err,nerr,f,pc,"bad move register");
 		break;
 	case Otuple:
 		if(!regok(f, i->a) || i->b < 0 || i->b > f->nreg ||
 		   i->c < 0 || i->c > f->nreg-i->b)
 			return bad(err,nerr,f,pc,"bad tuple range");
+		break;
+	case Orecur:
+		if(!targetok(f,i->a) || i->b < 0 || i->b >= f->nreg)
+			return bad(err,nerr,f,pc,"bad recur operand");
 		break;
 	case Ojump:
 		if(!targetok(f, i->a)) return bad(err,nerr,f,pc,"bad jump target");
@@ -80,8 +84,14 @@ verifyinsn(NvModule *m, NvFunc *f, int pc, NvInsn *i, char *err, int nerr)
 	case Otestatom:
 		if(!regok(f,i->a) || !constok(m,i->b,Katom) || !targetok(f,i->c)) return bad(err,nerr,f,pc,"bad testatom operand");
 		break;
+	case Otestfloat:
+		if(!regok(f,i->a) || !constok(m,i->b,Kfloat) || !targetok(f,i->c)) return bad(err,nerr,f,pc,"bad testfloat operand");
+		break;
 	case Otestint:
 		if(!regok(f,i->a) || !constok(m,i->b,Kint) || !targetok(f,i->c)) return bad(err,nerr,f,pc,"bad testint operand");
+		break;
+	case Otestlt: case Otestle: case Otestgt: case Otestge:
+		if(!regok(f,i->a) || !regok(f,i->b) || !targetok(f,i->c)) return bad(err,nerr,f,pc,"bad ordering branch operand");
 		break;
 	case Otesteq:
 		if(!regok(f,i->a) || !regok(f,i->b) || !targetok(f,i->c)) return bad(err,nerr,f,pc,"bad testeq operand");
@@ -184,8 +194,9 @@ static int
 guardop(int op)
 {
 	switch(op){
-	case Oloadk: case Omove: case Otuple: case Ojump:
-	case Otestatom: case Otestint: case Otesteq: case Otestarity:
+	case Oloadk: case Ofloatbits: case Obitsfloat: case Omove: case Otuple: case Ojump:
+	case Otestlt: case Otestle: case Otestgt: case Otestge:
+	case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestarity:
 	case Ogetelem: case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
 	case Ofail: case Onop: case Oistype: case Oguardend:
@@ -271,12 +282,13 @@ verifyguards(NvFunc *f, char *err, int nerr)
 		case Oguardend:
 			out = -1;
 			break;
-		case Ojump: case Orecvwait: case Orecvwaitdeadline:
+		case Orecur: case Ojump: case Orecvwait: case Orecvwaitdeadline:
 			if(guardedge(f, pc, i->a, out, region, err, nerr) < 0)
 				goto fail;
 			fall = i->op == Orecvwaitdeadline;
 			break;
-		case Otestatom: case Otestint: case Otesteq: case Otestarity:
+		case Otestlt: case Otestle: case Otestgt: case Otestge:
+		case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestarity:
 		case Obinbinget:
 			if(guardedge(f, pc, i->c, out, region, err, nerr) < 0)
 				goto fail;
@@ -333,7 +345,11 @@ checkreads(NvFunc *f, int pc, NvInsn *i, ulong *s, char *err, int nerr)
 	int j;
 
 	switch(i->op){
-	case Omove:
+	case Orecur:
+		for(j = 1; j <= i->b; j++)
+			if(readreg(f, pc, s, j, err, nerr) < 0) return -1;
+		break;
+	case Ofloatbits: case Obitsfloat: case Omove:
 		return readreg(f, pc, s, i->b, err, nerr);
 	case Otuple:
 		for(j = 0; j < i->c; j++)
@@ -344,8 +360,9 @@ checkreads(NvFunc *f, int pc, NvInsn *i, ulong *s, char *err, int nerr)
 		return readreg(f, pc, s, i->c, err, nerr);
 	case Otailcall:
 		return readreg(f, pc, s, i->b, err, nerr);
-	case Oreturn: case Otestatom: case Otestint: case Otestarity: case Oexit:
+	case Oreturn: case Otestatom: case Otestint: case Otestfloat: case Otestarity: case Oexit:
 		return readreg(f, pc, s, i->a, err, nerr);
+	case Otestlt: case Otestle: case Otestgt: case Otestge:
 	case Otesteq:
 		if(readreg(f, pc, s, i->a, err, nerr) < 0)
 			return -1;
@@ -384,8 +401,15 @@ checkreads(NvFunc *f, int pc, NvInsn *i, ulong *s, char *err, int nerr)
 static void
 transfer(NvInsn *i, ulong *s)
 {
+	int j;
+
 	switch(i->op){
-	case Oloadk: case Omove: case Otuple: case Ocall: case Ogetelem:
+	case Orecur:
+		memset(s, 0, Nword*sizeof *s);
+		for(j = 1; j <= i->b; j++)
+			setreg(s, j);
+		break;
+	case Oloadk: case Ofloatbits: case Obitsfloat: case Omove: case Otuple: case Ocall: case Ogetelem:
 	case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
 	case Odemonitor: case Omonitor: case Oself: case Omakeref: case Osend: case Ospawn: case Ospawnmonitor: case Oprint: case Oeprint:
@@ -470,11 +494,12 @@ verifyflow(NvFunc *f, char *err, int nerr)
 		transfer(i, out);
 		fall = 1;
 		switch(i->op){
-		case Ojump:
+		case Orecur: case Ojump:
 			edge(f, i->a, out, in, seen, queued, queue, &qt, &nq);
 			fall = 0;
 			break;
-		case Otestatom: case Otestint: case Otesteq: case Otestarity:
+		case Otestlt: case Otestle: case Otestgt: case Otestge:
+		case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestarity:
 			edge(f, i->c, out, in, seen, queued, queue, &qt, &nq);
 			break;
 		/*
@@ -542,10 +567,64 @@ verifyflow(NvFunc *f, char *err, int nerr)
 	return 0;
 }
 
+/* Match complete continuing iterations. All temporaries must be discarded
+ * by recur and must not overwrite a live argument or loop invariant. */
+static void
+findloop(NvFunc *f, NvLoop *l)
+{
+	NvInsn *p, *step, *add, *move, *back;
+	int pc, body, square, keep, acc, i, n, one, divisor;
+
+	memset(l, 0, sizeof *l);
+	for(pc=0; pc<f->ninsn; pc++){
+		p = f->insn+pc;
+		if(p->op != Otestgt)
+			continue;
+		body = p->c;
+		if(body <= pc || body > f->ninsn-4)
+			continue;
+		step = f->insn+body;
+		square = step[1].op == Omul;
+		if(square && body > f->ninsn-6)
+			continue;
+		add = step + (square ? 3 : 1);
+		move = add+1;
+		back = add+2;
+		if(step->op != Oadd || add->op != Oadd || move->op != Omove ||
+		   back->op != Orecur || back->a != pc)
+			continue;
+		keep = back->b;
+		i = p->a; n = p->b; one = step->c; acc = add->a;
+		if(i < 1 || n < 1 || one < 1 || acc < 1 ||
+		   i > keep || n > keep || one > keep || acc > keep ||
+		   i == n || i == one || i == acc || acc == n || acc == one ||
+		   step->b != i || step->a <= keep || move->a != i ||
+		   move->b != step->a || add->b != acc)
+			continue;
+		divisor = 0;
+		if(square){
+			divisor = step[2].c;
+			if(step[1].b != i || step[1].c != i || step[1].a <= keep ||
+			   step[1].a == step->a || step[2].op != Orem ||
+			   step[2].b != step[1].a || step[2].a <= keep ||
+			   step[2].a == step->a || add->c != step[2].a ||
+			   divisor < 1 || divisor > keep || divisor == i || divisor == acc)
+				continue;
+		}else if(add->c != i)
+			continue;
+		l->pc = pc; l->cost = square ? 8 : 6; l->keep = keep;
+		l->index = i; l->limit = n; l->step = one; l->acc = acc;
+		l->divisor = divisor;
+		return;
+	}
+}
+
 int
 nvverify(NvModule *m, char *err, int nerr)
 {
 	NvFunc *f;
+	static Lock publish;
+	NvLoop loop;
 	int i, j;
 
 	if(m == nil){ snprint(err,nerr,"nil module"); return -1; }
@@ -559,5 +638,15 @@ nvverify(NvModule *m, char *err, int nerr)
 		if(verifyguards(f, err, nerr) < 0 || verifyflow(f, err, nerr) < 0)
 			return -1;
 	}
+	/* A second scheduler can verify an already executing immutable module.
+	 * Serialize first publication and never rewrite an identical descriptor. */
+	lock(&publish);
+	for(i=0; i<m->nfunc; i++){
+		f = &m->func[i];
+		findloop(f, &loop);
+		if(memcmp(&f->loop, &loop, sizeof loop) != 0)
+			f->loop = loop;
+	}
+	unlock(&publish);
 	return 0;
 }

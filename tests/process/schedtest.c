@@ -287,6 +287,55 @@ tcwait(void *aux, uvlong deadline)
 		tc->now = deadline;
 }
 
+/* With a one-instruction quantum, the waker's second dispatch is just
+ * Osend. Keep the timer armed with a fixed clock until real delivery. */
+static void
+localtimedsend(NvModule *m, NvLimits *limits, NvTerm arg)
+{
+	NvScheduler s;
+	NvTerm waiter, sender, stale;
+	NvProcess *p;
+	NvSched *sc;
+	NvClock clock;
+	Testclock tc;
+	uvlong global;
+	int i;
+	char err[128];
+
+	tc.now = 1000;
+	clock.aux = &tc;
+	clock.now = tcnow;
+	clock.wait = tcwait;
+	check(nvschedinit(&s, m, limits, 71, 1, err, sizeof err) == 0, err);
+	check(nvschedsetnsched(&s, 2, err, sizeof err) == 0, err);
+	nvschedsetclock(&s, &clock);
+	sc = s.sched[0];
+	check(nvschedspawnroot(&s, "timedreceiver", arg, &waiter, err, sizeof err) == 0, err);
+	p = nvprocat(&s.runtime, nvpidslot(waiter));
+	for(i = 0; i < 10 && p->state != Prwaiting; i++)
+		check(nvschedstep(&s, err, sizeof err) == NvSchedProgress, err);
+	check(p->state == Prwaiting && p->timerindex == 0, "index local timed receiver");
+	stale = nvpid(nvpidslot(waiter), nvpidgeneration(waiter)+1);
+	check(nvschedspawn(&s, "waker", stale, &sender, err, sizeof err) == 0, err);
+	for(i = 0; i < 8 && nvprocalive(&s.runtime, sender); i++)
+		check(nvschedstep(&s, err, sizeof err) == NvSchedProgress, err);
+	check(s.runtime.ndropped == 1 && s.runtime.nsent == 0 && p->timerindex == 0 &&
+		p->state == Prwaiting && p->head == nil, "wrong generation leaves local waiter alone");
+	check(nvschedspawn(&s, "waker", waiter, &sender, err, sizeof err) == 0, err);
+	check(nvschedstep(&s, err, sizeof err) == NvSchedProgress, err);
+	global = sc->globalacq;
+	check(nvschedstep(&s, err, sizeof err) == NvSchedProgress, err);
+	check(sc->globalacq == global && p->state == Prrunnable &&
+		p->timerindex == NvNoslot && sc->runq->ntimer == 0 &&
+		s.runtime.nsent == 1, "local send wakes once without the global gate");
+	for(i = 0; i < 32 && s.runtime.nlive; i++)
+		check(nvschedstep(&s, err, sizeof err) == NvSchedProgress, err);
+	check(s.runtime.nlive == 0 && s.rootstate == NvRootDone && s.rootvalue != nil &&
+		s.rootvalue->root == nvatom("take") && sc->timerwakes == 0, "local reply beats timeout");
+	nvschedfree(&s);
+	print("ok - local send checks generation, removes deadline and bypasses global gate\n");
+}
+
 /* D084: a permanently runnable peer must not starve a waiting deadline.
  * Fake time crosses expiry between dispatches, never through clock.wait.
  * Test both lock domains and both small/large quanta without host sleeps. */
@@ -497,6 +546,44 @@ idlewake(NvModule *m, NvLimits *limits, NvTerm arg)
 	print("ok - remote wake between idle commit and semaphore wait resumes receiver in both lock modes\n");
 }
 
+/* Interrupt a real machine between arming a long deadline and parking.
+ * The timer has its own note group, so join must explicitly wake it. */
+static int armedpid;
+
+static void
+stoparmed(NvScheduler *s, NvSched *sc)
+{
+	sc->beforewait = nil;
+	armedpid = sc->timerpid;
+	nvmachineinterrupt(s);
+}
+
+static void
+timerstop(NvModule *m, NvLimits *limits, NvTerm arg)
+{
+	NvScheduler s;
+	NvTerm root;
+	char err[128], path[64];
+	vlong over;
+	int i;
+
+	over = m->konst[5].ival;
+	m->konst[5].ival = 60000000000LL;
+	check(nvschedinit(&s, m, limits, 1, 1000, err, sizeof err) == 0, err);
+	check(nvschedspawnroot(&s, "timedreceiver", arg, &root, err, sizeof err) == 0, err);
+	s.sched[0]->beforewait = stoparmed;
+	check(nvmachinerun(&s, err, sizeof err) == NvSchedError &&
+		strcmp(err, "interrupted") == 0 && armedpid > 0 &&
+		s.sched[0]->timerpid == 0, "interrupted timer must join");
+	snprint(path, sizeof path, "/proc/%d", armedpid);
+	for(i = 0; i < 1000 && access(path, AEXIST) == 0; i++)
+		sleep(1);
+	check(access(path, AEXIST) < 0, "timer helper survived interrupted machine");
+	nvschedfree(&s);
+	m->konst[5].ival = over;
+	print("ok - interrupt with an armed deadline joins the timer helper\n");
+}
+
 /* The FIFO probe runs on the receiver's owner before the receiver can
  * rescan. Its host callback is outside all runtime locks. The remote
  * waker calls the real send and inspects the queue before releasing the
@@ -506,7 +593,8 @@ static struct {
 	Testclock clock;
 	ulong slot;
 	uvlong enqueues, deadline;
-	int timerfirst, beforeok, afterok;
+	NvTerm stale;
+	int timerfirst, beforeok, staleok, afterok;
 	int (*self)(NvExec *, NvTerm *, char *, int);
 	int (*send)(NvExec *, NvTerm, NvTerm, char *, int);
 } race;
@@ -543,7 +631,7 @@ ownerprobe(NvExec *e, NvTerm *pid, char *err, int nerr)
 		race.beforeok = p->state == Prwaiting && p->timerindex == 0 &&
 			q->ntimer == 1 && q->nrunnable == 0 && q->enqueues == race.enqueues;
 		/* Deadline becomes due during this quantum. The remote send
-		 * takes the gate before the owner's next pre-dispatch poll. */
+		 * delivers before the owner's next pre-dispatch poll. */
 		race.clock.now = race.deadline;
 	}
 	semrelease(&race.ready, 1);
@@ -560,6 +648,7 @@ remotesend(NvExec *e, NvTerm pid, NvTerm value, char *err, int nerr)
 {
 	NvScheduler *s;
 	NvSched *sc;
+	uvlong global;
 	int rc;
 
 	s = e->host->aux;
@@ -569,8 +658,13 @@ remotesend(NvExec *e, NvTerm pid, NvTerm value, char *err, int nerr)
 		nvmachineinterrupt(s);
 		return -1;
 	}
+	rc = race.send(e, race.stale, value, err, nerr);
+	race.staleok = rc == 0 && s->runtime.ndropped == 1 &&
+		nvprocat(&s->runtime, race.slot)->head == nil &&
+		(race.timerfirst ? queuedonce(s) : nvprocat(&s->runtime, race.slot)->timerindex == 0);
+	global = sc->globalacq;
 	rc = race.send(e, pid, value, err, nerr);
-	race.afterok = sc->index == 1 && queuedonce(s) &&
+	race.afterok = sc->index == 1 && sc->globalacq == global + !s->sharded && queuedonce(s) &&
 		s->sched[0]->timerwakes == race.timerfirst;
 	semrelease(&race.sent, 1);
 	return rc;
@@ -599,9 +693,13 @@ timersend(NvModule *m, NvLimits *limits, NvTerm arg)
 			clock.now = tcnow;
 			clock.wait = tcwait;
 			nvschedsetclock(s, &clock);
+			check(nvschedspawn(s, "done", arg, &race.stale, err, sizeof err) == 0, err);
+			check(nvschedstep(s, err, sizeof err) == NvSchedProgress &&
+				!nvprocalive(&s->runtime, race.stale), "retire previous occupant");
 			check(nvschedspawnroot(s, "timedreceiver", arg, &root, err, sizeof err) == 0, err);
 			check(nvschedstep(s, err, sizeof err) == NvSchedProgress, "block timed receiver");
 			race.slot = nvpidslot(root);
+			check(race.slot == nvpidslot(race.stale) && root != race.stale, "reuse remote receiver slot");
 			p = nvprocat(&s->runtime, race.slot);
 			check(p->state == Prwaiting && p->timerindex == 0 &&
 				p->hasdeadline && p->deadline > race.clock.now, "arm indexed deadline");
@@ -618,9 +716,10 @@ timersend(NvModule *m, NvLimits *limits, NvTerm arg)
 				race.clock.now = race.deadline;
 			state = nvmachinerun(s, err, sizeof err);
 			check(race.beforeok, "timer/send: unexpected queue state before remote send");
+			check(race.staleok, "stale remote PID leaves replacement mailbox and timer alone");
 			check(race.afterok, "timer/send: expected one enqueue and an unindexed deadline");
-			check(state == NvSchedDone && s->completed == 3 && s->faulted == 0 &&
-				s->runtime.nlive == 0 && s->runtime.nsent == 1 && s->runtime.ndropped == 0 &&
+			check(state == NvSchedDone && s->completed == 4 && s->faulted == 0 &&
+				s->runtime.nlive == 0 && s->runtime.nsent == 1 && s->runtime.ndropped == 1 &&
 				s->sched[0]->timerwakes == first, "timer/send completion accounting");
 			check(s->rootstate == NvRootDone && s->rootvalue != nil &&
 				nvtermkind(s->rootvalue->root) == Vatom &&
@@ -1080,10 +1179,12 @@ main(void)
 	nvschedfree(&sched);
 	print("ok - a runtime duration outside the accepted domain faults bad_timeout\n");
 
+	localtimedsend(&module, &limits, arg);
 	deadlineunderload(&module, &limits, arg);
 	multideadlines(&module, &limits, arg);
 	relay(&module, &limits, arg);
 	idlewake(&module, &limits, arg);
+	timerstop(&module, &limits, arg);
 	timersend(&module, &limits, arg);
 
 	/* A bounded cross-proc probe: scheduler 0 must dispatch/yield while

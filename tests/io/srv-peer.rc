@@ -1,0 +1,34 @@
+#!/bin/rc
+rfork e
+root=$1
+tmp=$2
+mkdir $tmp && cd $root || exit setup
+echo pong >$tmp/want
+echo '''ok' >$tmp/ok
+
+# The parent holds the board lease throughout the exchange. Close the lease
+# in the child before srv starts anything that could outlive the test.
+<[4]/srv/clone {
+    board=`{read <[0=4]}
+    if(! ~ $#board 1) exit clone
+    <[4=]@{
+        rfork n || exit namespace
+        bind -c /srv/$board /srv || exit bind
+        srv -e 'exec ./nervous -U 0 -L lib -r examples/pipe_peer.nv main >[2]$tmp/result' nervous-ping || exit post
+        <>[3]/srv/nervous-ping {
+            echo ping >[1=3] && alarm 10 cat <[0=3] >$tmp/reply
+        } || exit exchange
+        cmp $tmp/want $tmp/reply && cmp $tmp/ok $tmp/result || exit reply
+    }
+    outcome=$status
+}
+# Closing the lease drops the posted reference even on an exchange failure.
+# The peer can briefly retain its namespace while its process is exiting.
+for(delay in 0.1 0.2 0.5 1 2){
+    if(test -e /srv/$board) sleep $delay
+}
+if(test -e /srv/$board) exit srv-board-leak
+if(! ~ $outcome '') exit $outcome
+rm $tmp/want $tmp/ok $tmp/result $tmp/reply && rm $tmp || exit cleanup
+echo ok - published duplex peer returned pong and its disposable srv was released
+exit ''

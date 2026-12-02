@@ -1,0 +1,35 @@
+#!/bin/rc
+rfork e
+nervous_gcstress=0
+nervous_gcoffload=0
+./nervous -c bench/cpubound.nv >square.nvb || exit compile
+./nervous -c sum.nv >sum.nvb || exit compile
+./nervous -c examples/ring.nv >ring.nvb || exit compile
+for(b in `{seq 0 16}){
+	order=(1 0)
+	if(~ $b 2 4 6 8 10 12 14 16) order=(0 1)
+	for(w in short long sum near ring){
+		switch($w){
+		case short
+			args=(square.nvb main 1 700000)
+			want=1400000
+		case long
+			args=(square.nvb main 1 7000000)
+			want=14000000
+		case sum
+			args=(sum.nvb run 7000000)
+			want=24500003500000
+		case near
+			args=(sum.nvb control 700000)
+			want=-245000350000
+		case ring
+			args=(ring.nvb main 10 20000)
+			want=200000
+		}
+		for(off in $order){
+			nervous_disableloops=$off ./nervous -s -p 1 -X $args >ans >[2]stats || exit run
+			if(! ~ `{cat ans} $want) exit answer
+			echo $b $w $off `{cat stats}
+		}
+	}
+}

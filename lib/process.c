@@ -1005,7 +1005,10 @@ nvprocsendfrom(NvRuntime *r, int from, NvTerm pid, NvTerm value, char *err, int 
 		return -1;
 	}
 	appendmail(r, from, pid, p, f);
-	r->nsent++;
+	if(r->nrunq == 1)
+		r->nsent++;
+	else
+		aincv(&r->sentcount, 1);
 	return 1;
 }
 

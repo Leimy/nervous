@@ -1,0 +1,28 @@
+fn lt(a, b) { if a < b { 1 } else { 0 } }
+fn le(a, b) { if a <= b { 1 } else { 0 } }
+fn gt(a, b) { if a > b { 1 } else { 0 } }
+fn ge(a, b) { if a >= b { 1 } else { 0 } }
+fn eq(a, b) { if a == b { 1 } else { 0 } }
+fn ne(a, b) { if a != b { 1 } else { 0 } }
+fn dynamic(x) { if x { 1 } else { 0 } }
+fn noelse(a, b) { if a == b { 1 } }
+fn mark(v, tag) { self ! tag; v }
+fn main() {
+    1 = eq(${-7, <<1:8,2:8>>}, ${-7, <<1:8,2:8>>});
+    1 = ne(${-7, <<1:8,2:8>>}, ${-7, <<1:8,3:8>>});
+    1 = eq(2305843009213693952, 2305843009213693952);
+    0 = ne(-0.0, 0.0);
+    1 = if mark(-3,'eqleft) == mark(-3,'eqright) { 1 } else { 0 };
+    'eqleft = receive { x => x };
+    'eqright = receive { y => y };
+    1 = gt(9007199254740993, 9007199254740992.0);
+    0 = lt(-0.0, 0);
+    1 = if mark(1,'left) < mark(2,'right) { 1 } else { 0 };
+    'left = receive { x => x };
+    'right = receive { y => y };
+    receive { extra => exit extra; after 0 => 'ok };
+    ${lt(1, 1.5), le(2, 1), gt(1, 2), ge(2, 2), eq(1, 1.0), ne(1, 1.0),
+      dynamic('true), dynamic('false), noelse(1, 2)}
+}
+fn nonbool() { dynamic(0) }
+fn badorder() { lt('oops, 1) }

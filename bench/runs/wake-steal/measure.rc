@@ -1,0 +1,33 @@
+#!/bin/rc
+rfork e
+nervous_gcstress=0
+nervous_gcoffload=0
+if(! ~ $#* 1 || ! ~ $1 help sender switch) exit usage
+kind=$1
+candidate=$kind
+if(~ $kind switch) candidate=sender
+mkdir samples || exit output
+for(b in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24){
+    sizes=(500 20)
+    if(~ $b 2 3 6 7 10 11 14 15 18 19 22 23) sizes=(20 500)
+    order=(base $candidate)
+    if(~ $b 1 4 5 8 9 12 13 16 17 20 21 24) order=($candidate base)
+    for(n in $sizes){
+        for(v in $order){
+            log=samples/$b.$n.$v
+            if(~ $kind switch){
+                nvwakesteal=$v ./nervous -s -p 4 -X burst.nvb run $n >answer >[2]$log || exit run
+            }
+            if not {
+                $v/nervous -s -p 4 -X burst.nvb run $n >answer >[2]$log || exit run
+            }
+            if(! ~ `{cat answer} '''ok') exit answer
+            expected=572312
+            if(~ $n 20) expected=23192
+            grep -s $expected^' sent, 0 dropped' $log || exit sends
+            grep -s '89 completed, 0 faulted' $log || exit actors
+        }
+    }
+}
+echo all-bursts-complete
+exit ''

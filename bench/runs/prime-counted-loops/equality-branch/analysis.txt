@@ -1,0 +1,12 @@
+runtime 447.5 ms; paired saving vs baseline (69.0, 20)
+compiler 397.5 ms; paired saving vs baseline (122.0, 20)
+new 175.5 ms; paired saving vs baseline (346.5, 20)
+old 521.0 ms; paired saving vs baseline (0.0, 0)
+control 177.0 ms; paired saving vs baseline (342.5, 20)
+new minus control (-1.5, 3)
+('1', 'compute') 516.5 ms
+('1', 'pool') 533.5 ms
+('0', 'compute') 172.0 ms
+('0', 'pool') 180.5 ms
+otp.log 29.469 ms
+otp-pool.log 33.3775 ms

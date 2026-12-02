@@ -1,0 +1,10 @@
+2 base n 35679 pooled p95/p99 us 22.409 24.033 median Miter/s 39.2544 cores 3.9917
+2 timer n 35679 pooled p95/p99 us 22.991 24.533 median Miter/s 38.3295 cores 3.9994
+2 p95 median paired change 0.437 95% interval 0.208 0.75 higher in 11 of 12
+2 p99 median paired change 0.3955 95% interval -0.042 1.021 higher in 9 of 12
+2 ips median paired change -1.4836 95% interval -2.2623 -0.8953 higher in 1 of 12
+20 base n 3600 pooled p95/p99 us 22.54 24.083 median Miter/s 39.1869 cores 3.9943
+20 timer n 3600 pooled p95/p99 us 22.999 24.915 median Miter/s 38.2591 cores 3.9958
+20 p95 median paired change 0.5 95% interval 0.0 0.834 higher in 9 of 12
+20 p99 median paired change 0.646 95% interval 0.187 1.021 higher in 10 of 12
+20 ips median paired change -1.946 95% interval -2.8218 -0.908 higher in 1 of 12

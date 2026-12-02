@@ -203,9 +203,10 @@ noperand(int op)
 	case Orecvdeadline: case Orecvwaitdeadline:
 	case Obinalloc: case Obinremget: case Obinend:
 		return 1;
-	case Oloadk: case Omove: case Otailcall: case Orecvbegin: case Orecvnext:
+	case Ofloatbits: case Obitsfloat: case Orecur: case Oloadk: case Omove: case Otailcall: case Orecvbegin: case Orecvnext:
 	case Odemonitor: case Omonitor: case Oprint: case Oeprint: case Obintestbinary: return 2;
-	case Otuple: case Ocall: case Otestatom: case Otestint:
+	case Otestlt: case Otestle: case Otestgt: case Otestge:
+	case Otuple: case Ocall: case Otestatom: case Otestint: case Otestfloat:
 	case Otesteq: case Otestarity: case Ogetelem:
 	case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
@@ -267,6 +268,20 @@ nvread(Biobuf *b, char *name, char *err, int nerr)
 				free(s);
 				return readerr(&r, m, "bad integer constant");
 			}
+		}else if(strcmp(v[1],"float")==0){
+			char *digits = "0123456789abcdef", *digit;
+			uvlong bits = 0;
+			for(i=0; i<16 && v[2][i]; i++){
+				digit = strchr(digits,v[2][i]);
+				if(digit == nil) break;
+				bits = (bits<<4) | (digit-digits);
+			}
+			if(i!=16 || v[2][i] || !NvFloatFinite(bits)){
+				free(s);
+				return readerr(&r,m,"bad float constant");
+			}
+			k.kind = Kfloat;
+			k.ival = bits;
 		}else if(strcmp(v[1], "atom") == 0 || strcmp(v[1], "func") == 0){
 			if(!(strcmp(v[1],"func")==0 ? funcname(v[2]) : ident(v[2]))){
 				free(s);

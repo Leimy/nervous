@@ -1,0 +1,9 @@
+fn counter(n) {
+	receive {
+		${'add, from, amount} => {
+			from ! ${'count, n + amount};
+			counter(n + amount)
+		};
+		'stop => 'ok;
+	}
+}

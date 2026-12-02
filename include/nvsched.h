@@ -88,7 +88,7 @@ enum {
  * sched[0]. Local queue/owned-process transitions use its QLock; global
  * operations use the machine gate plus every shard (docs/sharding.md).
  * Execution/most counters are private to the scheduler proc; remote
- * steal/wake bookkeeping uses the all-shard gate, collector publication
+ * steals use all shards, wakes claim the destination idle bit, collector publication
  * uses the heap Lock, and sem/gcsem/gchold are shared signalling words.
  * RFMEM shares heap/data, not an ordinary caller stack.
  */
@@ -217,6 +217,12 @@ struct NvSched {
 	uvlong execns;		/* includes host callbacks and nested spawn time */
 	uvlong gcns;		/* demand + idle collection, excludes startup */
 	uvlong spawnns;		/* all spawn attempts; overlaps execns for bytecode spawn */
+	/* Cold state for the lazy timer helper. The owner arms and joins it.
+	 * The helper posts sem after claiming an expired absolute deadline. */
+	Avlong timerdue;
+	Along timersleeping;
+	long timerrequest, timerdone, timerready;
+	int timerpid, timerfailed;
 };
 
 /*
@@ -265,17 +271,18 @@ struct NvDevice {
 };
 
 struct NvScheduler {
-	NvDevice *devices[4+NvFilemax+2*NvPortmax];
+	NvDevice *devices[5+NvFilemax+2*NvPortmax];
 	int ndevice, nlivedevice;
 	NvRuntime runtime;
 	NvModule *module;
+	int disableloops;
 	NvExecHost host;	/* D065: one table shared by every process's NvExec */
 	NvClock clock;
 	NvIO io;
 	uvlong quantum;
 	NvSched **sched;	/* D087: malloc'd array (NvMaxsched entries) of malloc'd per-proc state */
 	int nsched;		/* 1 from nvschedinit; nvschedsetnsched raises it */
-	/* M10-T04a: machine gate for structural/cross-owner operations.
+	/* M10-T04a: machine gate for structural operations.
 	 * When sharded, take lock then sched[0..N-1]->lock, release reverse.
 	 * Local operations take only their own shard; NEVER upgrade while
 	 * holding it. No runtime lock across execution, collection, rfork,
@@ -302,17 +309,14 @@ struct NvScheduler {
 	 * control 0 restores the stage-1 global lock; set only before running. */
 	int sharded;
 	/*
-	 * D085: idle/termination state, written under the all-shard gate.
-	 * idlemask may also be read with any shard held. idlemask bit i is
-	 * set while scheduler i is between "found nothing to do" and "woke
-	 * from its sleep"; nidle is its population count. stopping is one of
+	 * Idle bits are published under all shards and claimed atomically by
+	 * wakers under the destination shard. stopping is one of
 	 * the NvStop values below once the machine has decided to end;
 	 * stoperr carries a scheduler error's text. finished is the malloc'd
 	 * semaphore each forked scheduler proc releases once as its last
 	 * act; the main proc collects nsched-1 credits before teardown.
 	 */
-	uvlong idlemask;
-	int nidle;
+	Avlong idlemask;
 	Along stopping;		/* first reason wins by CAS; drain errors override */
 	int needsreset;		/* run caller only, never read by the note handler */
 	long *finished;
@@ -357,7 +361,7 @@ void nvschedsetlocking(NvScheduler *, int on);
  * The NvScheduler and everything it points at must be malloc'd: a
  * forked proc shares data and heap but not the caller's stack. Root
  * outcome is in rootstate/rootvalue as after an nvschedstep loop. At
- * nsched == 1 nothing is forked and the result is what the nvschedstep
+ * nsched == 1 the caller runs the scheduler and the result is what the nvschedstep
  * loop would have produced. nvmachineinterrupt, callable from a note
  * handler, makes a running machine stop with NvSchedError "interrupted".
  */
@@ -385,6 +389,7 @@ void nvschedsetio(NvScheduler *, NvIO *);
 int nvschedinput(NvScheduler *, int fd, NvTerm *device, char *, int);
 int nvschedports(NvScheduler *, NvTerm *service, char *, int);
 int nvschedfiles(NvScheduler *, NvTerm *service, char *, int);
+int nvschedduplex(NvScheduler *, int fd, NvTerm *device, char *, int);
 int nvschedoutput(NvScheduler *, int fd, NvTerm *device, char *, int);
 /*
  * D080: install the per-traversal work ceiling (node visits one
@@ -412,6 +417,8 @@ void nvschedgchold(NvScheduler *, int hold);
 int nvschedspawn(NvScheduler *, char *, NvTerm arg, NvTerm *pid, char *, int);
 int nvschedspawnroot(NvScheduler *, char *, NvTerm arg, NvTerm *pid, char *, int);
 int nvschedstep(NvScheduler *, char *, int);
+/* Single scheduler, no machine loop. Keep pid parked on a normal return. */
+int nvschedstepkeep(NvScheduler *, NvTerm pid, char *, int);
 /* O(slots + fragments), explicitly called with exclusive table/mailbox
  * access and NO scheduler proc executing (at N>1, after machine stop/join).
  * A held runtime gate does NOT stop private interpreter heap mutation.

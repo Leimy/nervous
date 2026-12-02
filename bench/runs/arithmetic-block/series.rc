@@ -1,0 +1,35 @@
+#!/bin/rc
+rfork e
+nervous_gcstress=0
+nervous_gcoffload=0
+./baseline -c bench/cpubound.nv >arith.nvb || exit compile
+./baseline -c checks.nv >checks.nvb || exit fixture
+for(entry in fair wide_square wide_sum overflow wide_overflow negative floated){
+	for(vm in baseline nervous){
+		./$vm -s -p 1 -X checks.nvb $entry >$entry.$vm.out >[2]$entry.$vm.err
+		result=$status
+		if(~ $entry overflow wide_overflow){
+			if(~ $result '') exit expected-overflow
+			grep -s '^fault overflow$' $entry.$vm.err || exit fault
+		}
+		if(! ~ $entry overflow wide_overflow && ! ~ $result '') exit failed
+		grep '^stats: dispatches ' $entry.$vm.err >$entry.$vm.status
+	}
+	cmp $entry.baseline.out $entry.nervous.out || exit answer
+	cmp $entry.baseline.status $entry.nervous.status || exit status
+	echo $entry
+	cat $entry.nervous.out $entry.nervous.err
+}
+for(b in `{seq 0 24}){
+	for(n in 700000 7000000){
+		want=1400000
+		if(~ $n 7000000) want=14000000
+		order=(baseline nervous)
+		if(~ $b 2 4 6 8 10 12 14 16 18 20 22 24) order=(nervous baseline)
+		for(vm in $order){
+			./$vm -s -p 1 -X arith.nvb main 1 $n >answer >[2]stats || exit run
+			if(! ~ `{cat answer} $want) exit wrong
+			echo $b $n $vm `{cat stats} >>trials
+		}
+	}
+}

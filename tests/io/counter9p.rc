@@ -1,0 +1,102 @@
+#!/bin/rc
+rfork e
+fn expectcount {
+    echo $1 >$tmp/want
+    cat $mnt/value >$tmp/got && cmp $tmp/want $tmp/got || exit counter-value
+}
+# A fresh export for each client connection fronts the same mounted actor.
+fn lostreply {
+    echo 0 >$mnt/ctl || exit reset
+    id=701
+    mkdir $tmp/client || exit mkdir
+    srv -e 'exec exportfs -r $mnt' upstream || exit export
+    srv -e 'exec $root/tests/io/countercut /srv/upstream $id >[2]$tmp/cut.log' cut || exit relay
+    @{
+        rfork n && mount -n /srv/cut $tmp/client || exit cut-mount
+        if(echo op $id add 1 >$tmp/client/ctl >[2]$tmp/lost.err) exit unexpected-ack
+        unmount $tmp/client || exit cut-unmount
+    } || exit cut-client
+    grep -s 'withheld Rwrite id=701 ' $tmp/cut.log && test -s $tmp/lost.err || exit wrong-cut
+    expectcount 1
+    ls -dq $mnt/value >$tmp/version
+    rm /srv/cut /srv/upstream || exit unpost
+    srv -e 'exec exportfs -r $mnt' fresh || exit reconnect
+    @{
+        rfork n && mount -n /srv/fresh $tmp/client || exit retry-mount
+        echo op $id add 1 >$tmp/client/ctl && unmount $tmp/client || exit retry
+    } || exit retry-client
+    rm /srv/fresh || exit unpost
+    expectcount 1
+    ls -dq $mnt/value >$tmp/replayed && cmp $tmp/version $tmp/replayed || exit replay-version
+}
+fn checkfiles {
+    @{cd $mnt && ls} >$tmp/list || exit list
+    echo 'ctl
+value' >$tmp/names
+    cmp $tmp/names $tmp/list || exit directory-names
+    # Check distinct qid paths and the access bits reported by stat.
+    ls -lq $mnt/ctl $mnt/value >$tmp/stats || exit stat
+    awk 'NR==1 {ctl=$1; if($4!="---w--w--w-") exit 1}
+         NR==2 {if($1==ctl || $4!="--r--r--r--") exit 1}
+         END {if(NR!=2) exit 1}' $tmp/stats || exit qids-or-modes
+    # Read the two stat records in declaration order, then EOF, on one fid.
+    # Encoded lengths here are 66 (value) and 64 (ctl).
+    <[3]$mnt {
+        read -c 66 <[0=3] >$tmp/page1 && read -c 64 <[0=3] >$tmp/page2 &&
+            cat <[0=3] >$tmp/eof
+    } || exit directory-offset
+    cat $tmp/page1 $tmp/page2 >$tmp/pages && cat $mnt >$tmp/all &&
+        cmp $tmp/pages $tmp/all && cmp /dev/null $tmp/eof || exit directory-pages
+    if(cp $tmp/names $mnt/value >[2]$tmp/error) exit writable-value
+    grep -s 'read only' $tmp/error || exit value-denial
+    if(cat $mnt/ctl >$tmp/got >[2]$tmp/error) exit readable-ctl
+    grep -s 'write only' $tmp/error || exit ctl-denial
+    expectcount 0
+    echo 41 >$mnt/ctl && echo add 1 >$mnt/ctl || exit update
+    expectcount 42
+    # A second write on one open description has a nonzero file offset.
+    >[3]$mnt/ctl {
+        echo 42 >[1=3] || exit write-open
+        if(echo 7 >[1=3] >[2]$tmp/error) exit accepted-offset
+    }
+    grep -s 'write at offset zero' $tmp/error || exit wrong-offset-error
+    expectcount 42
+    # A read split across an update completes from the same open snapshot.
+    <[3]$mnt/value {
+        read -c 1 <[0=3] >$tmp/first && echo 100 >$mnt/ctl &&
+            cat <[0=3] >$tmp/rest
+    } || exit partial-read
+    cat $tmp/first $tmp/rest >$tmp/got && cmp $tmp/want $tmp/got || exit snapshot
+    expectcount 100
+    echo add -7 >$mnt/ctl || exit negative
+    expectcount 93
+    if(echo add bogus >$mnt/ctl >[2]$tmp/error) exit accepted-invalid
+    grep -s 'expected a signed decimal integer' $tmp/error || exit wrong-error
+    expectcount 93
+    echo -n 9223372036854775807 >$mnt/ctl || exit max
+    if(echo add 1 >$mnt/ctl >[2]$tmp/error) exit accepted-overflow
+    grep -s 'counter overflow' $tmp/error || exit wrong-overflow
+    expectcount 9223372036854775807
+    # Independent writers each issue one atomic add.
+    echo 0 >$mnt/ctl || exit reset
+    @{echo add 1 >$mnt/ctl && echo ok >$tmp/one}&
+    @{echo add 1 >$mnt/ctl && echo ok >$tmp/two}&
+    wait
+    test -s $tmp/one && test -s $tmp/two || exit writer
+    expectcount 2
+
+    lostreply || exit lost-reply
+    echo op 702 add 5 >$mnt/ctl && echo op 701 add 1 >$mnt/ctl || exit delayed-retry
+    expectcount 6
+    if(echo op 701 1 >$mnt/ctl >[2]$tmp/error) exit accepted-conflict
+    grep -s 'operation ID conflict' $tmp/error || exit wrong-conflict
+    if(echo op 701 add 2 >$mnt/ctl >[2]$tmp/error) exit accepted-different-delta
+    expectcount 6
+    echo op 703 9223372036854775807 >$mnt/ctl || exit keyed-set
+    if(echo op 704 add 1 >$mnt/ctl >[2]$tmp/error) exit overflow
+    echo 7 >$mnt/ctl && echo op 703 9223372036854775807 >$mnt/ctl || exit delayed-set
+    if(echo op 704 add 1 >$mnt/ctl >[2]$tmp/error) exit replayed-overflow
+    grep -s 'counter overflow' $tmp/error || exit wrong-error
+    expectcount 7
+}
+rc $1/tests/io/mount9p.rc $1 $2 counter9p

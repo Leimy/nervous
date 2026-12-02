@@ -1,0 +1,20 @@
+#!/bin/rc
+rfork e
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+fn block {
+    b=$1
+    shift
+    for(a in $*){
+        mod=$a
+        prime_probe=off
+        if(~ $a profile room){ prime_probe=$a; mod=full }
+        ./probe -s -p 1 -X $mod^.nvb count 2 250000 0 >ans >[2]stats || exit run
+        want=249999
+        if(~ $mod full scalar) want=22044
+        if(! ~ `{cat ans} $want) exit answer
+        echo $b $a `{cat stats} >>trials
+    }
+}
+. ./orders.rc

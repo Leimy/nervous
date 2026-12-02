@@ -1,5 +1,27 @@
 # Nervous Project Status
 
+Advent of Code 2026 Day 1 (Dusty Shed) passed both sample parts on limb from source and saved bytecode, returning `${186276, 193050}`. The solution uses buffered lines, signed decimal parsing, and an immutable integer-keyed map. [Run Day 1](examples/README.md#2026-day-1--dusty-shed) · [Collection APIs](docs/collections.md)
+
+Puzzle support on limb includes streaming lines, signed decimal parsing and an immutable integer-keyed map. The Sonar Sweep sample runs from source and saved bytecode in the aggregate regression suite. [Run the example and use the helpers](examples/README.md#puzzle-input-and-collections)
+
+Direct equality branching is enabled on limb. Counting primes through 250,000 took 175.5 ms, compared with 521 ms before and 177 ms for the matched ordering-branch control. [Acceptance and raw measurements](bench/runs/prime-counted-loops/equality-branch/README.md)
+
+Verified counted integer loops now execute by default. The seven-million-iteration squared-residue workload improved 14.7× on limb and 7.3× on zombie. [Counted-loop measurements and reproduction](bench/runs/counted-loops/README.md)
+
+Actor deadlines now use the timer service by default. On limb at 450 requests/s, journaled-counter p99 fell from 13.145 to 4.541 ms. With all four schedulers continuously busy, arithmetic throughput still leaned lower in the integrated build. [Default timer acceptance and paired results](bench/runs/wake-steal/counter/timer-service/default/README.md)
+
+Compiler-generated constant hoisting took the arithmetic loop from 12 to 9 ms at 700,000 iterations and from 121.5 to 95 ms at seven million on limb. [Compiler change and regression results](bench/runs/constant-hoist/compiler.md)
+
+Numeric ordering and branching now share one instruction in direct `if` conditions. On limb the short arithmetic loop took 11 ms, down from 12 ms. On the updated VM the seven-million-iteration loop took 114.5 ms with fused bytecode and 122 ms with the old module. [Results and regression coverage](bench/runs/ordering-branches/README.md)
+
+On limb, the stock 7c arithmetic loop improved from 67 to 12 ms. On amd64 zombie the same modules improved from 144.5 to 29.5 ms. The aggregate passed in all three GC modes on limb and in normal mode on zombie. [Interpreter change, compiler comparison and raw trials](bench/runs/integer-dispatch/README.md)
+
+The earlier compiler change reduced direct comparisons in an `if` to a single boolean test. The aggregate passed on limb in normal, inline-GC stress and forced off-process GC modes. The matched arithmetic benchmark improved from 71 to 66 ms. [Results and raw trials](bench/README.md#current-performance-work)
+
+Finite binary64 floats work in the REPL, compiled modules, actor mailboxes and the distributed codec. The full suite passed on limb (arm64) and zombie (amd64), including the new float regression at one and four schedulers under GC stress. Zombie also ran the fixture from bytecode compiled on limb. [Numeric semantics](docs/semantics.md#floating-point) · [Regression](tests/process/float.rc)
+
+M30 passed the full regression suite on limb (arm64) and zombie (amd64). Start a live actor session with `./nervous -i`. Load a module, keep a worker PID across prompts, and recover the previous bindings and mailbox after a failed expression. [M30 transcript and semantics](milestones/30-repl.md)
+
 **M29 accepted.** The full suite passed on limb (arm64) and zombie (amd64). Queue job `j000000004` completed the isolated 9front rebuild and `j000000007` passed the Nervous suite. [Acceptance record](milestones/29-build-queue.md)
 
 M28 demonstrates local one-for-one supervision with a remote observer. [Experiment and regression](milestones/28-local-supervision.md)
@@ -10,9 +32,9 @@ M25 and M26 share one bidirectional connection between a pair of named nodes. A 
 
 M24 adds explicitly connected remote actors. The arm64/amd64 regression distinguishes loss of contact from actor exit and rejects an old identity after a same-address restart. [Milestone](milestones/24-distributed-messaging.md)
 
-M23 is installed. All 13 worker-pool cases passed in normal, inline-GC stress and offloaded-GC stress modes. Direct LAN recovery passed across arm64 and amd64. Full checkpoint acceptance remains open on the M20 TCP frame-expiry observation. [Results and diagnostics](milestones/23-configurable-pool.md#verification)
+M23 is installed. All 13 worker-pool cases passed in normal, inline-GC stress and offloaded-GC stress modes. Direct LAN recovery passed across arm64 and amd64. The original M23 checkpoint stopped in the M20 frame-expiry probe. M29 subsequently passed that probe on both hosts. [Two-host follow-up](milestones/29-build-queue.md#whole-frame-expiry-follow-up-2026-11-28) [Results and diagnostics](milestones/23-configurable-pool.md#verification)
 
-Operational source of truth. Settled design is in `docs/decisions.md`; benchmark evidence is in `bench/README.md`; regression coverage is in `tests/memory/README.md`. Older milestone history lives in `STATUS-archive.md` and the review archives.
+Operational source of truth. Settled design is in `docs/decisions.md`; benchmark evidence is in `bench/README.md`; regression coverage is in `tests/README.md`. Older milestone history lives in `STATUS-archive.md` and the review archives.
 
 ## M10 accepted
 The [R4 record](milestones/R4-multicore-review.md) documents the ownership
@@ -647,7 +669,7 @@ Milestone 08 (Memory) and CLI-T01 are complete and accepted; their full narrativ
 | 08 Memory | **complete** | R2, 05, 06 | none -- all tasks (T04a/b/p/e/c/r/d) accepted |
 | 09 Binaries | **complete** | 04, 08 | none -- T01-T05 done; T05 results in `bench/README.md` |
 | R3 Memory review | **complete** | 08, 09 | none -- six findings fixed with regressions; D080 |
-| 10 Multicore | complete | R3, 05, 06, 08, 09 | Wider mailbox lock split deferred pending throughput evidence |
+| 10 Multicore | complete | R3, 05, 06, 08, 09 | R4 accepted the baseline. Later work moved ordinary actor delivery to the recipient shard. |
 | R4 Multicore review | complete | 10 | Acceptance recorded in milestones/R4-multicore-review.md |
 | 11 First-class fault reasons | complete | R4, D029 | D091 and guest acceptance recorded in milestones/11-fault-reasons.md |
 | 12 Local process monitors | complete | M11 | D092 and guest acceptance recorded in milestones/12-local-monitors.md |
@@ -661,14 +683,18 @@ Milestone 08 (Memory) and CLI-T01 are complete and accepted; their full narrativ
 | 20 TCP frame deadlines | complete | M18–M19 | [Guest acceptance](milestones/20-frame-deadlines.md) |
 | 21 TCP worker pool | complete | M15, M20 | [Guest acceptance](milestones/21-worker-pool.md) |
 | 22 Persistent worker connections | complete | M21 | [Guest acceptance and LAN comparison](milestones/22-persistent-connections.md) |
-| 23 Configurable worker pool | implemented, full checkpoint open | M22 | [Guest and LAN acceptance](milestones/23-configurable-pool.md) |
+| 23 Configurable worker pool | pool regressions and LAN recovery passed | M22 | [Guest and LAN acceptance](milestones/23-configurable-pool.md) |
 | 24 Explicit distributed messaging | implemented, focused regressions passed | M15, M22 | [Mixed-architecture disconnect and restart](milestones/24-distributed-messaging.md) |
 | 25 Shared node sessions | implemented and tested | M24 | [Bidirectional traffic and simultaneous dials](milestones/25-node-sessions.md) |
 | 26 Per-host node mapper | implemented and tested | M25 | [Discovery, duplicate registration and restart](milestones/26-node-mapper.md) |
+| 27 Remote process monitors | implemented and tested | M25–M26 | [Atomic discovery and monitor lifetime](milestones/27-process-monitors.md) |
+| 28 Local supervision | implemented and tested | M27 | [Counter restart and remote observation](milestones/28-local-supervision.md) |
+| 29 Build queue | complete | M28 | [Two-host build and regression results](milestones/29-build-queue.md) |
+| 30 Interactive shell | complete | M29 | [Persistent actors and prompt rollback on both hosts](milestones/30-repl.md) |
 
 ## Task ledger
 
-The numbered milestone ledger runs through M26. The M23 checkpoint recorded an outstanding M20 frame-expiry failure. The [M16 record](milestones/16-modules.md) covers launcher-started and actor-opened drivers. D100 records exit delivery to the opener and driver cleanup.
+Post-M30 work includes load-time call resolution, direct self-tail calls, recipient-shard sends and finite binary64 terms. Idle admission remains an experiment. [Benchmark guide](bench/README.md#current-performance-work) · [Numeric contract](docs/semantics.md#floating-point)
 
 ## M09-Tasks (historical, completed)
 
@@ -733,7 +759,7 @@ Source inspection found arithmetic results and call-target resolution computed d
 - Collector: `lib/gc.c`. Cheney copy; address classification includes adopted fragments and excludes stable external fragments. Source headers can be restored on failed trials; roots commit only after all fallible work. Small rollback scratch uses the C stack; the heap descriptor is reused only on successful commit.
 - Roots/reservations: `include/nvexec.h`, `lib/exec.c`. Active registers only, retained stack capacity charged, small root-view scratch on the C stack, NvCollect request/retry and guard-aware failure. Standalone servicing in `lib/vm.c` preserves the reduction budget.
 - Processes: `include/nvproc.h`, `lib/process.c`. Segmented process table (D082: 1024-slot chunks, stable `NvProcess*`), fragment mailboxes, non-consuming recvneed before take, lowest-free hint. Retired slots can outnumber the configured live-process limit; FIFO links use indices. One run queue per scheduler (`NvRunq`, owned by the runtime, indexed by `NvProcess.owner`); `nvprocspawnon`, `nvprocsteal`, `nvprocwakefrom`/`nvprocsendfrom` with the runtime `wakehook`, and the `oncpu`/`pendingwake` wake deferral with `nvprocoffcpu` (M10-T01).
-- Scheduler: `include/nvsched.h`, `lib/sched.c`. `NvScheduler` is the shared machine (runtime, module, host table, clock, io, root, `QLock lock`/`iolock`, idle mask, stop state, `sched[]`); `NvSched` is one scheduler proc's state (run queue, `sem`, GC bookkeeping, D088 counters). `nvschedstep` is the N=1 facade over `step(s, sc)`; `nvmachinerun` rforks `sched[1..N-1]` and runs `schedproc` (step / idle / stopmachine) in every proc. M10-T04a local shard protects dispatch/yield/receive/GC; machine gate + all shards protects structural/cross-owner operations. Runtime locks are released across `nvexecrun`, blocking waits, `rfork` and inline collection; not taken at N=1 unless forced (`locking`). See docs/sharding.md for the map and same-build global control. Wake-to-home, `trysteal` at `NvStealmin = 2`, `kickidle`, `idle()` with own-queue re-check, `machineidle` termination, `gcdrain` per proc. Inline demand/idle collection, explicit storage snapshots and opt-in profiling, plus (M08-T04c, D074) off-process collection: a heap owner state and `Lock`, `rfork(RFPROC|RFMEM|RFNOWAIT)` collector procs restricted to a bare `NvExec*`/semaphore argument list, a locked completion fold, never-spin/never-false-idle scheduler waiting on a malloc'd completion semaphore bounded by the nearest deadline, a capped idle-sweep launch burst, and a bounded teardown drain. Default dispatch still has neither snapshot scans nor profiling clock reads on the no-collector path.
+- Scheduler: `include/nvsched.h`, `lib/sched.c`. `NvScheduler` is the shared machine (runtime, module, host table, clock, io, root, `QLock lock`/`iolock`, idle mask, stop state, `sched[]`); `NvSched` is one scheduler proc's state (run queue, `sem`, GC bookkeeping, D088 counters). `nvschedstep` is the N=1 facade over `step(s, sc)`; `nvmachinerun` rforks `sched[1..N-1]` and runs `schedproc` (step / idle / stopmachine) in every proc. The owner shard protects dispatch, yield, receive and GC. Ordinary actor sends use the recipient shard. Structural changes and send fallbacks take the machine gate and all shards. Runtime locks are released across `nvexecrun`, blocking waits, `rfork` and inline collection; not taken at N=1 unless forced (`locking`). See docs/sharding.md for the map and same-build global control. Wake-to-home, `trysteal` at `NvStealmin = 2`, `kickidle`, `idle()` with own-queue re-check, `machineidle` termination, `gcdrain` per proc. Inline demand/idle collection, explicit storage snapshots and opt-in profiling, plus (M08-T04c, D074) off-process collection: a heap owner state and `Lock`, `rfork(RFPROC|RFMEM|RFNOWAIT)` collector procs restricted to a bare `NvExec*`/semaphore argument list, a locked completion fold, never-spin/never-false-idle scheduler waiting on a malloc'd completion semaphore bounded by the nearest deadline, a capped idle-sweep launch burst, and a bounded teardown drain. Default dispatch still has neither snapshot scans nor profiling clock reads on the no-collector path.
 - Binaries (M09, D076-D079): `Bbin` terms in `include/nvvm.h`/`lib/value.c` (`nvbin`, `nvbinapp`); runtime matching in `lib/pattern.c`; nine `bin*` opcodes in `lib/exec.c`, verified in `lib/verify.c`; frontend in `lib/lex.c`, `lib/parse.c`, `lib/patcompile.c`, `lib/patbc.c`, `lib/compile.c`, `lib/format.c`.
 - CLI: `-H` word budget, `-G` stress, `-o words` off-process threshold (M08-T04d), `-w visits` traversal ceiling (D080), `-p schedulers` (M10-T01; `runscheduled` mallocs the machine and both Biobufs and runs `nvmachinerun` for every N), `-s` statistics with one `sched N:` row per scheduler. `nervous_gcstress=1`/`nervous_gcoffload=words` set the matching CLI defaults; `-o`/`$nervous_gcoffload` apply only to `-r`/`-X` (the standalone `-x`/`-t` executor has no scheduler). Default is 0 (never off-process, D075, measurement-confirmed). Native fixtures set their own collector limits.
 - Deadlines: `lib/process.c` timerreserve/timerfix/timerrm/timerset maintain the owner heap and reverse indices; nvprocnextdeadline/nvprocfiredeadlines are used by `lib/sched.c` firedeadlines/step/idlestep/idle. Scalar deadline/slot/generation keys, no exec pointers. NvMemstats.timerbytes accounts retained timer capacity.

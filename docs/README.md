@@ -20,9 +20,12 @@ When these conflict with anything else, these win. Among them, `decisions.md` is
 | File | Purpose | When to Read |
 |------|---------|--------------|
 | `semantics.md` | The language contract: values, scope, matching, guards, processes, I/O, failure | Always first for semantics |
-| `decisions.md` | D001–D104: settled design decisions | For implementation context |
+| `decisions.md` | Settled design decisions, including D105 on binary64 | For implementation context |
 | `bytecode.md` | Instruction set, verification, VM semantics | When touching the VM |
-| `format.md` | Canonical formatting contract | When editing the formatter |
+| `format.md` | Canonical source style | When writing Nervous or editing the formatter |
+| [formatted-output.md](formatted-output.md) | Binary formatting and device writes | When producing byte-oriented output |
+| [ninep.md](ninep.md) | Serving a flat 9P2000 file tree | When exposing bytes or actor state through a mount |
+| [collections.md](collections.md) | Collection representations and integer map API | When storing, counting, or looking up data |
 
 ## Overview (non-normative summaries)
 
@@ -30,7 +33,7 @@ When these conflict with anything else, these win. Among them, `decisions.md` is
 |------|---------|--------------|
 | `CURRENT-STATE.md` | Accepted milestones, guest evidence and source map | For the current handoff |
 | `architecture.md` | High-level component overview | To understand how pieces fit |
-| `sharding.md` | Current T04a lock protection map | For multicore implementation |
+| `sharding.md` | Current scheduler lock protection map | For multicore implementation |
 
 ## Design rationale (historical, not normative)
 
@@ -57,11 +60,7 @@ Sections 23-31 (the abstract machine) were not split out. `bytecode.md` supersed
 
 ## Development handoff
 
-[Running queued builds](../milestones/29-build-queue.md) covers the rc client, worker and two-host acceptance.
-
-M25 and M26 share one bidirectional connection between a pair of named nodes. A per-host mapper locates the node, and its registry resolves service names to monitored actor proxies. [Node sessions](../milestones/25-node-sessions.md) · [Starting and using the mapper](../milestones/26-node-mapper.md)
-
-M23 accepts a configurable set of TCP workers and can reassign multiple unfinished ranges to a survivor. [Configurable worker pool](../milestones/23-configurable-pool.md)
+Start with the [current handoff](../RESUME.md) for the latest verified build and test commands. The [milestone ledger](../STATUS.md#milestone-ledger) records completed work. The [benchmark guide](../bench/README.md#current-performance-work) links the measurements behind open runtime questions.
 
 ## Reading Guide (streamlined)
 

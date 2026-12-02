@@ -17,6 +17,7 @@ struct Span {
 
 enum {
 	Eint,
+	Efloat,
 	Eatom,
 	Evar,
 	Ewild,
@@ -180,6 +181,7 @@ enum {
 	Tcomment,
 	Tdot,
 	Tstring,
+	Tfloat,
 };
 
 typedef struct Token Token;

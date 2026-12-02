@@ -1,0 +1,6 @@
+module
+func main 2
+0: move 1 0
+1: recur 2 1
+2: return 0
+end

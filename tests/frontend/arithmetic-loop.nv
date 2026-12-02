@@ -1,0 +1,40 @@
+fn sum(n, a, step) {
+    if n > 0 { sum(n-1, a+step, step) } else { a }
+}
+fn product(n, a, factor) {
+    if n > 0 { product(n-1, a*factor, factor) } else { a }
+}
+fn divide(n, a, divisor) {
+    if n > 0 { divide(n-1, a/divisor, divisor-1) } else { a }
+}
+fn residue(n, a, divisor) {
+    if n > 0 { residue(n-1, a%divisor, divisor-1) } else { a }
+}
+// The earlier argument still needs the previous value of the final slot.
+fn rotate(n, a, b) {
+    if n > 0 { rotate(n-1, b, a+1) } else { ${a,b} }
+}
+fn triangular(i, n, acc) {
+    if i > n { acc } else { triangular(i+1, n, acc+i) }
+}
+fn peer(p) { p ! 'ready }
+fn main() {
+    p = spawn peer(self);
+    450015000 = triangular(1, 30000, 0);
+    receive { 'ready => 'ok; after 0 => exit 'starved };
+    spawn peer(self);
+    30000 = sum(30000, 0, 1);
+    receive { 'ready => 'ok; after 0 => exit 'starved };
+    2305843009213693953 = sum(3, 2305843009213693950, 1);
+    -2305843009213693954 = sum(3, -2305843009213693951, -1);
+    1.75 = sum(3, 1.0, 0.25);
+    34359738368 = product(4, 2147483648, 2);
+    4611686018427387904 = product(2, 1, 2147483648);
+    -3 = divide(2, -18, 3);
+    -1 = residue(2, -16, 3);
+    ${10,21} = rotate(1,20,10);
+    'ok
+}
+fn zero_divisor() { divide(2, 7, 1) }
+fn zero_remainder() { residue(2, 7, 1) }
+fn overflow() { product(2, 1, 4294967296) }

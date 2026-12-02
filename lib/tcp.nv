@@ -81,10 +81,18 @@ export fn tcpaccept_offer(files, listener) {
 	} else { ${'error, 'not_owner} }
 }
 
+// The caller holds the incoming control handle until the data file is open.
+export fn tcpofferpath(incoming) {
+    match io.ioread(incoming, 32) {
+        ${'ok, id} => ${'ok, tcpdata(tcpdir(id))};
+        err => err
+    }
+}
+
 fn tcpofferdir(files, dir) {
 	match io.ioopen(files, tcpincoming(dir), 'rdwr) {
-		${'ok, incoming} => match io.ioread(incoming, 32) {
-			${'ok, id} => ${'ok, incoming, tcpdata(tcpdir(id))};
+		${'ok, incoming} => match tcpofferpath(incoming) {
+			${'ok, path} => ${'ok, incoming, path};
 			err => { io.ioclose(incoming); err }
 		};
 		err => err

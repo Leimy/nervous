@@ -1,0 +1,20 @@
+full wall/collector ms 555.178 0.0
+stub wall/collector ms 27.153 0.0
+tuple wall/collector ms 16.226 0.0
+staged wall/collector ms 3.889 0.0
+outer wall/collector ms 3.144 0.0
+profile wall/collector ms 581.403 3.258
+room wall/collector ms 555.535 0.0
+scalar wall/collector ms 544.411 0.0
+full stub paired saving ms 526.926 95% pair-bootstrap interval 518.094 530.768 wins 16 / 16
+stub tuple paired saving ms 11.154 95% pair-bootstrap interval 10.532 11.692 wins 16 / 16
+tuple staged paired saving ms 12.483 95% pair-bootstrap interval 11.835 12.706 wins 16 / 16
+staged outer paired saving ms 0.763 95% pair-bootstrap interval 0.709 0.819 wins 16 / 16
+full room paired saving ms -0.109 95% pair-bootstrap interval -9.333 2.267 wins 8 / 16
+full scalar paired saving ms 9.622 95% pair-bootstrap interval 2.0 12.244 wins 13 / 16
+full wall/collector ms 550.851 0.0
+scalar wall/collector ms 539.595 0.0
+inline wall/collector ms 522.641 0.0
+full scalar paired saving ms 10.119 95% pair-bootstrap interval 1.094 17.681 wins 9 / 12
+scalar inline paired saving ms 16.556 95% pair-bootstrap interval 11.709 20.046 wins 12 / 12
+full inline paired saving ms 26.908 95% pair-bootstrap interval 14.796 30.602 wins 12 / 12

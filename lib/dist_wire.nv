@@ -8,6 +8,7 @@ fn append(acc,part) {
 }
 fn put(_,_,0) { exit 'message_too_deep }
 fn put(x,a,d) when is_int(x) { append(a,<<1:8,x:64/signed>>) }
+fn put(x,a,d) when is_float(x) { bits=float_bits(x); append(a,<<12:8,bits:64/signed>>) }
 fn put(x,a,d) when is_binary(x) {
     n=port.packet_size(x);
     append(append(a,<<2:8,n:16>>),x)
@@ -26,6 +27,11 @@ export fn encode(x) { put(x,"",32) }
 
 fn get(_,0) { exit 'bad_frame }
 fn get(<<1:8,x:64/signed,r/binary>>,d) { ${x,r} }
+fn get(<<12:8,bits:64/signed,r/binary>>,d) {
+    if bits>=9218868437227405312 or (bits<0 and bits>=-4503599627370496) {
+        exit 'bad_frame
+    } else { ${bits_float(bits),r} }
+}
 fn get(<<2:8,n:16,x:n/binary,r/binary>>,d) { ${x,r} }
 fn get(<<3:8,r/binary>>,d) { ${'ok,r} }
 fn get(<<4:8,r/binary>>,d) { ${'error,r} }

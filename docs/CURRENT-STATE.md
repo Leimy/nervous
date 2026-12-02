@@ -1,29 +1,21 @@
 # Current State
 
-M29 passed the full suite on arm64 and amd64. A Nervous actor dispatches queued jobs through authenticated `rcpu`. The system rebuild runs in a private root on the worker. [Queue and acceptance record](../milestones/29-build-queue.md)
+Advent of Code 2026 Day 1 (Dusty Shed) passed both sample parts on limb from source and saved bytecode, printing `Part 1: 186276` and `Part 2: 193050` with `-I -O`. The solution uses buffered lines, signed decimal parsing, and an immutable integer-keyed map. [Run Day 1](../examples/README.md#2026-day-1--dusty-shed) · [Collection APIs](collections.md)
 
-M28 demonstrates local one-for-one supervision with a remote observer. [Experiment and regression](../milestones/28-local-supervision.md)
+The latest numbered milestone is M30. The REPL keeps bindings, actors and the mailbox across prompts. Finite binary64 terms now work in source, saved bytecode and the distributed codec. Limb and zombie passed the aggregate suite, and zombie executed the float fixture compiled on limb. [Interactive shell](../milestones/30-repl.md) · [Numeric semantics](semantics.md#floating-point)
 
-M27 adds atomic lookup and monitoring of a remote actor. A watch survives an individual channel failure and stays bound to the original actor across service replacement. [Process monitor API and regression](../milestones/27-process-monitors.md)
+M15–M23 added message I/O, C drivers, supervised TCP services and a recoverable worker pool. M24–M28 added remote actors, shared node connections, discovery, monitors and local supervision. M29 uses the build queue to run tests and isolated system rebuilds. The early M23 checkpoint stopped in the M20 frame-expiry test. The M29 two-host verification records the repaired probe and its negative control. [Milestone ledger](../STATUS.md#milestone-ledger) · [Frame-expiry verification](../milestones/29-build-queue.md#whole-frame-expiry-follow-up-2026-11-28)
 
-M25 and M26 share one bidirectional connection between a pair of named nodes. A per-host mapper locates the node, and its registry resolves service names to monitored actor proxies. [Node sessions](../milestones/25-node-sessions.md) · [Starting and using the mapper](../milestones/26-node-mapper.md)
+The current runtime resolves call targets at module setup, reuses registers for direct self-tail calls and delivers ordinary actor messages under the destination shard. Open measurements concern integer arithmetic after float support and the time between runnable enqueue and first dispatch. [Benchmark guide](../bench/README.md#current-performance-work)
 
-The full guest regression suite passed in normal and inline-GC modes. One offloaded-GC run stopped in the supervised TCP test with a collector still outstanding. The full offload rerun passed. The first run and its server diagnostic are retained. [Verification record](../bench/runs/m25-m26-nodes/results.txt)
-
-M24 adds explicitly connected remote actors. The arm64/amd64 regression distinguishes loss of contact from actor exit and rejects an old identity after a same-address restart. [M24](../milestones/24-distributed-messaging.md)
-
-M23 is installed and its focused regressions passed in all three GC modes. On the LAN, two arm64 workers and one amd64 worker returned 168 primes through 1,000 both before and after an injected worker loss in separate runs. The remaining checkpoint failure concerns M20 frame expiry. [M23 verification](../milestones/23-configurable-pool.md#verification)
-
-## Accepted through M22
-
-M11–M14 established fault reasons, one-shot local monitors, atomic monitored spawn and cancellation. M15 added message-based I/O for inherited streams, files and TCP. M16 added static source imports and external drivers. M17 added supervised services and events. M18 introduced multi-client TCP handlers, M19 bounds dispatched driver calls on request, and M20 bounds TCP frame assembly independently. The M23 full checkpoint stopped in the M20 supervised TCP whole-frame expiry test. The TCP regression exercised uninterrupted client connections after a driver crash or timeout, listener reuse and DEL with an outstanding request at one, two and four schedulers. [Checkpoint summary](../bench/runs/m23-configurable-pool/summary.txt)
+Actor deadlines now wake parked schedulers through a per-owner timer helper. The machine checks deadlines directly while it has runnable actors. [Scheduler protocol](sharding.md) · [Limb acceptance and performance](../bench/runs/wake-steal/counter/timer-service/default/README.md)
 
 ## M10 and the R4 review
 
 Milestones 00–09 and R1–R3 are complete. M10 has segmented process storage,
 per-scheduler queues, shared-memory scheduler procs, per-owner deadline
 heaps and the first lock split. Local dispatch, receive and GC use the
-owner shard. Cross-owner sends still take the machine gate and every shard.
+owner shard. M10 originally used the machine gate and every shard for cross-owner sends. The current implementation rechecks the owner and generation under the destination shard. [Lock map](sharding.md)
 
 The matched single-scheduler comparison of `9622c4d654ed` and `66dcddba8734`
 found median paired wall-time changes of −0.93% to +1.69% across seven
@@ -74,6 +66,7 @@ See `docs/README.md` for the full documentation index. The key principle:
 | Area | Key files |
 |------|-----------|
 | Frontend | `lib/lex.c`, `lib/parse.c`, `lib/ast.c`, `lib/format.c`, `lib/compile.c` |
+| Interactive shell | `cmd/nervous/repl.c` |
 | Module linking | `cmd/nervous/modules.c` |
 | Message I/O and drivers | `lib/sched.c`, `lib/port.c`, `lib/io.nv`, `lib/tcp.nv`, `lib/port.nv`, `lib/port_service.nv` |
 | Bytecode | `lib/bytecode.c`, `lib/bcread.c`, `lib/verify.c` |

@@ -1,0 +1,18 @@
+#!/bin/rc
+rfork e
+root=$1
+work=$2
+cd $root && mkdir $work || exit setup
+nervous_gcoffload=0
+fn fail {
+	echo FAIL repl $1 diagnostics $work >[1=2]
+	exit repl
+}
+./nervous -i <tests/repl/session.in >$work/out >[2]$work/err || fail session
+cmp -s tests/repl/session.out $work/out || fail transcript
+for(pattern in ('expected expression' 'unbound variable' divide_by_zero))
+	grep -s $pattern $work/err || fail $pattern
+lines=`{wc -l <$work/err}
+~ $lines 3 || fail diagnostics
+rm $work/out $work/err && rm $work || exit cleanup
+echo ok - REPL module, persistent worker, bindings and mailbox rollback

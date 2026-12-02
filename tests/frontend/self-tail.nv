@@ -1,0 +1,21 @@
+// The peer becomes runnable during the loop. The final poll never waits.
+fn peer() { receive { p => p ! 'ran } }
+fn spin(0, p) { receive { 'ran => 'fair; after 0 => 'starved } }
+fn spin(10000, p) { p ! self; spin(9999, p) }
+fn spin(n, p) { spin(n - 1, p) }
+
+fn rotate(0, a, b, c) { ${a, b, c} }
+fn rotate(n, a, b, c) { rotate(n - 1, b, c, a) }
+
+fn swap(0, a, b) { ${a, b} }
+fn swap(n, a, b) { swap(n - 1, b, a) }
+
+// Exercise register entry across arities, repeated variables and guards.
+fn mixed(x) { mixed(x, x, 2) }
+fn mixed(a, a, n) when n > 0 { mixed(a, n, a) }
+fn mixed(a, b, c) { ${a, b, c} }
+fn bad() { bad(1) }
+fn main() {
+    p = spawn peer();
+    ${swap(3, 4, 5), rotate(2, 1, 2, 3), mixed(7), spin(11000, p)}
+}
