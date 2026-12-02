@@ -1,0 +1,47 @@
+#!/bin/rc
+# In scratch after prepare.py. The project tree supplies its built arm64 objects.
+rfork e
+if(! ~ $#* 1 || ! ~ $objtype arm64) exit 'expected an arm64 build tree'
+root=$1
+test ! -e trials || exit existing-trials
+nervous_disableloops=0
+nervous_gcstress=0
+nervous_gcoffload=0
+awk '/^[ \t]*state = nvmachinerun\(sched, err, sizeof err\);$/ {
+    print "\tstart = nsec();"; print; print "\tfprint(2,\"elapsed %lld\\n\",nsec()-start);"
+    print "\t{ int j; for(j=0; j<m->nfunc; j++) if(m->func[j].loop.cost && m->func[j].loop.kind==LoopDivisorSearch) fprint(2,\"search %s\\n\",m->func[j].name); }"
+    n++; next
+} {print} END{if(n!=1)exit 1}' $root/cmd/nervous/main.c >timer.in || exit timer
+sed 's;\.\./\.\./include/;'^$root^'/include/;g' timer.in >timer.c &&
+    7c -FTVw -I$root/cmd/nervous timer.c || exit compile-timer
+objects=()
+for(i in alloc ast bcread bytecode compile exec format gc lex parse patbc patcompile pattern process port sched value verify vm)
+    objects=($objects $root/lib/$i.7)
+7l -o timed timer.7 $root/cmd/nervous/repl.7 $root/cmd/nervous/modules.7 $objects || exit link
+cp stock.nvb full_call.nvb || exit fixture
+for(arm in full_call full_inline short_call short_inline){
+    ./timed -b $arm.nvb >roundtrip && cmp $arm.nvb roundtrip || exit verify
+}
+sha1sum full_call.nvb full_inline.nvb short_call.nvb short_inline.nvb >modules.sha1 || exit hashes
+fn trial {
+    for(arm in $*){
+        expected=22044
+        if(~ $arm short_*) expected=124999
+        ./timed -s -p 1 -X $arm.nvb count 2 250000 0 >answer >[2]stats || exit $arm
+        ~ `{cat answer} $expected || exit wrong-answer
+        if(~ $arm full_call) { grep -s '^search prime$' stats || exit unrecognized-prime }
+        if(~ $arm full_inline) { grep -s '^search count$' stats || exit unrecognized-inline-search }
+        row=`{awk '/^elapsed /{ns=$2} /^stats: dispatches /{d=$3;r=$5} /^stats: GC /{gc=$3} END{gsub(/,/, "",d);if(ns>0 && d>0 && r>0 && gc ~ /^[0-9]+$/)print ns,d,r,gc}' stats}
+        ~ $#row 4 || exit counters
+        echo $b $arm $row $expected >>trials || exit record
+    }
+}
+b=0
+trial full_call full_inline short_call short_inline || exit warmup
+for(b in `{awk '{print NR}' orders}){
+    order=`{sed -n $b^p orders}
+    ~ $#order 4 || exit order
+    trial $order || exit trial
+}
+~ `{wc -l <trials} 100 || exit missing-blocks
+exit ''

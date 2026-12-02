@@ -1,0 +1,51 @@
+#!/bin/rc
+# Run in an empty scratch directory, supplying the absolute amd64 build tree.
+rfork e
+if(! ~ $objtype amd64 || ! ~ $#* 1) exit 'expected amd64 and a built source tree'
+root=$1
+test ! -e trials || exit existing-trials
+nervous_gcstress=0
+nervous_gcoffload=0
+$root/nervous -L $root/lib -c $root/examples/prime_pool.nv >prime.nvb &&
+    $root/nervous -c $root/tests/frontend/early-exit.nv >square.nvb || exit compile-modules
+sha1sum prime.nvb square.nvb >modules.sha1 &&
+    sed -n '1,2p' $root/bench/runs/early-exit/modules.sha1 >expected.sha1 &&
+    cmp modules.sha1 expected.sha1 || exit module-mismatch
+# Time the same nvmachinerun interval as the arm64 benchmark.
+awk '/^[ \t]*state = nvmachinerun\(sched, err, sizeof err\);$/ {
+    print "\tstart = nsec();"; print; print "\tfprint(2,\"elapsed %lld\\n\",nsec()-start);"; n++; next
+} {print} END{if(n!=1)exit 1}' $root/cmd/nervous/main.c >timer.in || exit timer
+sed 's;\.\./\.\./include/;'^$root^'/include/;g' timer.in >timer.c &&
+    6c -FTVw -I$root/cmd/nervous timer.c || exit compile-timer
+objects=()
+for(i in alloc ast bcread bytecode compile exec format gc lex parse patbc patcompile pattern process port sched value verify vm)
+    objects=($objects $root/lib/$i.6)
+6l -o timed timer.6 $root/cmd/nervous/repl.6 $root/cmd/nervous/modules.6 $objects || exit link
+fn pair {
+    block=$1
+    shift
+    for(arm in $*){
+        nervous_disableloops=0
+        if(~ $arm disabled) nervous_disableloops=1
+        ./timed -s -p 1 -X $args >answer >[2]stats || exit $arm
+        ~ `{cat answer} $expected || exit wrong-result
+        row=`{awk '/^elapsed /{ns=$2} /^stats: dispatches /{d=$3;r=$5} /^stats: GC /{gc=$3} END{gsub(/,/,"",d);if(ns>0 && d>0 && r>0 && gc!="")print ns,d,r,gc}' stats}
+        ~ $#row 4 || exit counters
+        echo $caseid $block $arm $row >>trials || exit record
+    }
+}
+for(caseid in prime square){
+    args=(prime.nvb count 2 250000 0)
+    expected=22044
+    odd=(1 3 5 7 9 11 13 15)
+    if(~ $caseid square){
+        args=(square.nvb batch 10000 0)
+        expected=4995000
+        odd=($odd 17)
+    }
+    pair 0 disabled integrated || exit warmup
+    for(b in $odd){
+        pair $b integrated disabled && pair `{echo $b + 1 | bc} disabled integrated || exit pair
+    }
+}
+exit ''

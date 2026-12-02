@@ -1,4 +1,7 @@
+import byteparse;
+import bytegrid;
 import decimal;
+import fifo;
 import intmap;
 import lines;
 
@@ -10,7 +13,8 @@ fn device(chunks) {
         'broken => { caller ! ${ref,${'error,'broken}}; 'ok }
     } }
 }
-fn line_tests() {
+// Exercise cursor threading directly alongside the actor-reader fixtures.
+fn cursor_tests() {
     d=spawn device(${"one\r",${"\n\npar",${"t",${" two\rthree\nfour",'end}}}});
     ${'ok,"one",r1}=lines.next(lines.reader(d));
     ${'ok,"",r2}=lines.next(r1);
@@ -75,4 +79,86 @@ fn maps() {
     ${'ok,1}=intmap.get(m,1);
     'ok
 }
-fn main() { 'ok=numbers(); 'ok=maps(); line_tests() }
+fn queues() {
+    q = fifo.new();
+    'empty = fifo.pop(q);
+    first = fifo.push(q, 'empty);
+    both = fifo.push(first, "two");
+    ${'ok, 'empty, rest} = fifo.pop(both);
+    mixed = fifo.push(rest, ${3, 4});
+    ${'ok, "two", last} = fifo.pop(mixed);
+    ${'ok, ${3, 4}, done} = fifo.pop(last);
+    'empty = fifo.pop(done);
+    ${'ok, 'empty, original_rest} = fifo.pop(first);
+    'empty = fifo.pop(original_rest);
+    'ok
+}
+// Observe the reader exiting while the actor that called bytegrid.read is alive.
+fn ragged_device(test) {
+    receive { ${'read, reader, ref, _} => {
+        watch = monitor(reader);
+        reader ! ${ref, ${'ok, "ab\nc\nunread\n"}};
+        receive { ${'down, watch, reader, 'normal, _} => test ! ${self, 'reader_closed} }
+    } }
+}
+fn grids() {
+    g = bytegrid.new();
+    'none = bytegrid.get(g, 0);
+    'end = bytegrid.neighbors(g, 0);
+    ${'error, 'empty_row} = bytegrid.add_row(g, "");
+    ${'ok, top} = bytegrid.add_row(g, <<0:8, 255:8, 30:8>>);
+    ${'error, 'ragged_row} = bytegrid.add_row(top, "ab");
+    ${'ok, both} = bytegrid.add_row(top, "abc");
+    3 = bytegrid.width(both);
+    2 = bytegrid.height(both);
+    ${'ok, 255} = bytegrid.get(both, 1, 0);
+    ${'ok, 97} = bytegrid.get(both, 3);
+    'none = bytegrid.get(top, 3);
+    'none = bytegrid.get(both, 3, 0);
+    'none = bytegrid.get(both, 0 - 1);
+    'end = bytegrid.neighbors(both, 6);
+    ${1, ${5, 'end}} = bytegrid.neighbors(both, 2);
+    ${4, ${0, 'end}} = bytegrid.neighbors(both, 3);
+    ${'ok, single} = bytegrid.add_row(g, "a");
+    'end = bytegrid.neighbors(single, 0);
+    ${'ok, column} = bytegrid.add_row(single, "b");
+    ${0, 'end} = bytegrid.neighbors(column, 1);
+    device_pid = spawn ragged_device(self);
+    ${'error, 'ragged_row} = bytegrid.read(device_pid);
+    receive { ${device_pid, 'reader_closed} => 'ok };
+    ${'error, 'empty_grid} = bytegrid.read(spawn device('end));
+    ${'error, 'broken} = bytegrid.read(spawn device('broken));
+    'ok
+}
+fn byte_parsers() {
+    ${'ok, "one", "two::three"} = byteparse.split_once("one::two::three", "::");
+    ${'ok, "", "b"} = byteparse.split_once("aab", "aa");
+    ${'ok, "a", ""} = byteparse.split_once("aaab", "aab");
+    ${'ok, "", ""} = byteparse.split_once(<<0:8, 255:8>>, <<0:8, 255:8>>);
+    'none = byteparse.split_once("ab", "abc");
+    'none = byteparse.split_once("", "x");
+    ${'error, 'empty_separator} = byteparse.split_once("x", "");
+    'end = byteparse.fields("");
+    'end = byteparse.fields(<<32:8, 9:8, 10:8, 11:8, 12:8, 13:8>>);
+    ${"x", ${"y", ${<<0:8, 160:8>>, 'end}}} =
+        byteparse.fields(<<9:8, 120:8, 10:8, 11:8, 121:8, 12:8, 0:8, 160:8, 13:8>>);
+    ${'ok, 42, ",x"} = decimal.prefix("+0042,x");
+    ${'ok, 0, <<0:8, 255:8>>} = decimal.prefix(<<45:8, 48:8, 0:8, 255:8>>);
+    ${'ok, min, ","} = decimal.prefix("-9223372036854775808,");
+    'true = min == (0 - 9223372036854775807 - 1);
+    ${'ok, 9223372036854775807, ""} = decimal.prefix("9223372036854775807");
+    ${'error, 'overflow} = decimal.prefix("9223372036854775808x");
+    ${'error, 'overflow} = decimal.prefix("-9223372036854775809x");
+    ${'error, 'invalid_integer} = decimal.prefix(" 1");
+    ${'error, 'invalid_integer} = decimal.prefix("+x");
+    ${'error, 'invalid_integer} = decimal.parse("1x");
+    'ok
+}
+fn main() {
+    'ok = numbers();
+    'ok = maps();
+    'ok = cursor_tests();
+    'ok = queues();
+    'ok = grids();
+    byte_parsers()
+}

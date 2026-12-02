@@ -1,0 +1,32 @@
+#!/bin/rc
+rfork e
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+fn trial {
+    b=$1
+    shift
+    for(arm in $*){
+        switch($arm){
+        case c-real c-oracle
+            mode=real
+            if(~ $arm c-oracle) mode=oracle
+            ./native $mode >answer || exit native
+            echo $b $arm `{cat answer} 0 0 0 >>trials || exit record
+        case *
+            bin=base
+            mod=$arm
+            expected=22044
+            if(~ $arm block){ bin=block; mod=stock }
+            if(~ $arm stub tuple outer) expected=249999
+            if(~ $arm replay sub skip) expected=88176
+            ./$bin -s -p 1 -X $mod^.nvb count 2 250000 0 >answer >[2]stats || exit $arm
+            ~ `{cat answer} $expected || exit answer
+            row=`{awk '/^elapsed /{ns=$2} /^stats: dispatches /{d=$3;r=$5} /^stats: GC /{gc=$3} END{gsub(/,/,"",d);if(ns>0 && d>0 && r>0)print ns,d,r,gc}' stats}
+            ~ $#row 4 || exit stats
+            echo $b $arm $row >>trials || exit record
+        }
+    }
+}
+test ! -e trials || exit existing-trials
+. ./orders.rc || exit series

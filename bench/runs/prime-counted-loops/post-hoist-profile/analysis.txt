@@ -1,0 +1,34 @@
+stock         156.317 ms   dispatches/reductions/GC (80215, 74238491, 11904)
+padded        159.425 ms   dispatches/reductions/GC (80935, 74988488, 11904)
+keep          149.412 ms   dispatches/reductions/GC (80935, 74988488, 11904)
+jump          146.166 ms   dispatches/reductions/GC (80215, 74238491, 11904)
+layout        152.740 ms   dispatches/reductions/GC (79468, 73510538, 11904)
+stub           28.758 ms   dispatches/reductions/GC (11905, 4249993, 11904)
+tuple          14.491 ms   dispatches/reductions/GC (11905, 2749999, 11904)
+outer           2.664 ms   dispatches/reductions/GC (1751, 1750001, 0)
+block          60.363 ms   dispatches/reductions/GC (80215, 74238491, 11904)
+replay        933.914 ms   dispatches/reductions/GC (465685, 417132502, 99999)
+sub           936.572 ms   dispatches/reductions/GC (465685, 417132502, 99999)
+skip          843.703 ms   dispatches/reductions/GC (426359, 378030566, 99999)
+c-real          7.030 ms   dispatches/reductions/GC (0, 0, 0)
+c-oracle        5.047 ms   dispatches/reductions/GC (0, 0, 0)
+stock         165.894 ms   dispatches/reductions/GC (80215, 74238491, 11904)
+scalar        158.328 ms   dispatches/reductions/GC (73238, 73238495, 0)
+block          61.946 ms   dispatches/reductions/GC (80215, 74238491, 11904)
+blockscalar    53.962 ms   dispatches/reductions/GC (73238, 73238495, 0)
+stock      minus stub          127.448 ms  [125.694, 131.042]  18/18 positive
+stub       minus tuple          14.236 ms  [13.434, 15.273]  18/18 positive
+tuple      minus outer          11.823 ms  [11.708, 12.244]  18/18 positive
+stock      minus jump           10.727 ms  [10.009, 11.187]  18/18 positive
+padded     minus keep           10.468 ms  [9.839, 10.900]  18/18 positive
+stock      minus layout          3.955 ms  [3.101, 4.508]  18/18 positive
+stock      minus block          96.229 ms  [95.362, 97.166]  18/18 positive
+replay     minus sub            -1.163 ms  [-4.499, 2.810]  3/10 positive
+sub        minus skip           23.778 ms  [23.250, 24.791]  10/10 positive
+replay     minus skip           22.489 ms  [20.092, 25.942]  10/10 positive
+c-real     minus c-oracle        1.982 ms  [1.920, 2.025]  10/10 positive
+stock      minus scalar          7.550 ms  [6.882, 8.575]  15/16 positive
+block      minus blockscalar     7.955 ms  [7.318, 8.201]  16/16 positive
+stock      minus blockscalar   110.992 ms  [109.775, 115.765]  16/16 positive
+stock      minus block         103.732 ms  [101.453, 107.693]  16/16 positive
+Mac Erlang median ms 29.2385

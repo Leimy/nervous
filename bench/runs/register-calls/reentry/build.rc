@@ -1,0 +1,25 @@
+#!/bin/rc
+# Invoke from the Nervous root with a new absolute scratch directory.
+rfork e
+if(! ~ $#* 1 2) exit 'usage: rc bench/runs/register-calls/reentry/build.rc /absolute/scratch [baseline]'
+mode=current
+if(~ $#* 2){
+	if(! ~ $2 baseline) exit 'expected baseline'
+	mode=baseline
+}
+switch($1){
+case /*; ;
+case *; exit absolute-path-required
+}
+root=`{pwd}
+patchfile=$root/bench/runs/register-calls/reentry/reentry.patch
+test -f $patchfile || exit project-root
+mkdir $1 && cd $1 && mkdir src || exit scratch
+@{cd $root && tar cf $1/source.tar cmd include lib tests examples bench queue docs man mkfile README.md} || exit snapshot
+cd src && tar xf ../source.tar || exit extract
+if(~ $mode baseline){
+	patch -R -p 1 $patchfile || exit baseline
+}
+mk -a tests || exit build
+rm ../source.tar || exit cleanup
+echo $mode $1/src/nervous

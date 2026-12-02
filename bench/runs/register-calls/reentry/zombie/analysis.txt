@@ -1,0 +1,17 @@
+trials
+prime medians ms {'before': 125.931, 'frame': 138.79, 'batch': 125.903, 'after': 81.17}
+  zombie 1.551x, 35.54% less elapsed, paired saving 44.369 ms, 24/24 wins
+  limb   1.667x, 40.00% less elapsed
+parity medians ms {'before': 49.103, 'frame': 27.739, 'batch': 49.625, 'after': 29.722}
+  zombie 1.652x, 39.47% less elapsed, paired saving 19.714 ms, 22/24 wins
+  limb   1.954x, 48.82% less elapsed
+confirm.trials
+prime medians ms {'before': 125.115, 'after': 82.391}
+  zombie 1.519x, 34.15% less elapsed, paired saving 43.149 ms, 23/24 wins
+  limb   1.684x, 40.61% less elapsed
+parity medians ms {'before': 49.026, 'after': 29.067}
+  zombie 1.687x, 40.71% less elapsed, paired saving 21.000 ms, 24/24 wins
+  limb   1.967x, 49.16% less elapsed
+prime general dispatches and batched iterations {'before': (3631192, 9347511), 'frame': (769211, 6670251), 'batch': (3631192, 9347511), 'after': (769211, 9347511)}
+parity general dispatches and batched iterations {'before': (2004503, 0), 'frame': (508508, 0), 'batch': (2004503, 0), 'after': (508508, 0)}
+coverage identical across architectures: True

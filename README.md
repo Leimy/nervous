@@ -4,6 +4,8 @@ Nervous is a concurrent language and portable 64-bit VM for 9front. Start `./ner
 
 Actors can supervise C drivers, serve TCP clients and exchange messages with registered actors on other nodes. The build queue uses these capabilities to dispatch jobs to a second 9front host. [Distribution](docs/distribution.md) · [Build queue](milestones/29-build-queue.md)
 
+The default VM resumes fast integer and branch execution across register calls and returns. Its scheduling and GC regressions run with the ordinary test suite. [Executor semantics](docs/bytecode.md) · [Regression coverage](tests/README.md#frame-re-entry)
+
 ## How to read this repository
 
 Minimum context for making progress, in order:
@@ -127,7 +129,7 @@ Use `-U fd` to give an actor one device PID for both directions of an inherited 
 @{echo ping >[1=3]; read <[0=3]} |[3=3] ./nervous -U 3 -L lib -r examples/pipe_peer.nv main
 ```
 
-The left side writes `ping` and reads `pong` back on fd 3. The Nervous actor calls `io.ioread(peer, ...)` and `io.iowriteall(peer, ...)` on the same PID. The left side displays the reply on stdout. Nervous reports its return value `'ok` on stderr. Use `-I -O` for a filter that reads from one stream and writes to another. [Pipe peer source](examples/pipe_peer.nv)
+The left side writes `ping` and reads `pong` back on fd 3. The peer example reads one line with `lines.readline`, closes the reader, then writes `pong` with `io.iowriteall` on the same duplex device. The request can arrive over several writes. The left side displays the reply on stdout. Nervous reports its return value `'ok` on stderr. Use `-I -O` for a filter that reads from one stream and writes to another. [Pipe peer source](examples/pipe_peer.nv)
 
 ### Publishing a peer in /srv
 

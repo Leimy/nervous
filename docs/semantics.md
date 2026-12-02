@@ -16,6 +16,12 @@ Lists, maps, closures, `@` whole-value binding, transparent forwarding of arbitr
 
 Remote actors are reached through local proxies. Named nodes can share a connection, register services and monitor exported actors. [Distribution](distribution.md)
 
+## Character literals
+
+In current source, a dollar sign followed by one UTF-8 character denotes its integer code point. For example, `$r` is 114 and `$λ` is 955. Character literals work in function heads, guards, expressions, and binary segments. `<<$r:8, rest/binary>>` matches a byte and binds the remaining bytes. To match the UTF-8 encoding of a multibyte character, use a binary string pattern such as `"λ"`.
+
+Use `$\n`, `$\r`, `$\t`, `$\s`, and `$\\` for newline, carriage return, tab, space, and backslash. `$\xHH` takes exactly two hexadecimal digits. `$\{` denotes the opening brace because `${` opens a tuple. `$$` denotes the dollar sign.
+
 ## Floating point
 
 Write a decimal point with digits on both sides, an exponent, or both: `1.25`, `1e3`, `2.5E-2`. Mixed `+`, `-`, `*` and `/` convert integers to binary64. For example, `5 / 2` gives `2` and `5 / 2.0` gives `2.5`. Remainder requires two integers. Overflow faults `overflow` and a zero divisor of either sign faults `divide_by_zero`. Underflow can yield a subnormal or signed zero.

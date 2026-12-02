@@ -1,0 +1,117 @@
+import lines;
+
+// Count refills and keep accepting probes even after EOF.
+fn device(chunks, reads) {
+    receive {
+        ${'count, caller, ref} => {
+            caller ! ${ref, reads};
+            device(chunks, reads)
+        };
+        ${'read, caller, ref, 256} => match chunks {
+            ${data, rest} => {
+                caller ! ${ref, ${'ok, data}};
+                device(rest, reads + 1)
+            };
+            'end => { caller ! ${ref, 'eof}; device('end, reads + 1) };
+            'broken => { caller ! ${ref, ${'error, 'broken}}; device('broken, reads + 1) }
+        };
+        'stop => 'ok
+    }
+}
+fn count(pid) {
+    ref = mkref;
+    pid ! ${'count, self, ref};
+    receive { ${ref, n} => n }
+}
+fn blocked(parent) {
+    receive { ${'read, _, _, 256} => parent ! 'reading };
+    receive { 'stop => 'ok }
+}
+fn owner(input, parent) {
+    reader = lines.open(input);
+    parent ! ${'reader, reader};
+    receive { 'stop => 'ok }
+}
+fn waiting(reader) { ${'error, 'closed} = lines.readline(reader); 'ok }
+
+fn main() {
+    d = spawn device(${"one\r", ${"\n\npar", ${"t\nsecond\ntail", 'end}}}, 0);
+    r = lines.open(d);
+    0 = count(d);
+    ${'ok, "one"} = lines.readline(r);
+    1 = count(d);
+    ${'ok, ""} = lines.readline(r);
+    ${'ok, "part"} = lines.readline(r);
+    3 = count(d);
+    ${'ok, "second"} = lines.readline(r);
+    3 = count(d);
+    ${'ok, "tail"} = lines.readline(r);
+    'eof = lines.readline(r);
+    'eof = lines.readline(r);
+    4 = count(d);
+    'ok = lines.close(r);
+    ${'error, 'closed} = lines.readline(r);
+    4 = count(d);
+    d ! 'stop;
+
+    bad = spawn device(${"partial", 'broken}, 0);
+    b = lines.open(bad);
+    ${'error, 'broken} = lines.readline(b);
+    ${'error, 'broken} = lines.readline(b);
+    2 = count(bad);
+    'ok = lines.close(b);
+    bad ! 'stop;
+
+    input = spawn blocked(self);
+    parent = spawn owner(input, self);
+    receive { ${'reader, reader} => {
+        w = monitor(reader);
+        ${client, cw} = spawn_monitor waiting(reader);
+        receive { 'reading => 'ok };
+        parent ! 'stop;
+        receive { ${'down, w, reader, 'exit, 'owner_down} => 'ok };
+        receive { ${'down, cw, client, 'normal, 'none} => 'ok }
+    } };
+    input ! 'stop;
+
+    stalled = spawn blocked(self);
+    pending = lines.open(stalled);
+    ${waiter, ww} = spawn_monitor waiting(pending);
+    receive { 'reading => 'ok };
+    'ok = lines.close(pending);
+    receive { ${'down, ww, waiter, 'normal, 'none} => 'ok };
+    stalled ! 'stop;
+    "" = binary_join('end);
+    <<0:8, 255:8>> = binary_join(${"", ${<<0:8>>, ${<<255:8>>, 'end}}});
+    'ok
+}
+
+fn invalid(x) { binary_join(x) }
+fn bad_join(x) {
+    ${pid, ref} = spawn_monitor invalid(x);
+    receive { ${'down, ref, pid, 'fault, 'bad_binary} => 'ok }
+}
+fn invalid_chains() {
+    'ok = bad_join(${"partial", 'wrong});
+    bad_join(${3, 'end})
+}
+
+// An rc fixture supplies 64 distinguishable 256-byte chunks. CR is the
+// final byte of one read and LF is the first byte of the next.
+fn repeat(bytes, 0) { bytes }
+fn repeat(bytes, n) { repeat(<<bytes/binary, bytes/binary>>, n - 1) }
+fn verify(<<>>, 64) { 'ok }
+fn verify(<<chunk:256/binary, rest/binary>>, i) {
+    c = 65 + i % 26;
+    'true = chunk == repeat(<<c:8>>, 8);
+    verify(rest, i + 1)
+}
+fn long(input) {
+    r = lines.open(input);
+    ${'ok, line} = lines.readline(r);
+    'ok = verify(line, 0);
+    ${'ok, <<_:254/binary>>} = lines.readline(r);
+    ${'ok, "tail"} = lines.readline(r);
+    'eof = lines.readline(r);
+    lines.close(r)
+}

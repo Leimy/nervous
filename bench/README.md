@@ -1,6 +1,12 @@
 # Benchmarks
 
+Verified early-exit loops are enabled. On limb, prime-count through 250,000 took 59.41 ms and a bounded square-threshold search took 12.59 ms. The disabled-path medians were 157.68 ms and 96.76 ms with identical bytecode and scheduler accounting. [Measurements and regression coverage](runs/early-exit/README.md)
+
+With zero hoisted, the divisor search accounted for about 127 ms of a 156 ms prime count on limb. A budgeted C-local loop control took 60 ms on the same bytecode with identical scheduler accounting. [Attribution, native Erlang comparison and JIT criteria](runs/prime-counted-loops/post-hoist-profile/README.md)
+
 ## Current performance work
+
+Hoisting equality-test constants reduced direct prime counting from 185 to 169 ms on limb and from 410 to 370 ms on zombie. [Current compiler comparison and native Erlang reference](runs/prime-counted-loops/condition-constants/README.md)
 
 Direct equality branches cut limb prime counting through 250,000 from 521 to 175.5 ms. [Matched runs and Erlang comparison](runs/prime-counted-loops/equality-branch/README.md)
 

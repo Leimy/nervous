@@ -1,5 +1,11 @@
 # Current State
 
+Register calls pass arguments in registers. After a register call or a non-root return, ordinary execution resumes in the fast interpreter with the remaining scheduler quantum. Verified recursive backedges can still enter a batched loop. [Executor contract](bytecode.md) · [Two-host validation](../bench/runs/register-calls/reentry/default-validation.txt)
+
+The actor-backed line reader and the current puzzle examples passed the aggregate regression suite on limb (arm64) and zombie (amd64). Dusty Shed and both parts of Fulminating Farmland run from source and saved bytecode. The amd64 checkpoint also exercised the 16 KiB buffered line from saved bytecode under forced GC. [Puzzle commands](../examples/README.md#puzzle-input-and-collections)
+
+The compiler retains immediate integer literals used in equality conditions on a recursive loop path. The prime-count median fell from 185 to 169 ms on limb and from 410 to 370 ms on zombie. Native Erlang on the Mac took 27.13 ms in the same measurement session. [Paired timings, variability and reproduction](../bench/runs/prime-counted-loops/condition-constants/README.md)
+
 Advent of Code 2026 Day 1 (Dusty Shed) passed both sample parts on limb from source and saved bytecode, printing `Part 1: 186276` and `Part 2: 193050` with `-I -O`. The solution uses buffered lines, signed decimal parsing, and an immutable integer-keyed map. [Run Day 1](../examples/README.md#2026-day-1--dusty-shed) · [Collection APIs](collections.md)
 
 The latest numbered milestone is M30. The REPL keeps bindings, actors and the mailbox across prompts. Finite binary64 terms now work in source, saved bytecode and the distributed codec. Limb and zombie passed the aggregate suite, and zombie executed the float fixture compiled on limb. [Interactive shell](../milestones/30-repl.md) · [Numeric semantics](semantics.md#floating-point)

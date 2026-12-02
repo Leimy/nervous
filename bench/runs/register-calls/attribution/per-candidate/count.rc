@@ -1,0 +1,32 @@
+#!/bin/rc
+# Separate diagnostic binary. Run after measure.rc, in the same scratch tree.
+rfork e
+root=$1
+awk '/^#include <u.h>/{print; print "uvlong general, fastentries, fastcharge, generalrem, generalload;"; next}
+    /used\+\+; e->reductions\+\+;$/ {print; print "\t\tgeneral++; generalrem += insn->op == Orem; generalload += insn->op == Oloadk;"; g++; next}
+    /executed = smallrun\(/ {print; print "\t\t\t\tfastentries++; fastcharge += executed;"; f++; next}
+    {print} END{if(g!=1 || f!=1)exit 1}' $root/lib/exec.c >probeexec.c || exit exec-source
+awk '/^#include <u.h>/{print; print "extern uvlong general, fastentries, fastcharge, generalrem, generalload;"; next}
+    /state = nvmachinerun\(sched, err, sizeof err\);/ {
+        print; print "\tfprint(2,\"coverage %llud %llud %llud %llud %llud\\n\",general,fastentries,fastcharge,generalrem,generalload);"; n++; next
+    } {print} END{if(n!=1)exit 1}' timer.c >probemain.c || exit main-source
+7c -FTVw -I$root/lib probeexec.c &&
+    7c -FTVw -I$root/cmd/nervous probemain.c || exit compile
+objects=()
+for(i in alloc ast bcread bytecode compile format gc lex parse patbc patcompile pattern process port sched value verify vm)
+    objects=($objects $root/lib/$i.7)
+7l -o probe probemain.7 $root/cmd/nervous/repl.7 $root/cmd/nervous/modules.7 probeexec.7 $objects || exit link
+nervous_disableloops=0
+nervous_gcstress=0
+nervous_gcoffload=0
+test ! -e coverage || exit existing-counts
+for(a in `{sed -n '1p' orders}){
+    want=124999
+    if(~ $a outer) want=249999
+    ./probe -p 1 -X $a.nvb count 2 250000 0 >answer >[2]stats || exit run
+    ~ `{cat answer} $want || exit wrong-answer
+    row=`{awk '/^coverage /{print $2,$3,$4,$5,$6}' stats}
+    ~ $#row 5 || exit counts
+    echo $a $row >>coverage || exit record
+}
+exit ''

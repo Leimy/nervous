@@ -1,0 +1,38 @@
+--- orig/lib/exec.c	2026-12-02 09:32:15
++++ work/lib/exec.c	2026-12-02 10:32:44
+@@ -775,10 +775,33 @@
+ 				if(a != (int)a || b != (int)b) goto done;
+ 				v = a*b;
+ 				break;
+-			case Odiv: case Orem:
++			case Odiv:
+ 				if(b == 0) goto done;
+-				v = in->op == Odiv ? a/b : a%b;
++				v = a/b;
+ 				break;
++			case Orem:
++				if(b == 0) goto done;
++				v = a%b;
++				/* Keep the observable register writes, equality visit and
++				 * instruction charges of rem; loadk 0; testeq. Near a
++				 * yield boundary the ordinary opcodes run individually. */
++				if(budget-used >= 4 && f->insn+f->ninsn-in >= 3 &&
++				   in[1].op == Oloadk && in[2].op == Otesteq &&
++				   in[1].a != in->a && in[2].a == in->a && in[2].b == in[1].a){
++					k = &e->module->konst[in[1].b];
++					if(k->kind == Kint && k->ival == 0){
++						r[in->a] = ((NvTerm)v << 2) | NvTagint;
++						r[in[1].a] = NvTagint;
++						used += 2;
++						if(++e->work.count == NvWorkunit){
++							e->work.count = 0;
++							used++;
++						}
++						in = v == 0 ? in+3 : f->insn+in[2].c;
++						continue;
++					}
++				}
++				break;
+ 			default: goto done;
+ 			}
+ 			if(v < NvMinsmall || v > NvMaxsmall) goto done;

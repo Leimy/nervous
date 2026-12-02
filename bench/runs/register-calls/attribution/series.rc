@@ -1,0 +1,18 @@
+#!/bin/rc
+# Run in a fresh prepared scratch directory. Argument is the built project tree.
+rfork e
+if(! ~ $#* 1) exit 'expected a built tree'
+root=$1
+for(kind in plain entry boundary){
+    mkdir $kind || exit existing-run
+    cp stock.nvb short_call.nvb orders $kind || exit inputs
+    for(name in full_inline short_inline){
+        src=$name.nvb
+        if(! ~ $kind plain) src=$name^_^$kind.nvb
+        cp $src $kind/$name.nvb || exit inline-module
+    }
+    @{cd $kind && rc ../measure.rc $root && rc ../batch.rc $root >batch.log} || exit run
+    cp $kind/trials $kind.trials && cp $kind/modules.sha1 $kind.sha1 &&
+        grep '^full_' $kind/batch.log >$kind.batch || exit collect
+}
+exit ''

@@ -1,0 +1,65 @@
+Frame re-entry default validation, 2026-12-02
+
+Both machines built the same executor and regression sources natively with mk -a tests.
+Each mode ran rc tests/run.rc. The normal, inline and offload settings for
+(nervous_gcstress, nervous_gcoffload) were (0,0), (1,0) and (1,1).
+
+SHA-1 of the executor and regression sources
+6efb28a8a24b2057e0c77437bea03b7f21d76138	lib/exec.c
+352ed78b88fd908af946f76dcade30e8974d233e	tests/process/exectest.c
+3fd125558bfa54c0025402d4763ad65fdac16d37	tests/frontend/register-calls.nv
+103eba17bafdb90bdd01dedfdaba05cf35c83a63	tests/frontend/run.rc
+
+Limb (arm64)
+limb arm64 native-build-ok
+limb arm64 normal passed
+limb arm64 inline passed
+limb arm64 offload passed
+normal
+ok - register-call-fair
+ok - frame re-entry matches traced dispatch through GC and yields at quanta 1..32
+all nervous regression suites passed
+inline
+ok - register-call-fair
+ok - frame re-entry matches traced dispatch through GC and yields at quanta 1..32
+all nervous regression suites passed
+offload
+ok - register-call-fair
+ok - frame re-entry matches traced dispatch through GC and yields at quanta 1..32
+all nervous regression suites passed
+prime-count
+22044
+stats: dispatches 73238, reductions 73238495 (1000 per dispatch), timer wakes 0
+stats: GC 0 collections, 0 failed; per-process live heap 0 words last, 0 words largest collected
+prime coverage (workload, build, general instructions, general remainders, fast entries, batches, batched iterations)
+prime after 769211 39869 568642 192127 9347511
+
+Zombie (amd64)
+zombie amd64 native-build-ok
+zombie amd64 normal passed
+zombie amd64 inline passed
+zombie amd64 offload passed
+normal
+ok - register-call-fair
+ok - frame re-entry matches traced dispatch through GC and yields at quanta 1..32
+all nervous regression suites passed
+inline
+ok - register-call-fair
+ok - frame re-entry matches traced dispatch through GC and yields at quanta 1..32
+all nervous regression suites passed
+offload
+ok - register-call-fair
+ok - frame re-entry matches traced dispatch through GC and yields at quanta 1..32
+all nervous regression suites passed
+prime-count
+22044
+stats: dispatches 73238, reductions 73238495 (1000 per dispatch), timer wakes 0
+stats: GC 0 collections, 0 failed; per-process live heap 0 words last, 0 words largest collected
+prime coverage (workload, build, general instructions, general remainders, fast entries, batches, batched iterations)
+prime after 769211 39869 568642 192127 9347511
+
+Prime-count ran with one scheduler and ordinary GC over 2 through 250000.
+Instruction coverage came from a separate instrumented build using coverage.rc.
+The historical combined-build row is named "after" in the coverage output.
+The current and baseline reproduction wrappers also built on limb. Their four
+source files matched the promoted and pre-promotion sources respectively.

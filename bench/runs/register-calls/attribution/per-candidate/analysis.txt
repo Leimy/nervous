@@ -1,0 +1,42 @@
+guest called             20.273 3500 3499996 0
+guest called_adjacent    15.908 2501 2500002 0
+guest called_min         15.540 2251 2250003 0
+guest called_nodead      16.511 3000 2999998 0
+guest entrymark          17.403 3500 3499996 0
+guest exitmark           10.919 3500 3499996 0
+guest f0000               2.957 1751 1750004 0
+guest f0001              12.572 2251 2250002 0
+guest f0010               3.456 2001 2000002 0
+guest f0011              13.006 2500 2500000 0
+guest f0100               4.045 2251 2250002 0
+guest f0101              15.943 2750 2750000 0
+guest f0110               4.046 2500 2500000 0
+guest f0111              16.417 3000 2999998 0
+guest f1000               3.578 2251 2250002 0
+guest f1001              13.051 2750 2750000 0
+guest f1010               5.305 2500 2500000 0
+guest f1011              13.327 3000 2999998 0
+guest f1100               4.309 2750 2750000 0
+guest f1101              16.403 3250 3249998 0
+guest f1110               4.436 3000 2999998 0
+guest f1111              16.880 3500 3499996 0
+guest fastmarks           5.328 3500 3499996 0
+guest outer               2.398 1501 1500005 0
+erlang called             1.463
+erlang flat               0.483
+erlang outer              0.423
+elapsed gap 18.810
+excess call/frame       2.413   12.8%  [2.190, 2.581]
+staging                 0.584    3.1%  [0.468, 0.692]
+entry constants         2.043   10.9%  [1.867, 2.105]
+divisor load            0.497    2.6%  [0.375, 0.644]
+boundaries             10.799   57.4%  [10.605, 10.892]
+parity above outer      0.498    2.6%  [0.360, 0.898]
+outer                   1.975   10.5%  [1.947, 2.173]
+f1111 - fastmarks paired 11.611 ms; 48/48 positive
+entrymark - fastmarks paired 12.123 ms; 48/48 positive
+exitmark - fastmarks paired 5.764 ms; 48/48 positive
+fastmarks - f1110 paired 0.564 ms; 46/48 positive
+called - called_nodead paired 3.642 ms; 48/48 positive
+called_nodead - called_adjacent paired 0.622 ms; 43/48 positive
+called_adjacent - called_min paired 0.403 ms; 40/48 positive

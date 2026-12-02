@@ -1,0 +1,12 @@
+#!/bin/rc
+rfork e
+root=/usr/dave/work/nervous
+7c -FTVw -I$root/cmd/nervous probe.c || exit frontend
+objects=()
+for(i in alloc ast bcread bytecode compile format gc lex parse patbc patcompile pattern process port sched value verify vm)
+    objects=($objects $root/lib/$i.7)
+for(arm in base block){
+    7c -FTVw -o $arm^.7 $arm^-exec.c || exit compile
+    7l -o $arm probe.7 $root/cmd/nervous/repl.7 $root/cmd/nervous/modules.7 $arm^.7 $objects || exit link
+}
+7c -FTVw kernels.c native.c && 7l -o native native.7 kernels.7 || exit native

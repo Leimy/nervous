@@ -1,0 +1,8 @@
+prime medians ms {'after': 29.447, 'batch': 48.242, 'before': 49.077, 'frame': 61.525} OTP 29.132
+scheduling {(73238, 73238495)} elapsed reduction 40.00% speedup 1.667x paired saving 19.560 ms wins 24 / 24
+gaps 19.946 -> 0.316 ms; closed 98.4% [94.9, 100.4]; ratio 1.68 -> 1.01
+parity medians ms {'after': 10.59, 'batch': 20.605, 'before': 20.693, 'frame': 10.843} OTP 1.512
+scheduling {(3500, 3499996)} elapsed reduction 48.82% speedup 1.954x paired saving 9.993 ms wins 24 / 24
+gaps 19.181 -> 9.078 ms; closed 52.7% [51.8, 53.3]; ratio 13.69 -> 7.00
+confirmation prime before 49.097, after 29.157, OTP 28.523, gap closed 96.9% wins 24 / 24
+confirmation parity before 20.839, after 10.594, OTP 1.492, gap closed 53.0% wins 24 / 24

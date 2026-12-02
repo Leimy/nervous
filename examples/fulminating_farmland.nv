@@ -1,0 +1,62 @@
+// Advent of Code 2026, Day 2. Move strictly forward on the roygbv cycle.
+import io;
+import intmap;
+
+fn color($r) { 0 }
+fn color($o) { 1 }
+fn color($y) { 2 }
+fn color($g) { 3 }
+fn color($b) { 4 }
+fn color($v) { 5 }
+fn color(_) { 'invalid }
+
+fn step(current, next) {
+    if next > current { next - current } else { 6 + next - current }
+}
+
+fn advance(${'route, current, distance}, next) {
+    ${'route, next, distance + step(current, next)}
+}
+fn advance(${'stock, counts}, next) {
+    n = match intmap.get(counts, next) { 'none => 0; ${'ok, amount} => amount };
+    ${'stock, intmap.put(counts, next, n + 1)}
+}
+
+fn walk(<<>>, state) { ${'ok, state} }
+fn walk(<<c:8, rest/binary>>, state) when c == $\n or c == $\r { walk(rest, state) }
+fn walk(<<c:8, rest/binary>>, state) {
+    match color(c) {
+        'invalid => ${'error, 'invalid_color};
+        next => walk(rest, advance(state, next))
+    }
+}
+
+// From red the greedy order is r, v, b, g, y, o, skipping absent colors.
+// Once a color is reached, each remaining copy gives the maximum step of six.
+fn rearranged(_, 6, _, distance) { distance }
+fn rearranged(counts, offset, current, distance) {
+    next = (6 - offset) % 6;
+    match intmap.get(counts, next) {
+        'none => rearranged(counts, offset + 1, current, distance);
+        ${'ok, n} => {
+            total = distance + step(current, next) + (n - 1) * 6;
+            rearranged(counts, offset + 1, next, total)
+        }
+    }
+}
+fn finish(${'route, _, distance}) { distance }
+fn finish(${'stock, counts}) { rearranged(counts, 0, 0, 0) }
+
+fn run(input, state) {
+    match io.ioread(input, 256) {
+        'eof => finish(state);
+        ${'ok, chunk} => match walk(chunk, state) {
+            ${'ok, next} => run(input, next);
+            err => err
+        };
+        err => err
+    }
+}
+
+fn main(input) { run(input, ${'route, 0, 0}) }
+fn part2(input) { run(input, ${'stock, intmap.new()}) }

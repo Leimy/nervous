@@ -107,6 +107,7 @@ struct Clause {
  * an Eblock.
  */
 struct Fn {
+	int regarity; /* positive when the compiler can call the unpacked entry */
 	int exported;
 	Span span;
 	char *name;

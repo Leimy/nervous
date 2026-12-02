@@ -137,6 +137,20 @@ rejected bad-binwidth -a bad-binwidth.nv bad-binwidth.err
 rejected bad-binrest -a bad-binrest.nv bad-binrest.err
 golden binary-format -f binary-fmt.nv binary-fmt.fmt
 # D077: construction and matching end to end (M09-T02/T03).
+golden character-format -f characters.nv characters.nv
+ran characters characters.nv main characters.out
+# Exercise invalid byte sequences directly without storing malformed UTF-8 fixtures.
+fn badchar {
+	if($bin -a $tmp/char.nv >$tmp/out >[2]$tmp/err) fail character-accepted
+	grep -s $1 $tmp/err || fail character-diagnostic
+}
+echo 'fn main() { $' >$tmp/char.nv
+badchar 'character expected'
+echo 'fn main() { $\x0Z }' >$tmp/char.nv
+badchar 'invalid character escape'
+echo -n 'fn main() { $' >$tmp/char.nv
+echo -n λ | dd -bs 1 -count 1 >>$tmp/char.nv >[2]/dev/null || fail character-fixture
+badchar 'invalid UTF-8'
 ran binary-run binary-run.nv main binary-run.out
 # D079: construction and matching faults.
 faulted binfault-overflow binfault-overflow.nv main overflow
@@ -170,6 +184,16 @@ ran arithmetic-loop arithmetic-loop.nv main arithmetic-loop.out
 faulted arithmetic-loop-divzero arithmetic-loop.nv zero_divisor divide_by_zero
 faulted arithmetic-loop-remzero arithmetic-loop.nv zero_remainder divide_by_zero
 faulted arithmetic-loop-overflow arithmetic-loop.nv overflow overflow
+ran early-exit early-exit.nv main arithmetic-loop.out
+ran register-calls register-calls.nv main arithmetic-loop.out
+grep -s '^[0-9]+: callregs ' $tmp/bc || fail register-call-codegen
+for(offload in 0 1){
+	$bin -G -o $offload -X $tmp/bc main >$tmp/out || fail register-call-collection
+	cmp -s $tmp/out $testdir/arithmetic-loop.out || fail register-call-result
+}
+faulted register-call-pattern register-calls.nv mismatch function_clause
+faulted register-call-arity register-calls.nv wrongarity function_clause
+ran register-call-fair register-calls.nv fair arithmetic-loop.out
 ran loop-constants loop-constants.nv main loop-constants.out
 # Classify loads on either side of the actual recur target in the saved module.
 awk 'BEGIN { nk=0 }
@@ -180,7 +204,13 @@ awk 'BEGIN { nk=0 }
      name=="wide" && $2=="recur" { if(one>0 && one<$3 && real>$3 && box>$3 && $4==3) wide++ }
      name=="step" && $2=="loadk" && kind[$4]=="int" && val[$4]=="-7" { neg=$1+0; loads++ }
      name=="step" && $2=="recur" { if(neg>0 && neg<$3 && $4==5) edges++ }
-     END { if(wide!=1 || loads!=1 || edges!=2) exit 1 }' $tmp/bc || fail loop-constant-registers
+     name=="firstdiv" && $2=="loadk" && kind[$4]=="int" && val[$4]=="0" { zero=$1+0; zeros++; zr=$3 }
+     name=="firstdiv" && $2=="testeq" && $3==zr { uses++ }
+     name=="firstdiv" && $2=="recur" && zero>0 && zero<$3 && zr<=$4 { divisor++ }
+     name=="until" && $2=="loadk" && kind[$4]=="int" && val[$4]=="-3" { minus=$1+0; negs++; mr=$3 }
+     name=="until" && $2=="testeq" && $4==mr { uses++ }
+     name=="until" && $2=="recur" && minus>0 && minus<$3 && mr<=$4 { countdown++ }
+     END { if(zeros!=1 || negs!=1 || uses!=2 || divisor!=1 || countdown!=1 || wide!=1 || loads!=1 || edges!=2) exit 1 }' $tmp/bc || fail loop-constant-registers
 faulted loop-constants-arity loop-constants.nv bad function_clause
 ran self-tail self-tail.nv main self-tail.out
 faulted self-tail-arity self-tail.nv bad function_clause

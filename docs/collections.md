@@ -37,4 +37,14 @@ For a visited set of integer IDs, store `'true` at each ID and test for `${'ok, 
 
 ## Feeding a collection from input
 
-Pass the reader returned by `lines.next` into the next iteration to retain buffered bytes. For numeric IDs, pass each line to `decimal.parse` before updating the map. Codes such as `"007"` and `"7"` then designate the same integer key. Sonar Sweep uses these input helpers with only a sliding window. [Input helper contract and examples](../examples/README.md#puzzle-input-and-collections)
+Open a reader with `reader = lines.open(input)` and use the same PID for each `lines.readline(reader)`. On `${'ok, line}`, update the collection and continue. Close the reader when the loop returns, including after an error. For numeric IDs, pass each line to `decimal.parse` before updating the map. Codes such as `"007"` and `"7"` then designate the same integer key. Sonar Sweep uses these input helpers with only a sliding window. [Input helper contract and examples](../examples/README.md#puzzle-input-and-collections)
+
+## Byte grids
+
+`bytegrid.read(input)` reads a nonempty rectangle of bytes from a line-oriented device. It returns `${'ok, grid}`, an I/O error, or a shape error (`'empty_grid`, `'empty_row`, or `'ragged_row` wrapped in an error tuple). To build a grid one row at a time, start with `bytegrid.new()` and keep the grid returned by each `bytegrid.add_row(grid, binary)`. Rows are immutable binaries indexed by an integer map.
+
+Coordinates start at zero in the upper left. `bytegrid.width(grid)` and `bytegrid.height(grid)` give the dimensions. Both `bytegrid.get(grid, x, y)` and `bytegrid.get(grid, cell)` return `${'ok, byte}` for a valid position and `'none` otherwise. The row-major cell ID is `y * width + x`, so it also works as an integer-map key. `bytegrid.neighbors(grid, cell)` returns in-bounds IDs in left, right, up, down order as a pair chain ending in `'end`. An invalid cell has no neighbors.
+
+## FIFO queues
+
+Start with `fifo.new()`. Append any term with `next = fifo.push(queue, item)`. Calling `fifo.pop(next)` returns `${'ok, oldest, rest}` or `'empty`. Pass the returned queue to the next operation. Older versions retain their contents. The queue uses two pair chains. Following one sequence of updates, each item moves to the front chain at most once, giving amortized constant time per operation.

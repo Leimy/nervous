@@ -1,0 +1,27 @@
+#!/bin/rc
+# After measure.rc. Counts are collected in separate, untimed invocations.
+rfork e
+root=$1
+awk '/^#include <u.h>/{print; print "uvlong batchentries, batchiters;"; next}
+    /^searchrun\(/{search=1}
+    search && /^\treturn used;$/ {print "\tbatchentries++; batchiters += i-first;"; n++; search=0}
+    {print} END{if(n!=1)exit 1}' $root/lib/exec.c >batchexec.c || exit exec-source
+awk '/^#include <u.h>/{print; print "extern uvlong batchentries, batchiters;"; next}
+    /state = nvmachinerun\(sched, err, sizeof err\);/ {
+        print; print "\tfprint(2,\"batch %llud %llud\\n\",batchentries,batchiters);"; n++; next
+    } {print} END{if(n!=1)exit 1}' timer.c >batchmain.c || exit main-source
+7c -FTVw -I$root/lib batchexec.c &&
+    7c -FTVw -I$root/cmd/nervous batchmain.c || exit compile
+objects=()
+for(i in alloc ast bcread bytecode compile format gc lex parse patbc patcompile pattern process port sched value verify vm)
+    objects=($objects $root/lib/$i.7)
+7l -o batch batchmain.7 $root/cmd/nervous/repl.7 $root/cmd/nervous/modules.7 batchexec.7 $objects || exit link
+nervous_disableloops=0
+nervous_gcstress=0
+nervous_gcoffload=0
+for(arm in full_call full_inline){
+    ./batch -s -p 1 -X $arm.nvb count 2 250000 0 >answer >[2]stats || exit $arm
+    ~ `{cat answer} 22044 || exit wrong-answer
+    echo $arm `{grep '^batch ' stats}
+}
+exit ''

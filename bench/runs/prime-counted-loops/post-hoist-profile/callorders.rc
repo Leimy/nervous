@@ -1,0 +1,17 @@
+trial 0 stock scalar block blockscalar || exit warmup
+trial 1 stock scalar block blockscalar || exit block
+trial 2 scalar block blockscalar stock || exit block
+trial 3 block blockscalar stock scalar || exit block
+trial 4 blockscalar stock scalar block || exit block
+trial 5 blockscalar block scalar stock || exit block
+trial 6 stock blockscalar block scalar || exit block
+trial 7 scalar stock blockscalar block || exit block
+trial 8 block scalar stock blockscalar || exit block
+trial 9 stock scalar block blockscalar || exit block
+trial 10 scalar block blockscalar stock || exit block
+trial 11 block blockscalar stock scalar || exit block
+trial 12 blockscalar stock scalar block || exit block
+trial 13 blockscalar block scalar stock || exit block
+trial 14 stock blockscalar block scalar || exit block
+trial 15 scalar stock blockscalar block || exit block
+trial 16 block scalar stock blockscalar || exit block

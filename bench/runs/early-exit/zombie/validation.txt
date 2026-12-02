@@ -1,0 +1,4 @@
+native-build-ok zombie amd64
+ok - early-exit
+ok - early exits preserve registers, faults, visits and reductions at quanta 1..32
+all nervous regression suites passed

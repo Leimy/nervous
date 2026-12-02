@@ -626,6 +626,8 @@ parseprimary(Parser *p)
 		return e;
 	case Tint:
 		e = exprnew(Eint, sp);
+		if(p->tok.text != nil)
+			e->text = xstrdup(p->tok.text);
 		e->ival = p->tok.ival;
 		next(p);
 		return e;

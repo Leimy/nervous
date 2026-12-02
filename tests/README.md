@@ -12,6 +12,10 @@ M27 adds atomic lookup and monitoring of a remote actor. A watch survives an ind
 
 Tests are organized by the milestone and semantic contract they exercise.
 
+## Frame re-entry
+
+From the project root run `mk tests` and `rc tests/run.rc`. The process executor test compares fast and traced execution at yields and GC requests for quanta 1 through 32. It checks frames, registers, reductions, result and fault across stack growth, boxed arithmetic and moving GC. The frontend fixture runs from source and saved bytecode. One actor signals a peer during a register-call loop and requires its reply with a zero-timeout receive on one scheduler. The peer must have received CPU time before the loop finishes. [Fixture](frontend/register-calls.nv) · [Two-host acceptance](../bench/runs/register-calls/reentry/default-validation.txt)
+
 ## Floating point
 
 From the project root, run `mk nervous && rc tests/process/float.rc`. The aggregate also runs this fixture. It checks finite literals, mixed arithmetic, exact mixed ordering, patterns, messages and wire encoding from source and saved bytecode at one and four schedulers under GC stress. Separate cases check arithmetic faults, malformed wire input and rejection of a nonfinite bytecode constant. [Numeric contract](../docs/semantics.md#floating-point)

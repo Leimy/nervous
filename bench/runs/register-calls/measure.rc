@@ -1,0 +1,53 @@
+#!/bin/rc
+# Run on limb in scratch with the previous and updated arm64 build trees as arguments.
+rfork e
+if(! ~ $objtype arm64 || ! ~ $#* 2) exit 'expected arm64 and two built trees'
+old=$1
+new=$2
+test ! -e trials || exit existing-trials
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+$old/nervous -L $new/lib -c $new/examples/prime_pool.nv >tuple.nvb &&
+    $new/nervous -L $new/lib -c $new/examples/prime_pool.nv >regs.nvb || exit modules
+sha1sum tuple.nvb regs.nvb >modules.sha1 || exit hashes
+for(binary in previous updated){
+    root=$new
+    if(~ $binary previous) root=$old
+    # Time the same nvmachinerun interval as the arm64 benchmark.
+    awk '/^[ \t]*state = nvmachinerun\(sched, err, sizeof err\);$/ {
+        print "\tstart = nsec();"; print; print "\tfprint(2,\"elapsed %lld\\n\",nsec()-start);"; n++; next
+    } {print} END{if(n!=1)exit 1}' $root/cmd/nervous/main.c >timer.in || exit timer
+    sed 's;\.\./\.\./include/;'^$root^'/include/;g' timer.in >timer.c &&
+        7c -FTVw -I$root/cmd/nervous timer.c || exit compile-timer
+    objects=()
+    for(i in alloc ast bcread bytecode compile exec format gc lex parse patbc patcompile pattern process port sched value verify vm)
+        objects=($objects $root/lib/$i.7)
+    7l -o $binary timer.7 $root/cmd/nervous/repl.7 $root/cmd/nervous/modules.7 $objects || exit link
+}
+fn pair {
+    block=$1
+    shift
+    for(arm in $*){
+        bin=updated
+        module=tuple.nvb
+        if(~ $arm previous) bin=previous
+        if(~ $arm regs) module=regs.nvb
+        ./$bin -s -p 1 -X $module count 2 250000 0 >answer >[2]stats || exit $arm
+        ~ `{cat answer} 22044 || exit wrong-result
+        row=`{awk '/^elapsed /{ns=$2} /^stats: dispatches /{d=$3;r=$5} /^stats: GC /{gc=$3} END{gsub(/,/,"",d);if(ns>0 && d>0 && r>0 && gc!="")print ns,d,r,gc}' stats}
+        ~ $#row 4 || exit counters
+        echo prime $block $arm $row >>trials || exit record
+    }
+}
+pair 0 previous tuple regs || exit warmup
+# All six permutations once per group of six blocks.
+for(b in 1 7 13 19){
+    pair $b previous tuple regs || exit trial
+    pair `{echo $b + 1 | bc} regs tuple previous || exit trial
+    pair `{echo $b + 2 | bc} tuple regs previous || exit trial
+    pair `{echo $b + 3 | bc} previous regs tuple || exit trial
+    pair `{echo $b + 4 | bc} regs previous tuple || exit trial
+    pair `{echo $b + 5 | bc} tuple previous regs || exit trial
+}
+exit ''

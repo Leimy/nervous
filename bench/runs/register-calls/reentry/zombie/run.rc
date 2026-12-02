@@ -1,0 +1,35 @@
+#!/bin/rc
+# From an empty scratch directory, pass the absolute baseline and prototype trees.
+rfork e
+if(! ~ $objtype amd64 || ! ~ $#* 2) exit 'expected amd64 and two built trees'
+old=$1
+new=$2
+runners=$new/bench/runs/register-calls/reentry
+test ! -e trials || exit existing-run
+
+$old/nervous -L $old/lib -c $old/examples/prime_pool.nv >prime.nvb &&
+    $new/nervous -L $new/lib -c $new/examples/prime_pool.nv >prototype.nvb &&
+    cmp prime.nvb prototype.nvb || exit compiler-output
+# This is the previously hashed short-call module. Only the predicate changes.
+awk '/^func prime /{
+    print "func prime 10"; print "0: testarity 0 2 7"; print "1: getelem 1 0 0";
+    print "2: getelem 2 0 1"; print "3: loadk 3 0"; print "4: loadk 4 1";
+    print "5: rem 6 1 2"; print "6: return 6"; print "7: fail 2"; print "end";
+    changed++; skip=1; next
+} skip{if($0=="end")skip=0; next} {print} END{if(changed!=1 || skip)exit 1}' prime.nvb >parity.nvb || exit parity
+cp $old/lib/exec.c before.c && cp $new/lib/exec.c after.c && cp $runners/orders orders || exit inputs
+# Same split between smallrun and run as the arm64 generator in prepare.py.
+fn hybrid {
+    awk '{print} $0=="run(NvExec *e, uvlong quantum)"{n++;exit} END{if(n!=1)exit 1}' $1 &&
+        awk 'n{print} $0=="run(NvExec *e, uvlong quantum)"{n++} END{if(n!=1)exit 1}' $2
+}
+hybrid before.c after.c >frame.c && hybrid after.c before.c >batch.c || exit control-source
+for(script in measure.rc coverage.rc){
+    sed 's/arm64/amd64/g
+s/7c -FTVw/6c -FTVw/g
+s/7l -o/6l -o/g
+s/\.7/.6/g' $runners/$script >$script || exit native-script
+}
+rc measure.rc $new && rc $runners/confirm.rc && rc coverage.rc $new || exit benchmark
+cmp modules.sha1 $runners/modules.sha1 || exit module-hashes
+exit ''

@@ -19,19 +19,24 @@ fn rank(n, ids, counts, high, low) {
     rank(n - 1, ids, counts, best(3, count, id, high), best(3, 0 - count, id, low))
 }
 fn read(reader, counts, ids, n) {
-    match lines.next(reader) {
+    match lines.readline(reader) {
         'eof => if n < 3 { ${'error, 'too_few_ids} } else { rank(n, ids, counts, 'end, 'end) };
-        ${'ok, line, next} => match decimal.parse(line) {
+        ${'ok, line} => match decimal.parse(line) {
             ${'ok, id} => match intmap.get(counts, id) {
-                'none => read(next, intmap.put(counts, id, 1), intmap.put(ids, n + 1, id), n + 1);
-                ${'ok, count} => read(next, intmap.put(counts, id, count + 1), ids, n)
+                'none => read(reader, intmap.put(counts, id, 1), intmap.put(ids, n + 1, id), n + 1);
+                ${'ok, count} => read(reader, intmap.put(counts, id, count + 1), ids, n)
             };
             err => err
         };
         err => err
     }
 }
-fn main(input) { read(lines.reader(input), intmap.new(), intmap.new(), 0) }
+fn main(input) {
+    reader = lines.open(input);
+    result = read(reader, intmap.new(), intmap.new(), 0);
+    lines.close(reader);
+    result
+}
 
 fn main(input, output) {
     match main(input) {

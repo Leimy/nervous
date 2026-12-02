@@ -102,6 +102,8 @@ enum {
 	Ofloatbits,
 	Obitsfloat,
 	Otestlt, Otestle, Otestgt, Otestge, /* a,b: numeric operands; c: false target */
+	Obinjoin, /* a=dst b=chain of binary pairs terminated by end */
+	Ocallregs, /* dst, function constant, first argument register, count */
 	Nopcode,
 };
 
@@ -114,9 +116,16 @@ struct NvInsn {
 	int d;
 };
 
+enum {
+	LoopAccumulate,
+	LoopDivisorSearch,
+	LoopSquareSearch,
+};
+
 typedef struct NvLoop NvLoop;
 struct NvLoop {
 	int pc, cost, keep, index, limit, step, acc, divisor;
+	int kind, criterion;
 };
 
 struct NvFunc {
@@ -134,6 +143,7 @@ struct NvModule {
 	NvFunc *func;
 };
 
+int nvfuncindex(NvModule *, char *);
 char *nvopname(int);
 void nvmodulefree(NvModule *);
 int nvverify(NvModule *, char *, int);

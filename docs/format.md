@@ -28,7 +28,7 @@ A unary minus stays with its operand, as in `-1`. Inside a binary segment, the w
 
 Imports appear before the functions, one `import name;` per line. Exported declarations start with `export fn`. Qualified calls retain the spelling `module.function(args)`.
 
-The formatter preserves the spelling of a float literal, including fractional digits and the exponent. [Numeric syntax](semantics.md#floating-point)
+The formatter preserves character literal spellings such as `$r` and `$\n`. It also preserves the spelling of a float literal, including fractional digits and the exponent. [Numeric syntax](semantics.md#floating-point)
 
 Each function clause is its own declaration, `fn name(patterns) {` on one line, body indented, `}` alone. Clauses of one function are consecutive declarations separated by an empty line like any other declarations.
 

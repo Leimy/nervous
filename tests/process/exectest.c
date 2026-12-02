@@ -5,15 +5,90 @@
 #include "../../include/nvvm.h"
 #include "../../include/nvexec.h"
 
-/* These tests measure bytecode quanta, not collector scheduling. */
-#define nvexecrun nvexecruninline
-
 static void
 fail(char *s)
 {
 	fprint(2, "FAIL: %s\n", s);
 	exits("test");
 }
+
+/* Compare register-call entry and the caller continuation with one-opcode
+ * dispatch, including allocating fallbacks, moving GC and split quanta. */
+static void
+frameoracle(NvTerm arg)
+{
+	NvInsn caller[] = {
+		{Oloadk,1,0}, {Ocallregs,2,2,1,1}, {Oadd,3,2,1},
+		{Otestgt,3,2,6}, {Otuple,4,2,2}, {Oreturn,4}, {Ofail,3},
+	};
+	NvInsn callee[] = {
+		{Otestarity,0,1,8}, {Ogetelem,1,0,0}, {Oloadk,2,1},
+		{Otesteq,2,2,8}, {Oadd,3,1,2}, {Otuple,4,3,1},
+		{Ogetelem,5,4,0}, {Oreturn,5}, {Ofail,3},
+	};
+	NvFunc fn[] = {
+		{"caller",5,nelem(caller),caller}, {"callee",96,nelem(callee),callee},
+	};
+	NvConst k[4];
+	NvModule m = {nelem(k),k,nelem(fn),fn};
+	NvExec fast, ref;
+	int q, scenario, st, n, j, collections;
+	ulong fp;
+	NvTerm *a, *b;
+	char err[128];
+
+	memset(k,0,sizeof k);
+	k[1].ival = 1;
+	k[2].kind = Kfunc; k[2].text = "callee";
+	k[3].kind = Katom; k[3].text = "failed";
+	if(nvverify(&m,err,sizeof err)<0) fail("frame oracle module");
+	for(scenario=0; scenario<3; scenario++){
+		k[0].ival = scenario == 0 ? 1 : scenario == 1 ? NvMaxsmall : 0;
+		for(q=1; q<=32; q++){
+			if(nvexecinit(&fast,&m,"caller",arg,0,nil,0,err,sizeof err)<0 ||
+			   nvexecinit(&ref,&m,"caller",arg,0,nil,1,err,sizeof err)<0)
+				fail("frame oracle init");
+			fast.countedloops = 1;
+			fast.gcstress = ref.gcstress = 1;
+			fast.work.count = ref.work.count = NvWorkunit-1;
+			collections = 0;
+			do{
+				st = nvexecrun(&fast,q);
+				if(st!=nvexecrun(&ref,q) || fast.reductions!=ref.reductions ||
+				   fast.work.count!=ref.work.count || fast.branchpending!=ref.branchpending ||
+				   fast.nframe!=ref.nframe || fast.sp!=ref.sp || fast.fp!=ref.fp ||
+				   fast.gcneed!=ref.gcneed)
+					fail("frame oracle boundary");
+				for(fp=fast.fp; fp!=NvNoframe; fp=(ulong)a[NvFramecaller]){
+					a=fast.stack+fp; b=ref.stack+fp;
+					if(memcmp(a,b,NvFramehdr*sizeof *a)!=0)
+						fail("frame oracle header");
+					n=fn[(int)a[NvFramefunc]].nreg;
+					for(j=NvFramehdr; j<NvFramehdr+n; j++)
+						if(a[j]!=b[j] && nvtermequal(a[j],b[j])!=1)
+							fail("frame oracle register");
+				}
+				if(st==NvCollect){
+					collections++;
+					nvexecgc(&fast);
+					nvexecgc(&ref);
+				}
+			}while(st==NvYield || st==NvCollect);
+			if(collections<2) fail("frame oracle missed GC");
+			if(scenario==2){
+				if(st!=NvFault || strcmp(fast.fault,ref.fault)!=0)
+					fail("frame oracle fault");
+			}else if(st!=NvDone || nvtermequal(fast.result->root,ref.result->root)!=1)
+				fail("frame oracle result");
+			nvexecfree(&fast);
+			nvexecfree(&ref);
+		}
+	}
+	print("ok - frame re-entry matches traced dispatch through GC and yields at quanta 1..32\n");
+}
+
+/* These tests measure bytecode quanta, not collector scheduling. */
+#define nvexecrun nvexecruninline
 
 /*
  * D076-D079: VM-level tests for the nine binary opcodes. Each case
@@ -636,6 +711,88 @@ looporacle(void)
 	print("ok - counted loop registers, PC, reductions and faults across quanta 1..32\n");
 }
 
+/* Compare every yield with the general, instruction-at-a-time executor.
+ * Return scratch values on side exits so materialization is observable. */
+static void
+searchoracle(NvTerm arg)
+{
+	NvInsn divisor[] = {
+		{Oloadk,3,0}, {Oloadk,2,1}, {Oloadk,1,2}, {Oloadk,4,3},
+		{Omul,5,3,3}, {Otestgt,5,2,7}, {Oreturn,5},
+		{Orem,6,2,3}, {Otesteq,6,1,10}, {Oreturn,6},
+		{Oadd,3,3,4}, {Orecur,4,4}
+	};
+	NvInsn square[] = {
+		{Oloadk,3,0}, {Oloadk,2,1}, {Oloadk,1,2}, {Oloadk,4,3},
+		{Otestgt,3,2,6}, {Oreturn,3}, {Omul,5,3,3},
+		{Otestge,5,1,9}, {Oreturn,5}, {Oadd,3,3,4}, {Orecur,4,4}
+	};
+	NvConst k[4];
+	NvFunc f = {"search",7};
+	NvModule m = {nelem(k),k,1,&f};
+	NvExec fast, ref;
+	int kind, scenario, q, j, st;
+	char err[128];
+
+	for(kind=LoopDivisorSearch; kind<=LoopSquareSearch; kind++){
+		f.insn = kind == LoopDivisorSearch ? divisor : square;
+		f.ninsn = kind == LoopDivisorSearch ? nelem(divisor) : nelem(square);
+		for(scenario=0; scenario<8; scenario++){
+			memset(k,0,sizeof k);
+			k[0].ival = 2;
+			k[1].ival = 1009;
+			k[2].ival = kind == LoopDivisorSearch ? 0 : 100000;
+			k[3].ival = 1;
+			switch(scenario){
+			case 1: k[1].ival = 899; k[2].ival = kind == LoopDivisorSearch ? 0 : 1000000; break;
+			case 2: k[3].ival = 2; break;
+			case 3: k[0].ival = -1; k[2].ival = 3; break;
+			case 4: k[0].ival = 1518500247LL; k[1].ival = k[2].ival = NvMaxsmall; break;
+			case 5: k[0].ival = 3; k[1].ival = NvMaxsmall+1; k[2].ival = 0; break;
+			case 6: k[2].kind = Kfloat; k[2].ival = 0x4050000000000000LL; break;
+			case 7: k[2].ival = 3; break;
+			}
+			if(nvverify(&m,err,sizeof err)<0 || f.loop.kind!=kind || f.loop.cost!=7)
+				fail("search recognition");
+			for(q=1; q<=32; q++){
+				if(nvexecinit(&fast,&m,"search",arg,0,nil,0,err,sizeof err)<0 ||
+				   nvexecinit(&ref,&m,"search",arg,0,nil,1,err,sizeof err)<0)
+					fail("search oracle init");
+				fast.countedloops = 1;
+				fast.work.count = ref.work.count = q%NvWorkunit;
+				do{
+					st = nvexecrun(&fast,q);
+					if(st!=nvexecrun(&ref,q) || fast.reductions!=ref.reductions ||
+					   fast.work.count!=ref.work.count || fast.branchpending!=ref.branchpending ||
+					   fast.fp!=ref.fp || fast.sp!=ref.sp || fast.stack[NvFramepc]!=ref.stack[NvFramepc])
+						fail("search yield divergence");
+					for(j=NvFramehdr; j<fast.sp; j++)
+						if(fast.stack[j]!=ref.stack[j] && nvtermequal(fast.stack[j],ref.stack[j])!=1)
+							fail("search register divergence");
+				}while(st==NvYield);
+				if(st==NvDone){
+					if(nvtermequal(fast.result->root,ref.result->root)!=1)
+						fail("search result");
+				}else if(st!=NvFault || strcmp(fast.fault,ref.fault)!=0)
+					fail("search fault");
+				nvexecfree(&fast);
+				nvexecfree(&ref);
+			}
+		}
+		/* Clobbering the retained limit in the predicate is legal bytecode,
+		 * but its next iteration no longer has an invariant limit. */
+		j = kind == LoopDivisorSearch ? 7 : 6;
+		f.insn[j].a = f.insn[j+1].a = 2;
+		if(kind == LoopDivisorSearch)
+			divisor[9].a = 2;
+		else
+			square[8].a = 2;
+		if(nvverify(&m,err,sizeof err)<0 || f.loop.cost!=0)
+			fail("search alias accepted");
+	}
+	print("ok - early exits preserve registers, faults, visits and reductions at quanta 1..32\n");
+}
+
 void
 main(void)
 {
@@ -756,6 +913,8 @@ main(void)
 	nvexecfree(&exec);
 	branchquanta(arg);
 	equalityquanta(arg);
+	searchoracle(arg);
+	frameoracle(arg);
 	bintests();
 	worktests();
 	nvheapfree(&h);

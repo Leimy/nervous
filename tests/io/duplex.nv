@@ -1,10 +1,13 @@
 // Enable every launcher service and check the peer precedes the ordinary argument.
 import io;
+import lines;
 
 fn main(input, output, files, ports, peer, 42) {
     'eof = io.ioread(input, 1);
     'ok = io.iowriteall(output, "stdout\n");
-    ${'ok, "ping\n"} = io.ioread(peer, 32);
+    reader = lines.open(peer);
+    ${'ok, "ping"} = lines.readline(reader);
+    'ok = lines.close(reader);
     'ok = io.iowriteall(peer, "pong\n");
     'ok = io.ioclose(peer);
     ${'error, 'closed} = io.ioread(peer, 1);

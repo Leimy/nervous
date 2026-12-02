@@ -1,0 +1,16 @@
+ok - register-calls
+ok - register-call-pattern faulted
+ok - register-call-arity faulted
+ok - callregs-entry rejected
+ok - callregs-range rejected
+ok - callregs-source rejected
+ok - callregs-tuple rejected
+all nervous regression suites passed
+offload 0 schedulers 1 result 'ok
+stats: GC 327 collections, 0 failed; per-process live heap 21 words last, 210 words largest collected
+offload 0 schedulers 4 result 'ok
+stats: GC 327 collections, 0 failed; per-process live heap 21 words last, 210 words largest collected
+offload 1 schedulers 1 result 'ok
+stats: GC 327 collections, 0 failed; per-process live heap 21 words last, 210 words largest collected
+offload 1 schedulers 4 result 'ok
+stats: GC 327 collections, 0 failed; per-process live heap 21 words last, 210 words largest collected

@@ -1,19 +1,28 @@
 // Accumulate below zero so the most negative signed 64-bit value fits.
-export fn parse(<<45:8,rest/binary>>) { first(rest,'negative,8) }
-export fn parse(<<43:8,rest/binary>>) { first(rest,'positive,7) }
-export fn parse(bytes) when is_binary(bytes) { first(bytes,'positive,7) }
+export fn prefix(<<45:8, rest/binary>>) { first(rest, 'negative, 8) }
+export fn prefix(<<43:8, rest/binary>>) { first(rest, 'positive, 7) }
+export fn prefix(bytes) when is_binary(bytes) { first(bytes, 'positive, 7) }
 
-fn first(<<>>,_,_) { ${'error,'invalid_integer} }
-fn first(bytes,sign,last) { digits(bytes,sign,last,0) }
+fn first(<<c:8, rest/binary>>, sign, last) when c >= 48 and c <= 57 {
+    digits(rest, sign, last, 48 - c)
+}
+fn first(_, _, _) { ${'error, 'invalid_integer} }
 
-fn digits(<<>>,'negative,_,acc) { ${'ok,acc} }
-fn digits(<<>>,'positive,_,acc) { ${'ok,0-acc} }
-fn digits(<<c:8,rest/binary>>,sign,last,acc) when c>=48 and c<=57 {
-    d = c-48;
+fn digits(<<c:8, rest/binary>>, sign, last, acc) when c >= 48 and c <= 57 {
+    d = c - 48;
     if acc < -922337203685477580 or (acc == -922337203685477580 and d > last) {
-        ${'error,'overflow}
+        ${'error, 'overflow}
     } else {
-        digits(rest,sign,last,acc*10-d)
+        digits(rest, sign, last, acc * 10 - d)
     }
 }
-fn digits(_,_,_,_) { ${'error,'invalid_integer} }
+fn digits(rest, 'negative, _, acc) { ${'ok, acc, rest} }
+fn digits(rest, 'positive, _, acc) { ${'ok, 0 - acc, rest} }
+
+export fn parse(bytes) when is_binary(bytes) {
+    match prefix(bytes) {
+        ${'ok, n, <<>>} => ${'ok, n};
+        ${'ok, _, _} => ${'error, 'invalid_integer};
+        err => err
+    }
+}

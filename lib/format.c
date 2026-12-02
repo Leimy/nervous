@@ -204,7 +204,10 @@ fmtexpr(Biobuf *b, Expr *e, int ind, int outer)
 		Bprint(b,"%s",e->text);
 		break;
 	case Eint:
-		Bprint(b, "%lld", e->ival);
+		if(e->text != nil)
+			Bprint(b, "%s", e->text);
+		else
+			Bprint(b, "%lld", e->ival);
 		break;
 	case Eatom:
 		Bprint(b, "'%s", e->text);

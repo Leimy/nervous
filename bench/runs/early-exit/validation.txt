@@ -1,0 +1,11 @@
+ok - early exits preserve registers, faults, visits and reductions at quanta 1..32
+ok - early-exit
+all nervous regression suites passed
+'ok
+passed schedulers 1 GC-offload 0
+'ok
+passed schedulers 1 GC-offload 1
+'ok
+passed schedulers 4 GC-offload 0
+'ok
+passed schedulers 4 GC-offload 1

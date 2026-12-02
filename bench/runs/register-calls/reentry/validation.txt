@@ -1,0 +1,17 @@
+ok - register-call-fair
+ok - frame re-entry matches traced dispatch through GC and yields at quanta 1..32
+all nervous regression suites passed
+gcstress offload 0 schedulers 1 result 'ok
+stats: GC 327 collections, 0 failed; per-process live heap 21 words last, 210 words largest collected
+gcstress offload 0 schedulers 4 result 'ok
+stats: GC 327 collections, 0 failed; per-process live heap 21 words last, 210 words largest collected
+gcstress offload 1 schedulers 1 result 'ok
+stats: GC 327 collections, 0 failed; per-process live heap 21 words last, 210 words largest collected
+gcstress offload 1 schedulers 4 result 'ok
+stats: GC 327 collections, 0 failed; per-process live heap 21 words last, 210 words largest collected
+full-suite gcstress 1 offload 0
+all nervous regression suites passed
+full-suite gcstress 1 offload 1
+all nervous regression suites passed
+fresh prototype build matched the measured runtime and regression sources byte-for-byte
+eight additional intervals matched both answers on both builds

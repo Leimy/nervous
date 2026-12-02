@@ -1,0 +1,13 @@
+module
+const func f
+const atom function_clause
+func main 2
+0: callregs 1 0 1 1
+1: return 1
+end
+func f 2
+0: testarity 0 1 3
+1: getelem 1 0 0
+2: return 1
+3: fail 1
+end

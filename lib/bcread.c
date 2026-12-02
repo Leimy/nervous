@@ -203,7 +203,7 @@ noperand(int op)
 	case Orecvdeadline: case Orecvwaitdeadline:
 	case Obinalloc: case Obinremget: case Obinend:
 		return 1;
-	case Ofloatbits: case Obitsfloat: case Orecur: case Oloadk: case Omove: case Otailcall: case Orecvbegin: case Orecvnext:
+	case Obinjoin: case Ofloatbits: case Obitsfloat: case Orecur: case Oloadk: case Omove: case Otailcall: case Orecvbegin: case Orecvnext:
 	case Odemonitor: case Omonitor: case Oprint: case Oeprint: case Obintestbinary: return 2;
 	case Otestlt: case Otestle: case Otestgt: case Otestge:
 	case Otuple: case Ocall: case Otestatom: case Otestint: case Otestfloat:
@@ -212,7 +212,7 @@ noperand(int op)
 	case Olt: case Ole: case Ogt: case Oge:
 	case Osend: case Ospawn: case Ospawnmonitor: case Oistype:
 	case Obinappend: case Obinintget: case Obinbinget: return 3;
-	case Obinappint: case Obinappbin: return 4;
+	case Ocallregs: case Obinappint: case Obinappbin: return 4;
 	}
 	return -1;
 }

@@ -1,0 +1,6 @@
+native-build-ok zombie amd64
+passed normal
+passed inline
+passed offload
+ok - register-call-fair
+ok - frame re-entry matches traced dispatch through GC and yields at quanta 1..32

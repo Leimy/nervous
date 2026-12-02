@@ -1,5 +1,17 @@
 # Nervous handoff
 
+The default executor resumes fast dispatch after register calls and non-root returns, including batched execution at verified divisor-loop backedges. To validate executor changes, run the aggregate suite in ordinary, forced inline GC and forced offloaded GC modes. [Regression coverage](tests/README.md#frame-re-entry) · [Two-host acceptance](bench/runs/register-calls/reentry/default-validation.txt)
+
+On arm64 limb, `count` now passes arguments to `prime` in registers. Prime-count through 250,000 fell from 58.48 to 49.82 ms and from 11,904 collections to zero. The change closed 28% of the gap with native Erlang at 27.93 ms. [Matched measurements and validation](bench/runs/register-calls/README.md)
+
+Verified early-exit loops are enabled. On limb, prime-count through 250,000 took 59.41 ms and a bounded square-threshold search took 12.59 ms. The disabled-path medians were 157.68 ms and 96.76 ms with identical bytecode and scheduler accounting. [Measurements and regression coverage](bench/runs/early-exit/README.md)
+
+With zero hoisted, the divisor search accounted for about 127 ms of a 156 ms prime count on limb. A budgeted C-local loop control took 60 ms on the same bytecode with identical scheduler accounting. [Attribution, native Erlang comparison and JIT criteria](bench/runs/prime-counted-loops/post-hoist-profile/README.md)
+
+The actor-backed line reader and the current puzzle examples passed the aggregate regression suite on limb (arm64) and zombie (amd64). Dusty Shed and both parts of Fulminating Farmland run from source and saved bytecode. The amd64 checkpoint also exercised the 16 KiB buffered line from saved bytecode under forced GC. [Puzzle commands](examples/README.md#puzzle-input-and-collections)
+
+The compiler retains immediate integer literals used in equality conditions on a recursive loop path. The prime-count median fell from 185 to 169 ms on limb and from 410 to 370 ms on zombie. Native Erlang on the Mac took 27.13 ms in the same measurement session. [Paired timings, variability and reproduction](bench/runs/prime-counted-loops/condition-constants/README.md)
+
 Advent of Code 2026 Day 1 (Dusty Shed) passed both sample parts on limb from source and saved bytecode, returning `${186276, 193050}`. The solution uses buffered lines, signed decimal parsing, and an immutable integer-keyed map. [Run Day 1](examples/README.md#2026-day-1--dusty-shed) · [Collection APIs](docs/collections.md)
 
 Puzzle support on limb includes streaming lines, signed decimal parsing and an immutable integer-keyed map. The Sonar Sweep sample runs from source and saved bytecode in the aggregate regression suite. [Run the example and use the helpers](examples/README.md#puzzle-input-and-collections)

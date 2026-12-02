@@ -1,0 +1,17 @@
+fn classify($r) {
+	'red
+}
+
+fn classify(c) when c >= $0 and c <= $9 {
+	'digit
+}
+
+fn main() {
+	'red = classify(114);
+	'digit = classify($4);
+	<<$r:8, $\n:8>> = "r\n";
+	${$λ, $🌱} = ${955, 127793};
+	${32, 9, 13, 92, 123, 36, 0, 255} = ${$\s, $\t, $\r, $\\, $\{, $$, $\x00, $\xff};
+	'true = $b - $a == 1;
+	'ok
+}

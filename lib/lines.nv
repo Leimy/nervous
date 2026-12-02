@@ -1,35 +1,102 @@
 import io;
 
-// Thread the returned reader through successive calls. A CR ends the line
-// immediately; a following LF belongs to that same ending, even across reads.
+// Thread the returned cursor through successive calls to retain unread bytes.
 export fn reader(input) { ${input, "", 'start} }
 
 export fn next('finished) { 'eof }
-export fn next(${input, bytes, pos}) { scan(input, bytes, pos, "") }
+export fn next(${input, bytes, pos}) { scan(input, bytes, pos, 'end) }
 
-fn scan(input, <<>>, pos, prefix) {
-    match io.ioread(input,256) {
-        ${'ok,chunk} => scan(input,chunk,pos,prefix);
-        'eof => if prefix == "" { 'eof } else { ${'ok,prefix,'finished} };
+// Only the pair chain is reversed. Each payload goes into the final line once.
+fn join('end, last) { last }
+fn join(parts, last) { binary_join(forward(parts, ${last, 'end})) }
+fn forward('end, out) { out }
+fn forward(${chunk, tail}, out) { forward(tail, ${chunk, out}) }
+
+fn scan(input, <<>>, pos, parts) {
+    match readchunk(input) {
+        ${'ok, chunk} => scan(input, chunk, pos, parts);
+        'eof => match parts {
+            'end => 'eof;
+            _ => ${'ok, join(parts, ""), 'finished}
+        };
         err => err
     }
 }
-fn scan(input, bytes, 'after_cr, prefix) {
+fn scan(input, bytes, 'after_cr, parts) {
     match bytes {
-        <<10:8,rest/binary>> => scan(input,rest,'start,prefix);
-        _ => scan(input,bytes,'start,prefix)
+        <<10:8, rest/binary>> => scan(input, rest, 'start, parts);
+        _ => scan(input, bytes, 'start, parts)
     }
 }
-fn scan(input, bytes, 'start, prefix) { find(input,bytes,bytes,0,prefix) }
+fn scan(input, bytes, 'start, parts) { find(input, bytes, bytes, 0, parts) }
 
-fn find(input, chunk, <<>>, n, prefix) {
-    scan(input,"",'start,<<prefix/binary,chunk/binary>>)
+fn find(input, chunk, <<>>, _, parts) {
+    scan(input, "", 'start, ${chunk, parts})
 }
-fn find(input, chunk, <<c:8,rest/binary>>, n, prefix) when c==10 or c==13 {
-    <<part:n/binary,_/binary>> = chunk;
-    pos = if c==13 { 'after_cr } else { 'start };
-    ${'ok,<<prefix/binary,part/binary>>,${input,rest,pos}}
+fn find(input, chunk, <<c:8, rest/binary>>, n, parts) when c == 10 or c == 13 {
+    <<part:n/binary, _/binary>> = chunk;
+    pos = if c == 13 { 'after_cr } else { 'start };
+    ${'ok, join(parts, part), ${input, rest, pos}}
 }
-fn find(input, chunk, <<_:8,rest/binary>>, n, prefix) {
-    find(input,chunk,rest,n+1,prefix)
+fn find(input, chunk, <<_:8, rest/binary>>, n, parts) {
+    find(input, chunk, rest, n + 1, parts)
+}
+
+// An actor reader borrows the device. Only an outstanding readline drives I/O.
+export fn open(input) { spawn start(input, self) }
+export fn readline(pid) { request(pid, 'readline) }
+export fn close(pid) { request(pid, 'close) }
+
+fn start(input, owner) {
+    watch = monitor(owner);
+    serve(reader(${input, watch}), watch)
+}
+fn current(${'terminal, result}) { result }
+fn current(cursor) { next(cursor) }
+
+fn serve(cursor, ownerwatch) {
+    receive {
+        ${'readline, caller, ref} => match current(cursor) {
+            ${'ok, line, rest} => {
+                caller ! ${ref, ${'ok, line}};
+                serve(rest, ownerwatch)
+            };
+            terminal => {
+                caller ! ${ref, terminal};
+                serve(${'terminal, terminal}, ownerwatch)
+            }
+        };
+        ${'close, caller, ref} => { caller ! ${ref, 'ok}; 'ok };
+        ${'down, ownerwatch, _, _, _} => 'ok
+    }
+}
+fn readchunk(${input, ownerwatch}) {
+    ref = mkref;
+    watch = monitor(input);
+    input ! ${'read, self, ref, 256};
+    await(input, ref, watch, ownerwatch)
+}
+fn readchunk(input) { io.ioread(input, 256) }
+
+fn request(pid, tag) {
+    ref = mkref;
+    watch = monitor(pid);
+    pid ! ${tag, self, ref};
+    await(pid, ref, watch, 'none)
+}
+fn await(pid, ref, watch, ownerwatch) {
+    receive {
+        ${ref, result} => {
+            if demonitor(watch) == 'false {
+                receive { ${'down, watch, pid, _, _} => 'ok }
+            } else { 'ok };
+            result
+        };
+        ${'down, watch, pid, _, _} => ${'error, 'closed};
+        ${'close, caller, close_ref} when ownerwatch != 'none => {
+            caller ! ${close_ref, 'ok};
+            exit 'closed
+        };
+        ${'down, ownerwatch, _, _, _} => exit 'owner_down
+    }
 }

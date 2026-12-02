@@ -1,0 +1,21 @@
+#!/bin/rc
+rfork e
+if(! ~ $#* 2) exit 'usage: rc build.rc previous-source integrated-source'
+# prepare.py in the post-hoist-profile report emits absolute include paths.
+prefix=/usr/dave/work/nervous/include/
+for(mode in previous control integrated){
+    root=$1
+    if(~ $mode integrated) root=$2
+    sed 's;'^$prefix^';'^$root^'/include/;g' probe.c >timer.c || exit timer
+    7c -FTVw -I$root/cmd/nervous timer.c || exit compile
+    execobj=$root/lib/exec.7
+    if(~ $mode control){
+        sed 's;'^$prefix^';'^$root^'/include/;g' block-exec.c >reference.c || exit reference
+        7c -FTVw reference.c || exit compile
+        execobj=reference.7
+    }
+    objects=()
+    for(i in alloc ast bcread bytecode compile format gc lex parse patbc patcompile pattern process port sched value verify vm)
+        objects=($objects $root/lib/$i.7)
+    7l -o $mode timer.7 $root/cmd/nervous/repl.7 $root/cmd/nervous/modules.7 $execobj $objects || exit link
+}

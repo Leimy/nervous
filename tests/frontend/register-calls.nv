@@ -1,0 +1,40 @@
+// Each suspended caller keeps its own box while the callee allocates.
+fn main() {
+    box = ${'token, <<1:8, 2:8, 3:8>>, 2305843009213693952};
+    64 = depth(64, box);
+    'ok
+}
+
+fn depth(n, box) {
+    if n < 0 { depth(0, box) }
+    else if n == 0 { 0 }
+    else {
+        saved = ${n, box};
+        value = depth(n - 1, box);
+        ${n, ${'token, <<1:8, 2:8, 3:8>>, 2305843009213693952}} = saved;
+        value + 1
+    }
+}
+
+fn tagged('tag, n) {
+    if n == 0 { 17 }
+    else { tagged('tag, n - 1) }
+}
+
+fn mismatch() { tagged('other, 0) + 1 }
+fn wrongarity() { tagged('tag) + 1 }
+
+// The peer must run after the midpoint signal and before the final poll.
+fn waiting_peer() { receive { caller => caller ! 'ran } }
+fn work(n, p, total) {
+    if n == 0 { total }
+    else {
+        if n == 5000 { p ! self } else { 'ok };
+        work(n - 1, p, total + tagged('tag, 0))
+    }
+}
+fn fair() {
+    p = spawn waiting_peer();
+    170000 = work(10000, p, 0);
+    receive { 'ran => 'ok; after 0 => exit 'starved }
+}

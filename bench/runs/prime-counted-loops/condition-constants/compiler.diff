@@ -1,0 +1,79 @@
+--- orig/lib/compile.c	2026-12-02 09:32:15
++++ work/lib/compile.c	2026-12-02 10:36:35
+@@ -1312,7 +1312,7 @@
+ 	free(f->bind);
+ }
+ 
+-/* Look only in the arguments of a direct self-tail call. Calls, matches,
++/* Collect immediate integers in a direct self-tail call or its condition. Calls, matches,
+  * aggregate construction and other expressions keep their ordinary lowering.
+  * Every chosen value replaces at least one fresh literal register in this
+  * clause. Only immediates may move ahead of effects, faults and GC. */
+@@ -1343,42 +1343,57 @@
+ 		f->loopint[f->nloopint++] = n;
+ }
+ 
+-/* Only expressions that return their value unchanged inherit tail position. */
+-static void
++/* Visit tail positions. Return whether this subtree recurs at looparity,
++ * so only conditions on a path back to the loop get invariant registers. */
++static int
+ markrecur(Fcomp *f, Expr *e)
+ {
+ 	Exprs *x;
+ 	Clause *cl;
+-	int n;
++	Expr *cond;
++	int n, loops;
+ 
+-	if(e == nil) return;
++	if(e == nil) return 0;
++	loops = 0;
+ 	switch(e->kind){
+ 	case Ecall:
+ 		n = exprcount(e->list);
+ 		if(n < NvMaxreg && strcmp(e->text, f->func->name) == 0){
+ 			f->entry[n] = -2;
+-			if(n == f->looparity)
++			if(n == f->looparity){
+ 				for(x = e->list; x != nil; x = x->next)
+ 					collectloopints(f, x->expr);
++				return 1;
++			}
+ 		}
+ 		break;
+ 	case Eblock:
+ 		for(x = e->list; x != nil && x->next != nil; x = x->next)
+ 			;
+-		if(x != nil) markrecur(f, x->expr);
++		if(x != nil) return markrecur(f, x->expr);
+ 		break;
+ 	case Eif:
+-		markrecur(f, e->right);
+-		if(e->list != nil) markrecur(f, e->list->expr);
++		loops = markrecur(f, e->right);
++		if(e->list != nil)
++			loops |= markrecur(f, e->list->expr);
++		cond = e->left;
++		if(loops && cond->kind == Ebinary &&
++		   (strcmp(cond->text,"==") == 0 || strcmp(cond->text,"!=") == 0)){
++			if(cond->left->kind == Eint || cond->left->kind == Eunary)
++				collectloopints(f, cond->left);
++			if(cond->right->kind == Eint || cond->right->kind == Eunary)
++				collectloopints(f, cond->right);
++		}
+ 		break;
+ 	case Ereceive:
+-		markrecur(f, e->right);
++		loops = markrecur(f, e->right);
+ 		/* fall through */
+ 	case Ematch:
+ 		for(cl = e->clauses; cl != nil; cl = cl->next)
+-			markrecur(f, cl->body);
++			loops |= markrecur(f, cl->body);
+ 		break;
+ 	}
++	return loops;
+ }
+ 
+ static int

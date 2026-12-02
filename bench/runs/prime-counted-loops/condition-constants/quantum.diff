@@ -1,0 +1,57 @@
+--- a/tests/process/exectest.c
++++ b/tests/process/exectest.c
+@@ -560,6 +560,46 @@
+ 	print("ok - immediate equality preserves visits and quantum boundaries\n");
+ }
+ 
++static void
++remainderquanta(NvTerm arg)
++{
++	NvInsn code[] = {
++		{Oloadk,1,0}, {Oloadk,2,1}, {Oloadk,3,2}, {Oloadk,4,3},
++		{Osub,1,1,2}, {Orem,5,1,3}, {Oloadk,6,3}, {Otesteq,5,6,10},
++		{Omove,4,6}, {Ojump,11}, {Omove,4,5},
++		{Otestgt,1,6,13}, {Ojump,4}, {Oreturn,4}
++	};
++	NvConst k[4];
++	NvFunc f = {"remainderloop",7,nelem(code),code};
++	NvModule m = {nelem(k),k,1,&f};
++	NvExec fast, slow;
++	int j, q, st;
++
++	memset(k,0,sizeof k);
++	k[0].ival = 77;
++	k[1].ival = 1;
++	k[2].ival = -7;
++	for(q=1; q<=32; q++){
++		if(nvexecinit(&fast,&m,"remainderloop",arg,0,nil,0,nil,0)<0 ||
++		   nvexecinit(&slow,&m,"remainderloop",arg,0,nil,1,nil,0)<0)
++			fail("remainder quantum init");
++		do{
++			st = nvexecrun(&fast,q);
++			if(st!=nvexecrun(&slow,q) || fast.reductions!=slow.reductions ||
++			   fast.work.count!=slow.work.count || fast.stack[NvFramepc]!=slow.stack[NvFramepc])
++				fail("remainder quantum divergence");
++			for(j=1;j<f.nreg;j++)
++				if(fast.stack[NvFramehdr+j]!=slow.stack[NvFramehdr+j])
++					fail("remainder register divergence");
++		}while(st==NvYield);
++		if(st!=NvDone || nvtermint(fast.result->root)!=0)
++			fail("remainder quantum result");
++		nvexecfree(&fast);
++		nvexecfree(&slow);
++	}
++	print("ok - fused remainder register states and quantum boundaries\n");
++}
++
+ /* A permuted register layout, with yield-by-yield comparison against the
+  * existing interpreter, including scratch registers used by GC. */
+ static void
+@@ -756,6 +796,7 @@
+ 	nvexecfree(&exec);
+ 	branchquanta(arg);
+ 	equalityquanta(arg);
++	remainderquanta(arg);
+ 	bintests();
+ 	worktests();
+ 	nvheapfree(&h);

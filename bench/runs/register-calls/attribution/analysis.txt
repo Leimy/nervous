@@ -1,0 +1,19 @@
+boundary {'full_call': 48.915, 'full_inline': 45.61, 'short_call': 20.411, 'short_inline': 17.303}
+full_call - full_inline 3.401 positive pairs 24
+full_call - short_call 28.521 positive pairs 24
+short_call - short_inline 3.007 positive pairs 24
+entry {'full_call': 49.344, 'full_inline': 38.933, 'short_call': 20.154, 'short_inline': 13.501}
+full_call - full_inline 10.396 positive pairs 24
+full_call - short_call 29.104 positive pairs 24
+short_call - short_inline 6.607 positive pairs 24
+plain {'full_call': 49.301, 'full_inline': 55.136, 'short_call': 20.298, 'short_inline': 4.915}
+full_call - full_inline -5.757 positive pairs 0
+full_call - short_call 28.967 positive pairs 24
+short_call - short_inline 15.36 positive pairs 24
+otp {'full_call': 28.769, 'full_inline': 28.416, 'short_call': 1.529, 'short_inline': 0.481}
+full_call - full_inline 0.268 positive pairs 15
+full_call - short_call 27.255 positive pairs 24
+short_call - short_inline 1.036 positive pairs 24
+excess full_call - short_call 1.266 [0.753, 1.943]
+excess short_call - short_inline 1.970 [1.271, 2.296]
+excess full_call - full_inline 3.133 [2.539, 3.636]

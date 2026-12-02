@@ -1,0 +1,9 @@
+native-build-ok zombie amd64
+ok - register-calls
+ok - register-call-pattern faulted
+ok - register-call-arity faulted
+ok - callregs-entry rejected
+ok - callregs-range rejected
+ok - callregs-source rejected
+ok - callregs-tuple rejected
+all nervous regression suites passed

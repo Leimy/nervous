@@ -1,0 +1,5 @@
+812f48164a6a7c08ca2561bd30ba3a154c4fe7a6	lib/exec.c
+f552095c358d0806a013ed9fd0cea12b715a3ff5	lib/compile.c
+a64962c1b538dbac0b0fd0646f1c1fefe5f62208	cmd/nervous/main.c
+992dd6db855b45508597a60d90d66b8963dc82dc	examples/prime_pool.nv
+a51834f5278f273752f8987df66bd307eb08dd7b	bench/runs/prime-counted-loops/divisor-cost/replay.nv

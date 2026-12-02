@@ -16,9 +16,55 @@ From the project root, run the 2021 Day 1 Sonar Sweep example on the published s
 
 The result is `${7, 5}`. The first count compares consecutive depths. The second compares the entering and leaving depths of consecutive three-reading windows. The example skips empty lines and returns a parsing error for a malformed reading. [Source](sonar.nv) · [Original puzzle](https://adventofcode.com/2021/day/1)
 
-- Import `lines` and start with `r = lines.reader(input)`. Each `lines.next(r)` returns `${'ok, line, next}`, `'eof`, or an I/O error. Pass the returned reader to the next call since it can hold unread bytes. It works with stdin or an open file device. The caller owns the device. Lines are binaries with LF, CRLF or CR removed. Empty lines are preserved, including when a terminator crosses a read boundary. A final unterminated line is returned once. Reads are buffered in 256-byte chunks; a complete line must fit in memory.
+- For line-oriented input, use `reader = lines.open(input)`. Call `lines.readline(reader)` for each line and `lines.close(reader)` when finished, including on a parse error. Each read returns `${'ok, line}`, `'eof`, or an I/O error. The same reader PID holds any unread bytes. EOF and I/O errors repeat on subsequent calls.
+- Lines are binaries with LF, CRLF, or CR removed. Empty lines are preserved, and EOF delivers a final unterminated line once. The reader refills on demand in 256-byte chunks. A complete line must fit in memory.
+- Use one reader per stream. The caller manages the underlying device. Closing an idle reader leaves the device open, so a duplex caller can write its reply on the same endpoint. The reader stops when its creator exits. Stopping during a pending native read cancels the read and retires that endpoint.
+- For an explicit cursor in the calling process, start with `r = lines.reader(input)`. Each successful `lines.next(r)` returns `${'ok, line, next}`. Pass `next` to the following call.
 - Import `decimal` and call `decimal.parse(line)` for a signed 64-bit decimal. It accepts ASCII digits with an optional leading plus or minus, including the minimum signed value. Results are `${'ok, integer}`, `${'error, 'invalid_integer}`, or `${'error, 'overflow}`. Surrounding whitespace must be handled by the caller.
 - Import `intmap` for an immutable integer-keyed map. `m = intmap.put(intmap.new(), 17, 1)` creates a one-entry map. `intmap.get(m, 17)` returns `${'ok, 1}` and a missing key returns `'none`. Keep the map returned by each insertion or replacement. For a visited set, store `'true` at each visited integer key. The AVL tree gives logarithmic lookup and update and shares unchanged branches between versions.
+
+### Byte parsing
+
+- `byteparse.split_once(bytes, separator)` returns `${'ok, left, right}` at the first complete delimiter, `'none` if absent, and `${'error, 'empty_separator}` for an empty delimiter. Either side can be empty.
+- `byteparse.fields(bytes)` splits on ASCII space and bytes 9 through 13. It skips empty fields and returns the nonempty binaries in order as a pair chain ending in `'end`.
+- `decimal.prefix("-12,y")` returns `${'ok, -12, ",y"}`. Parsing starts at byte zero, accepts an optional sign and at least one ASCII digit, and preserves the suffix verbatim. Invalid input and signed 64-bit overflow use the same error tuples as `decimal.parse`. Use `parse` when the entire input must be numeric.
+
+### 2020 Day 2 · Password Philosophy
+
+```rc
+./nervous -I -L lib -r examples/password_philosophy.nv main <tests/puzzles/passwords.in
+```
+
+The sample returns `${2, 1}`. The parser splits each line at the first colon, extracts the policy fields, and reads the lower bound together with the remaining range text. The solver checks both the occurrence count and the two one-based positions. [Source](password_philosophy.nv) · [Puzzle](https://adventofcode.com/2020/day/2)
+
+### 2026 Day 2 · Fulminating Farmland
+
+```rc
+./nervous -I -L lib -r examples/fulminating_farmland.nv main <tests/puzzles/farmland.in
+./nervous -L lib -c examples/fulminating_farmland.nv >/tmp/farmland-$pid.nvb
+./nervous -I -X /tmp/farmland-$pid.nvb main <tests/puzzles/farmland.in
+```
+
+The `main` entry runs part 1. It starts at red and carries the current color and total distance across input chunks. Repeating a color advances a full six waypoints. The sample `obbvb` returns `16`.
+
+For part 2, give the same input to the `part2` entry:
+
+```rc
+./nervous -I -L lib -r examples/fulminating_farmland.nv part2 <day2.in
+./nervous -I -X /tmp/farmland-$pid.nvb part2 <day2.in
+```
+
+The solver counts the colors in one pass. Each remaining copy of the current color travels six waypoints. Once those copies are exhausted, the furthest move is to the first available color scanning backward around the cycle. The sample `rybryb` therefore runs as `rrbbyy` and returns `32`. [Source](fulminating_farmland.nv) · [Puzzle](https://adventofcode.com/2026/day/2)
+
+### 2022 Day 12 · Hill Climbing Algorithm
+
+```rc
+./nervous -I -L lib -r examples/hill_climbing.nv main <tests/puzzles/hill.in
+./nervous -L lib -c examples/hill_climbing.nv >/tmp/hill-$pid.nvb
+./nervous -I -X /tmp/hill-$pid.nvb main <tests/puzzles/hill.in
+```
+
+Both runs return `${31, 29}`. A single breadth-first search starts at `E` and follows each permitted climb in reverse. The first lowest-elevation cell dequeued gives part 2. Reaching `S` gives part 1. Each cell is marked visited when enqueued. An unreachable answer is the atom `'unreachable`. [Puzzle](https://adventofcode.com/2022/day/12) · [Solution](hill_climbing.nv) · [Grid and queue APIs](../docs/collections.md#byte-grids)
 
 ### 2026 Day 1 · Dusty Shed
 

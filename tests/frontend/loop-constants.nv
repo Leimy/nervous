@@ -16,7 +16,15 @@ fn fair(n, p) {
 fn otherarity(n) {
     if n > 0 { otherarity(n-1) } else { otherarity(n,7) }
 }
+fn firstdiv(n, d) {
+    if 0 == n % d { d } else { firstdiv(n, d + 1) }
+}
+fn until(n) {
+    if n != -3 { until(n - 1) } else { n }
+}
 fn main() {
+    7 = firstdiv(77, 3);
+    -3 = until(4);
     ${-12,3} = step(2,2,3);
     ${-11,10} = step(1,10,-4);
     42 = wide(0,42);

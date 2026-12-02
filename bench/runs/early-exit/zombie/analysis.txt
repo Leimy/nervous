@@ -1,0 +1,8 @@
+prime: disabled 360.841 ms, enabled 150.574 ms, speedup 2.396x
+paired saving 209.662 ms; wins 16/16
+enabled range 147.981 to 154.024 ms; disabled range 351.121 to 425.949 ms
+dispatches/reductions/collections (80215, 74238491, 11904)
+square: disabled 217.132 ms, enabled 24.017 ms, speedup 9.041x
+paired saving 193.490 ms; wins 18/18
+enabled range 23.365 to 38.400 ms; disabled range 216.749 to 259.114 ms
+dispatches/reductions/collections (71251, 71191259, 625)

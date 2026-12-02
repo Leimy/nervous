@@ -19,6 +19,20 @@ $bin -I -X $tmp/sonar.nvb main <$tmp/long >$tmp/out &&
 echo '''ok' >$tmp/want
 $bin -L $root/lib -r $root/tests/puzzles/helpers.nv main >$tmp/out &&
     cmp $tmp/want $tmp/out || exit puzzle-helpers
+# Fill exactly 64 chunks, then split a CRLF across the next read boundary.
+awk 'BEGIN{for(i=0;i<64;i++)for(j=0;j<256;j++)printf "%c",65+i%26; printf "\n"; for(j=0;j<254;j++)printf "x"; printf "\r\ntail"}' >$tmp/buffered.in
+$bin -L $root/lib -c $root/tests/puzzles/buffered.nv >$tmp/buffered.nvb || exit buffer-compile
+for(entry in main invalid_chains){
+    $bin -L $root/lib -r $root/tests/puzzles/buffered.nv $entry >$tmp/out &&
+        cmp $tmp/want $tmp/out || exit buffer-source
+    $bin -X $tmp/buffered.nvb $entry >$tmp/out &&
+        cmp $tmp/want $tmp/out || exit buffer-bytecode
+}
+$bin -I -L $root/lib -r $root/tests/puzzles/buffered.nv long <$tmp/buffered.in >$tmp/out &&
+    cmp $tmp/want $tmp/out || exit buffer-long-source
+$bin -I -X $tmp/buffered.nvb long <$tmp/buffered.in >$tmp/out &&
+    cmp $tmp/want $tmp/out || exit buffer-long-bytecode
+echo ok - pull-based reader, owner exit during read, sticky EOF and errors, 16 KiB line
 # ID n occurs n times. The top three multiply to 24, the bottom three to 6.
 awk 'BEGIN{for(n=1;n<=4;n++)for(i=0;i<n;i++)print n}' >$tmp/dusty.in
 echo 'Part 1: 24
@@ -30,4 +44,61 @@ $bin -L $root/lib -c $root/examples/dusty_shed.nv >$tmp/dusty.nvb &&
     cmp $tmp/answers $tmp/out && cmp $tmp/want $tmp/result || exit dusty-bytecode
 echo ok - dusty shed formatted answers from source and bytecode
 echo ok - sonar sample from source and bytecode, line boundaries, signed decimals and persistent integer maps
+hill=$root/tests/puzzles/hill.in
+echo '${31, 29}' >$tmp/want
+$bin -I -L $root/lib -r $root/examples/hill_climbing.nv main <$hill >$tmp/out &&
+    cmp $tmp/want $tmp/out || exit hill-source
+$bin -L $root/lib -c $root/examples/hill_climbing.nv >$tmp/hill.nvb &&
+    $bin -I -X $tmp/hill.nvb main <$hill >$tmp/out &&
+    cmp $tmp/want $tmp/out || exit hill-bytecode
+# S is isolated by z, but another a can climb all the way to E.
+echo SzabcdefghijklmnopqrstuvwxyzE >$tmp/isolated.in
+echo '${''unreachable, 26}' >$tmp/want
+$bin -I -X $tmp/hill.nvb main <$tmp/isolated.in >$tmp/out &&
+    cmp $tmp/want $tmp/out || exit hill-isolated
+echo ok - hill climbing 31/29 from source and bytecode, unreachable start, byte grid and FIFO order
+# Compare each sample to its expected answer in both execution modes.
+fn check_sample {
+    echo $4 >$tmp/want
+    $bin -I -L $root/lib -r $root/examples/$1^.nv $5 <$3 >$tmp/out &&
+        cmp $tmp/want $tmp/out || exit $1^-source
+    $bin -I -X $2 $5 <$3 >$tmp/out &&
+        cmp $tmp/want $tmp/out || exit $1^-bytecode
+}
+$bin -L $root/lib -c $root/examples/password_philosophy.nv >$tmp/passwords.nvb || exit passwords-compile
+# Early parse and shape errors return before EOF, with the reader closed.
+echo invalid >$tmp/bad
+check_sample sonar $tmp/sonar.nvb $tmp/bad '${''error, ''invalid_integer}' main || exit $status
+check_sample dusty_shed $tmp/dusty.nvb $tmp/bad '${''error, ''invalid_integer}' main || exit $status
+check_sample password_philosophy $tmp/passwords.nvb $tmp/bad '${''error, ''invalid_policy}' main || exit $status
+echo 'Sa
+abc' >$tmp/ragged
+check_sample hill_climbing $tmp/hill.nvb $tmp/ragged '${''error, ''ragged_row}' main || exit $status
+check_sample password_philosophy $tmp/passwords.nvb $root/tests/puzzles/passwords.in '${2, 1}' main || exit $status
+$bin -L $root/lib -c $root/examples/fulminating_farmland.nv >$tmp/farmland.nvb || exit farmland-compile
+check_sample fulminating_farmland $tmp/farmland.nvb $root/tests/puzzles/farmland.in 16 main || exit $status
+for(program in roygbv vbgyor vvvvvv){
+    switch($program){
+    case roygbv; want=11
+    case vbgyor; want=30
+    case vvvvvv; want=35
+    }
+    echo $program >$tmp/program
+    check_sample fulminating_farmland $tmp/farmland.nvb $tmp/program $want main || exit $status
+}
+for(program in rybryb vrvbvg groovyyoyo roygbvroygbvroygbv){
+    switch($program){
+    case rybryb; want=32
+    case vrvbvg; want=33
+    case groovyyoyo; want=55
+    case roygbvroygbvroygbv; want=103
+    }
+    echo $program >$tmp/program
+    check_sample fulminating_farmland $tmp/farmland.nvb $tmp/program $want part2 || exit $status
+}
+# Without a red instruction the first move to violet is five, then six per repeat.
+awk 'BEGIN{for(i=0;i<257;i++)printf "v"}' >$tmp/program
+check_sample fulminating_farmland $tmp/farmland.nvb $tmp/program 1541 part2 || exit $status
+echo ok - Farmland part 2: 32/33/55/103 and a program spanning two reads, source and saved bytecode
+echo ok - byte parsers, Password Philosophy 2/1, Fulminating Farmland 16/11/30/35 from source and saved bytecode
 exit ''

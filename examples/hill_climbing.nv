@@ -1,0 +1,56 @@
+// Advent of Code 2022, Day 12. Search backwards from E for both answers.
+import bytegrid;
+import fifo;
+import intmap;
+
+fn elevation(83) { 97 }   // S has the height of a.
+fn elevation(69) { 122 }  // E has the height of z.
+fn elevation(byte) { byte }
+
+fn explore('end, _, _, _, queue, seen) { ${queue, seen} }
+fn explore(${cell, rest}, grid, level, distance, queue, seen) {
+    ${'ok, byte} = bytegrid.get(grid, cell);
+    // In the forward direction, this neighbor must be able to climb to us.
+    if elevation(byte) >= level - 1 and intmap.get(seen, cell) == 'none {
+        next = fifo.push(queue, ${cell, distance});
+        explore(rest, grid, level, distance, next, intmap.put(seen, cell, 'true))
+    } else { explore(rest, grid, level, distance, queue, seen) }
+}
+
+fn search(grid, start, queue, seen, nearest_low) {
+    match fifo.pop(queue) {
+        'empty => ${'unreachable, nearest_low};
+        ${'ok, ${cell, distance}, rest} => {
+            ${'ok, byte} = bytegrid.get(grid, cell);
+            level = elevation(byte);
+            low = if level == 97 and nearest_low == 'unreachable { distance } else { nearest_low };
+            if cell == start { ${distance, low} }
+            else {
+                ${next, visited} = explore(bytegrid.neighbors(grid, cell), grid, level, distance + 1, rest, seen);
+                search(grid, start, next, visited, low)
+            }
+        }
+    }
+}
+
+fn locate(grid, cell, start, goal) {
+    match bytegrid.get(grid, cell) {
+        'none => if start == 'none or goal == 'none { ${'error, 'missing_endpoint} }
+            else {
+                queue = fifo.push(fifo.new(), ${goal, 0});
+                search(grid, start, queue, intmap.put(intmap.new(), goal, 'true), 'unreachable)
+            };
+        ${'ok, 83} when start == 'none => locate(grid, cell + 1, cell, goal);
+        ${'ok, 69} when goal == 'none => locate(grid, cell + 1, start, cell);
+        ${'ok, byte} when byte >= 97 and byte <= 122 => locate(grid, cell + 1, start, goal);
+        ${'ok, byte} when byte == 83 or byte == 69 => ${'error, 'duplicate_endpoint};
+        _ => ${'error, 'invalid_elevation}
+    }
+}
+
+fn main(input) {
+    match bytegrid.read(input) {
+        ${'ok, grid} => locate(grid, 0, 'none, 'none);
+        err => err
+    }
+}

@@ -1,0 +1,18 @@
+prime old: 167.498 ms
+prime disabled: 157.675 ms
+prime integrated: 59.413 ms
+prime probe: 63.182 ms
+prime dispatches / reductions / GC: (80215, 74238491, 11904)
+old minus integrated: 108.645 ms paired, 16/16 positive
+disabled minus integrated: 98.862 ms paired, 16/16 positive
+probe minus integrated: 2.172 ms paired, 14/16 positive
+square old: 98.500 ms
+square disabled: 96.755 ms
+square integrated: 12.586 ms
+square dispatches / reductions / GC: (71251, 71191259, 625)
+old minus integrated: 85.950 ms paired, 18/18 positive
+disabled minus integrated: 84.078 ms paired, 18/18 positive
+accumulate old: 6.907 ms
+accumulate integrated: 6.902 ms
+accumulate dispatches / reductions / GC: (56003, 56000092, 0)
+old minus integrated: 0.036 ms paired, 6/12 positive

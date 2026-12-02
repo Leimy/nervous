@@ -25,16 +25,6 @@
  * itself must never be assumed stable across a push.
  */
 
-static int
-findfuncidx(NvModule *m, char *name)
-{
-	int i;
-	for(i = 0; i < m->nfunc; i++)
-		if(strcmp(m->func[i].name, name) == 0)
-			return i;
-	return -1;
-}
-
 static NvFunc *
 curfunc(NvExec *e)
 {
@@ -188,7 +178,7 @@ nvexecinternmodule(NvModule *m)
 	for(i = 0; i < m->nconst; i++){
 		k = &m->konst[i];
 		if(k->kind == Kfunc && !k->call.resolved){
-			k->call.index = findfuncidx(m, k->text);
+			k->call.index = nvfuncindex(m, k->text);
 			k->call.resolved = 1;
 		}
 		if(k->kind == Katom && k->atom == NvNil){
@@ -276,7 +266,7 @@ nvexecinitw(NvExec *e, NvModule *m, char *entry, NvTerm arg, uvlong maxheap, Bio
 	memset(e, 0, sizeof *e);
 	/* D062/D090: every atom this module can name, and the fixed four. */
 	if(nvexecinternmodule(m) < 0){ snprint(err,nerr,"out_of_memory"); return -1; }
-	idx = findfuncidx(m, entry);
+	idx = nvfuncindex(m, entry);
 	if(idx < 0){ snprint(err,nerr,"bad_function"); return -1; }
 	e->module = m;
 	nvheapinit(&e->heap, maxheap);
@@ -497,6 +487,31 @@ binappneed(NvExec *e, NvInsn *in, uvlong *space)
 	return nil;
 }
 
+/* Validate the immutable chain before reserving its one output object. */
+static char *
+binjoinneed(NvTerm chain, vlong *bytes, uvlong *space)
+{
+	NvTerm part;
+	uvlong total, len;
+
+	total = 0;
+	while(nvtermkind(chain) == Vtuple && nvtuplelen(chain) == 2){
+		part = nvtupleelem(chain, 0);
+		if(nvtermkind(part) != Vbin)
+			return "bad_binary";
+		len = nvbinlen(part);
+		if(len > ~0ULL-total || nvbinwords(total+len) == 0)
+			return "system_limit";
+		total += len;
+		chain = nvtupleelem(chain, 1);
+	}
+	if(nvtermkind(chain) != Vatom || chain != nvatomlookup("end"))
+		return "bad_binary";
+	*space = nvbinwords(total);
+	*bytes = total;
+	return nil;
+}
+
 /*
  * D067: no writes, side effects or reduction charge precede reservation.
  * space is bump-space demand; charge also covers adoption/stack growth.
@@ -577,6 +592,9 @@ prepare(NvExec *e, NvInsn *in, vlong *integer, int *real, char *err, int nerr)
 			space = 3;
 		break;
 	/* D079: binary sizes come from operand registers, read here. */
+	case Obinjoin:
+		why = binjoinneed(curregs(e)[in->b], integer, &space);
+		break;
 	case Obinalloc:
 		space = 2;
 		break;
@@ -600,13 +618,13 @@ prepare(NvExec *e, NvInsn *in, vlong *integer, int *real, char *err, int nerr)
 		   (space = nvbinwords(nvbinlen(t)-e->binpos)) == 0)
 			why = "system_limit";
 		break;
-	case Ocall: case Otailcall:
+	case Ocallregs: case Ocall: case Otailcall:
 		active = 1;
-		k = &e->module->konst[in->op == Ocall ? in->b : in->a];
+		k = &e->module->konst[in->op != Otailcall ? in->b : in->a];
 		idx = k->call.index;
 		if(idx < 0){ why = "bad_function"; break; }
-		if(in->op == Ocall && e->nframe >= e->maxframe){ why = "system_limit"; break; }
-		newsp = (uvlong)(in->op == Ocall ? e->sp : e->fp) + NvFramehdr + e->module->func[idx].nreg;
+		if(in->op != Otailcall && e->nframe >= e->maxframe){ why = "system_limit"; break; }
+		newsp = (uvlong)(in->op != Otailcall ? e->sp : e->fp) + NvFramehdr + e->module->func[idx].nreg;
 		if(stackcap(e->nstack, newsp, &cap) < 0){ why = "system_limit"; break; }
 		charge = cap-e->nstack;
 		break;
@@ -641,6 +659,68 @@ prepare(NvExec *e, NvInsn *in, vlong *integer, int *real, char *err, int nerr)
 	return 1;
 }
 
+/* Every completed recur discards the same scratch slots, even when
+ * a scheduler quantum ends exactly at the header. */
+static void
+loopback(NvFunc *f, NvTerm *r, vlong index)
+{
+	int j;
+
+	r[f->loop.index] = ((NvTerm)index<<2) | NvTagint;
+	r[0] = NvNil;
+	for(j=f->loop.keep+1; j<f->nreg; j++)
+		r[j] = NvNil;
+}
+
+/* Commit only complete iterations. Let normal dispatch perform either
+ * exit test so its PC, result registers and charges are exact. */
+static uvlong
+searchrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
+{
+	NvLoop *l;
+	vlong i, first, limit, criterion;
+	uvlong used, cost, count;
+	int visits;
+
+	l = &f->loop;
+	if((r[l->index]&NvTagmask) != NvTagint || (r[l->limit]&NvTagmask) != NvTagint ||
+	   (r[l->criterion]&NvTagmask) != NvTagint || r[l->step] != (1<<2 | NvTagint))
+		return 0;
+	i = first = (vlong)r[l->index] >> 2;
+	limit = (vlong)r[l->limit] >> 2;
+	criterion = (vlong)r[l->criterion] >> 2;
+	/* Both forms can continue only while i*i fits a small integer.
+	 * Its first out-of-range successor still squares safely in vlong. */
+	if(i < 0 || i > 1518500249LL)
+		return 0;
+	cost = l->cost;
+	if(l->kind == LoopDivisorSearch){
+		if(i == 0)
+			return 0;
+		visits = e->work.count;
+		used = 0;
+		while(budget-used > cost && i*i <= limit && limit%i != criterion){
+			i++;
+			used += cost;
+			if(++visits == NvWorkunit){
+				visits = 0;
+				used++;
+			}
+		}
+		e->work.count = visits;
+	}else{
+		count = budget/cost;
+		while(count > 0 && i <= limit && i*i < criterion){
+			i++;
+			count--;
+		}
+		used = (i-first)*cost;
+	}
+	if(used != 0)
+		loopback(f, r, i);
+	return used;
+}
+
 /* Start and finish at the loop header. An incomplete iteration stays
  * entirely in the ordinary interpreter, including its overflow/GC path. */
 static uvlong
@@ -648,7 +728,6 @@ countedrun(NvFunc *f, NvTerm *r, uvlong budget)
 {
 	NvLoop *l;
 	vlong i, n, acc, next, divisor, end, count, first;
-	int j;
 
 	l = &f->loop;
 	if((r[l->index]&NvTagmask) != NvTagint || (r[l->limit]&NvTagmask) != NvTagint ||
@@ -691,11 +770,8 @@ countedrun(NvFunc *f, NvTerm *r, uvlong budget)
 	}
 	if(i == first)
 		return 0;
-	r[l->index] = ((NvTerm)i<<2) | NvTagint;
 	r[l->acc] = ((NvTerm)acc<<2) | NvTagint;
-	r[0] = NvNil;
-	for(j=l->keep+1; j<f->nreg; j++)
-		r[j] = NvNil;
+	loopback(f, r, i);
 	return (i-first)*l->cost;
 }
 
@@ -708,16 +784,24 @@ countedrun(NvFunc *f, NvTerm *r, uvlong budget)
 static uvlong
 smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 {
-	NvInsn *in;
+	NvInsn *in, *header;
 	NvConst *k;
 	uvlong used;
 	vlong a, b, v;
 	int j;
 
 	in = f->insn + curpc(e);
+	header = e->countedloops && f->loop.cost ? f->insn+f->loop.pc : nil;
 	used = 0;
-	if(e->countedloops && f->loop.cost && in == f->insn+f->loop.pc)
-		used = countedrun(f, r, budget);
+	if(in == header){
+	batch:
+		if(used == budget)
+			goto done;
+		if(f->loop.kind == LoopAccumulate)
+			used += countedrun(f, r, budget-used);
+		else
+			used += searchrun(e, f, r, budget-used);
+	}
 	for(; used < budget; used++){
 		switch(in->op){
 		case Oloadk:
@@ -809,6 +893,11 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 			for(j = 1+in->b; j < f->nreg; j++)
 				r[j] = NvNil;
 			in = f->insn + in->a;
+			/* Frame entry can reach a verified loop from its preheader. */
+			if(in == header){
+				used++; /* charge recur before offering the remaining quantum */
+				goto batch;
+			}
 			continue;
 		default:
 			goto done;
@@ -888,17 +977,28 @@ run(NvExec *e, uvlong quantum)
 		case Ojump:
 			setpc(e, insn->a);
 			if((ulong)insn->a > pc) break;
-			goto backedge;
+			goto fastdispatch;
 		case Ocall:
-			k = &e->module->konst[insn->b];
-			targetidx = k->call.index;
-			if(targetidx < 0) return fault(e,"bad_function");
-			if(e->nframe >= e->maxframe) return fault(e,"system_limit");
-			arg = regs[insn->c];
+			/* prepare has checked the target, frame limit and stack charge. */
 			callerfp = e->fp;
-			if(pushframe(e, targetidx, arg, callerfp, insn->a) < 0) return fault(e, e->heap.exhausted ? "system_limit" : "out_of_memory");
+			rc = pushframe(e, e->module->konst[insn->b].call.index,
+				regs[insn->c], callerfp, insn->a);
+			goto called;
+		case Ocallregs:
+			callerfp = e->fp;
+			rc = pushframe(e, e->module->konst[insn->b].call.index,
+				NvNil, callerfp, insn->a);
+			if(rc == 0){
+				/* pushframe can relocate both frames. */
+				memmove(curregs(e)+1, e->stack+callerfp+NvFramehdr+insn->c,
+					insn->d*sizeof(NvTerm));
+				setpc(e, insn->d+1);
+			}
+		called:
+			if(rc < 0) return fault(e, e->heap.exhausted ? "system_limit" : "out_of_memory");
 			e->stack[callerfp+NvFramepc] = pc+1;
 			e->nframe++;
+			if(insn->op == Ocallregs) goto framechanged;
 			break;
 		case Orecur:
 			/* Retain the next iteration's arguments and any immediate loop constants. */
@@ -906,8 +1006,8 @@ run(NvExec *e, uvlong quantum)
 			for(j = 1+insn->b; j < func->nreg; j++)
 				regs[j] = NvNil;
 			setpc(e, insn->a);
-		backedge:
-			if(!e->traceon && e->work.count < NvWorkunit){
+		fastdispatch:
+			if(used < quantum && !e->traceon && e->work.count < NvWorkunit){
 				uvlong executed;
 
 				executed = smallrun(e, func, regs, quantum-used);
@@ -948,7 +1048,11 @@ run(NvExec *e, uvlong quantum)
 			e->sp = e->fp;
 			e->fp = callerfp;
 			e->nframe--;
-			break;
+		framechanged:
+			/* Stack growth or a pop invalidates the previous register window. */
+			func = curfunc(e);
+			regs = curregs(e);
+			goto fastdispatch;
 		case Otestatom:
 			k = &e->module->konst[insn->b];
 			if(k->atom == NvNil) return fault(e,"bad_constant");	/* D090: see Oloadk */
@@ -1104,6 +1208,19 @@ run(NvExec *e, uvlong quantum)
 		case Oistype:
 			if(boolatom(nvtermkind(regs[insn->b]) == insn->c, &v) < 0) return fault(e,"bad_constant");
 			regs[insn->a] = v; setpc(e, pc+1); break;
+		case Obinjoin:
+			v = nvbin(&e->heap, nil, ir);
+			if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
+			bbytes = nvbinbytes(v);
+			for(arg = regs[insn->b]; nvtermkind(arg) == Vtuple; arg = nvtupleelem(arg, 1)){
+				bsubj = nvtupleelem(arg, 0);
+				blen = nvbinlen(bsubj);
+				memmove(bbytes, nvbinbytes(bsubj), blen);
+				bbytes += blen;
+			}
+			regs[insn->a] = v;
+			setpc(e, pc+1);
+			break;
 		case Obinalloc:
 			/* D077: the running binary starts empty. */
 			v = nvbin(&e->heap, nil, 0);

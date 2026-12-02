@@ -1,5 +1,13 @@
 # Nervous Project Status
 
+Frame re-entry and divisor-loop batching now ship together in the default executor. The matched experiments put prime-count at 29.45 ms on limb and 81.17 ms on zombie, down from 49.08 ms and 125.93 ms respectively. [Original measurements](bench/runs/register-calls/reentry/README.md) · [Default-build validation](bench/runs/register-calls/reentry/default-validation.txt)
+
+On arm64 limb, `count` now passes arguments to `prime` in registers. Prime-count through 250,000 fell from 58.48 to 49.82 ms and from 11,904 collections to zero. The change closed 28% of the gap with native Erlang at 27.93 ms. [Matched measurements and validation](bench/runs/register-calls/README.md)
+
+The actor-backed line reader and the current puzzle examples passed the aggregate regression suite on limb (arm64) and zombie (amd64). Dusty Shed and both parts of Fulminating Farmland run from source and saved bytecode. The amd64 checkpoint also exercised the 16 KiB buffered line from saved bytecode under forced GC. [Puzzle commands](examples/README.md#puzzle-input-and-collections)
+
+The compiler retains immediate integer literals used in equality conditions on a recursive loop path. The prime-count median fell from 185 to 169 ms on limb and from 410 to 370 ms on zombie. Native Erlang on the Mac took 27.13 ms in the same measurement session. [Paired timings, variability and reproduction](bench/runs/prime-counted-loops/condition-constants/README.md)
+
 Advent of Code 2026 Day 1 (Dusty Shed) passed both sample parts on limb from source and saved bytecode, returning `${186276, 193050}`. The solution uses buffered lines, signed decimal parsing, and an immutable integer-keyed map. [Run Day 1](examples/README.md#2026-day-1--dusty-shed) · [Collection APIs](docs/collections.md)
 
 Puzzle support on limb includes streaming lines, signed decimal parsing and an immutable integer-keyed map. The Sonar Sweep sample runs from source and saved bytecode in the aggregate regression suite. [Run the example and use the helpers](examples/README.md#puzzle-input-and-collections)

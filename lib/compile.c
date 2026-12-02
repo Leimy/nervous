@@ -24,6 +24,7 @@ struct Binding {
 };
 
 struct Compiler {
+	Fn *functions;
 	NvModule *module;
 	char *err;
 	int nerr;
@@ -790,6 +791,15 @@ compileintrinsic(Fcomp *f, Expr *e)
 		if(a < 0 || d < 0 || emit(f, Oistype, d, a, kind) < 0) return -1;
 		return d;
 	}
+	if(strcmp(e->text, "binary_join") == 0){
+		if(exprcount(e->list) != 1)
+			return seterr(f, e, "binary_join expects one chain of binaries");
+		a = compileexpr(f, e->list->expr, 0);
+		d = newreg(f, e);
+		if(a < 0 || d < 0 || emit(f, Obinjoin, d, a, 0) < 0)
+			return -1;
+		return d;
+	}
 	if(strcmp(e->text,"float_bits")==0 || strcmp(e->text,"bits_float")==0){
 		if(exprcount(e->list)!=1) return seterr(f,e,"float bit conversion expects one argument");
 		a = compileexpr(f,e->list->expr,0);
@@ -1200,7 +1210,8 @@ compilerecur(Fcomp *f, Expr *e, int n)
 static int
 compileexpr(Fcomp *f, Expr *e, int tail)
 {
-	int r, d, first, count, k;
+	int r, d, first, count, k, pc;
+	Fn *callee;
 
 	switch(e->kind){
 	case Efloat: return loadliteral(f, e, Kfloat, e->ival, nil);
@@ -1225,10 +1236,22 @@ compileexpr(Fcomp *f, Expr *e, int tail)
 				return compilerecur(f, e, count);
 		}
 		if(compilelist(f, e->list, &first, &count, e) < 0) return -1;
-		r = newreg(f, e);
-		if(r < 0 || emit(f, Otuple, r, first, count) < 0) return -1;
 		k = constant(f->compiler, Kfunc, 0, e->text);
 		if(k < 0) return -1;
+		if(!tail && count > 0){
+			for(callee = f->compiler->functions; callee != nil; callee = callee->next)
+				if(strcmp(callee->name, e->text) == 0) break;
+			if(callee != nil && callee->regarity == count){
+				d = newreg(f, e);
+				if(d < 0) return -1;
+				pc = emit(f, Ocallregs, d, k, first);
+				if(pc < 0) return -1;
+				f->func->insn[pc].d = count;
+				return d;
+			}
+		}
+		r = newreg(f, e);
+		if(r < 0 || emit(f, Otuple, r, first, count) < 0) return -1;
 		/*
 		 * A call whose value would be returned unchanged is a tail call:
 		 * the callee replaces this frame (exec.c Otailcall), so recursion
@@ -1303,7 +1326,7 @@ fcompfree(Fcomp *f)
 	free(f->bind);
 }
 
-/* Look only in the arguments of a direct self-tail call. Calls, matches,
+/* Collect immediate integers in a direct self-tail call or its condition. Calls, matches,
  * aggregate construction and other expressions keep their ordinary lowering.
  * Every chosen value replaces at least one fresh literal register in this
  * clause. Only immediates may move ahead of effects, faults and GC. */
@@ -1334,42 +1357,77 @@ collectloopints(Fcomp *f, Expr *e)
 		f->loopint[f->nloopint++] = n;
 }
 
-/* Only expressions that return their value unchanged inherit tail position. */
-static void
+/* Visit tail positions. Return whether this subtree recurs at looparity,
+ * so only conditions on a path back to the loop get invariant registers. */
+static int
 markrecur(Fcomp *f, Expr *e)
 {
 	Exprs *x;
 	Clause *cl;
-	int n;
+	Expr *cond;
+	int n, loops;
 
-	if(e == nil) return;
+	if(e == nil) return 0;
+	loops = 0;
 	switch(e->kind){
 	case Ecall:
 		n = exprcount(e->list);
 		if(n < NvMaxreg && strcmp(e->text, f->func->name) == 0){
 			f->entry[n] = -2;
-			if(n == f->looparity)
+			if(n == f->looparity){
 				for(x = e->list; x != nil; x = x->next)
 					collectloopints(f, x->expr);
+				return 1;
+			}
 		}
 		break;
 	case Eblock:
 		for(x = e->list; x != nil && x->next != nil; x = x->next)
 			;
-		if(x != nil) markrecur(f, x->expr);
+		if(x != nil) return markrecur(f, x->expr);
 		break;
 	case Eif:
-		markrecur(f, e->right);
-		if(e->list != nil) markrecur(f, e->list->expr);
+		loops = markrecur(f, e->right);
+		if(e->list != nil)
+			loops |= markrecur(f, e->list->expr);
+		cond = e->left;
+		if(loops && cond->kind == Ebinary &&
+		   (strcmp(cond->text,"==") == 0 || strcmp(cond->text,"!=") == 0)){
+			if(cond->left->kind == Eint || cond->left->kind == Eunary)
+				collectloopints(f, cond->left);
+			if(cond->right->kind == Eint || cond->right->kind == Eunary)
+				collectloopints(f, cond->right);
+		}
 		break;
 	case Ereceive:
-		markrecur(f, e->right);
+		loops = markrecur(f, e->right);
 		/* fall through */
 	case Ematch:
 		for(cl = e->clauses; cl != nil; cl = cl->next)
-			markrecur(f, cl->body);
+			loops |= markrecur(f, cl->body);
 		break;
 	}
+	return loops;
+}
+
+/* Discover the existing unpacked entries before emitting any forward calls. */
+static int
+regarity(Fn *source)
+{
+	Fcomp f;
+	NvFunc target;
+	int n;
+
+	if(source->clauses == nil || source->clauses->next != nil)
+		return 0;
+	n = exprcount(source->clauses->patterns);
+	if(n == 0 || n >= NvMaxreg)
+		return 0;
+	memset(&f, 0, sizeof f);
+	target.name = source->name;
+	f.func = &target;
+	f.looparity = n;
+	return markrecur(&f, source->clauses->body) ? n : 0;
 }
 
 static int
@@ -1487,7 +1545,7 @@ fail:
 int
 nvreserved(char *s)
 {
-	return strcmp(s,"float_bits") == 0 || strcmp(s,"bits_float") == 0 ||
+	return strcmp(s,"binary_join") == 0 || strcmp(s,"float_bits") == 0 || strcmp(s,"bits_float") == 0 ||
 		strcmp(s,"demonitor") == 0 || strcmp(s,"monitor") == 0 || strcmp(s,"print") == 0 || strcmp(s,"eprint") == 0 || typetest(s) >= 0;
 }
 
@@ -1536,6 +1594,9 @@ nvcompile(Program *program, char *err, int nerr)
 	m = mallocz(sizeof *m, 1);
 	if(m == nil){ snprint(err,nerr,"out_of_memory"); return nil; }
 	c.module = m;
+	c.functions = program->fns;
+	for(f = program->fns; f != nil; f = f->next)
+		f->regarity = regarity(f);
 	c.err = err;
 	c.nerr = nerr;
 	for(f = program->fns; f != nil; f = f->next){

@@ -141,6 +141,57 @@ hexval(int c)
 	return -1;
 }
 
+/* A source character has the integer value of its Unicode scalar. */
+static Token
+character(Lexer *l, long start, int line, int col)
+{
+	Token t;
+	Rune r;
+	int c, n, hi, lo;
+
+	c = peek(l);
+	if(c <= ' ' || c == 0x7f){
+		snprint(l->err, sizeof l->err, "character expected after $");
+		return tok(l, Tbad, line, col);
+	}
+	if(c == '\\'){
+		get(l);
+		switch(c = get(l)){
+		case 'n': r = '\n'; break;
+		case 'r': r = '\r'; break;
+		case 't': r = '\t'; break;
+		case 's': r = ' '; break;
+		case '\\': case '{': r = c; break;
+		case 'x':
+			hi = hexval(get(l));
+			lo = hexval(get(l));
+			if(hi >= 0 && lo >= 0){
+				r = hi*16 + lo;
+				break;
+			}
+			/* fall through */
+		default:
+			snprint(l->err, sizeof l->err, "invalid character escape");
+			return tok(l, Tbad, line, col);
+		}
+	}else{
+		if(!fullrune(l->src+l->p, l->n-l->p))
+			goto badrune;
+		n = chartorune(&r, l->src+l->p);
+		if((r == Runeerror && n == 1) || (r >= 0xd800 && r <= 0xdfff))
+			goto badrune;
+		while(n-- > 0)
+			get(l);
+	}
+	t = tok(l, Tint, line, col);
+	t.ival = r;
+	t.text = copytext(l, start);
+	return t;
+badrune:
+	snprint(l->err, sizeof l->err, "invalid UTF-8 in character literal");
+	return tok(l, Tbad, line, col);
+}
+
 static Token
 quoted(Lexer *l, long start, int line, int col)
 {
@@ -298,6 +349,7 @@ lexnext(Lexer *l)
 	switch(c){
 	case '$':
 		if(peek(l) == '{'){ get(l); return tok(l, Ttupleopen, line, col); }
+		if(!l->compat) return character(l, p, line, col);
 		break;
 	case '#':
 		if(peek(l) == '{'){ get(l); return tok(l, Tmapopen, line, col); }

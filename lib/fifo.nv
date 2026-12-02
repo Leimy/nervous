@@ -1,0 +1,11 @@
+// Old queue values remain usable after a push or pop.
+export fn new() { ${'end, 'end} }
+
+export fn push(${front, back}, item) { ${front, ${item, back}} }
+
+fn reverse('end, front) { front }
+fn reverse(${item, back}, front) { reverse(back, ${item, front}) }
+
+export fn pop(${${item, front}, back}) { ${'ok, item, ${front, back}} }
+export fn pop(${'end, 'end}) { 'empty }
+export fn pop(${'end, back}) { pop(${reverse(back, 'end), 'end}) }

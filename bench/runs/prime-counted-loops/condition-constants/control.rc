@@ -1,0 +1,20 @@
+#!/bin/rc
+rfork e
+nervous_disableloops=1
+nervous_gcstress=0
+nervous_gcoffload=0
+fn trial {
+ ./$2 -p 1 -s -X square.nvb main 1 7000000 >answer >[2]stats || exit run
+ ~ `{cat answer} 14000000 || exit wrong
+ wall=`{awk '/^stats: wall / {print $3}' stats}
+ ~ $#wall 1 || exit stats
+ echo $1 $2 $wall >>control.trials
+}
+for(b in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16){
+ switch($b){
+ case 0 2 4 6 8 10 12 14 16
+  trial $b baseline && trial $b fused || exit control
+ case *
+  trial $b fused && trial $b baseline || exit control
+ }
+}

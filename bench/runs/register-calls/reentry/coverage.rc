@@ -1,0 +1,36 @@
+#!/bin/rc
+# After measure.rc in the same scratch directory. These binaries supply counts only.
+rfork e
+root=$1
+test ! -e coverage || exit existing-coverage
+nervous_disableloops=0
+nervous_gcstress=0
+nervous_gcoffload=0
+awk '/^#include <u.h>/{print; print "extern uvlong general, generalrem, fastentries, batches, batchiters;"; next}
+    /state = nvmachinerun\(sched, err, sizeof err\);/ {
+        print; print "\tfprint(2,\"coverage %llud %llud %llud %llud %llud\\n\", general,generalrem,fastentries,batches,batchiters);"; n++; next
+    } {print} END{if(n!=1)exit 1}' timer.c >probe.c || exit main-source
+7c -FTVw -I$root/cmd/nervous probe.c || exit compile-main
+objects=()
+for(i in alloc ast bcread bytecode compile format gc lex parse patbc patcompile pattern process port sched value verify vm)
+    objects=($objects $root/lib/$i.7)
+for(arm in before frame batch after){
+    awk '/^#include <u.h>/{print; print "uvlong general, generalrem, fastentries, batches, batchiters;"; next}
+        /used\+\+; e->reductions\+\+;$/ {print; print "\t\tgeneral++; generalrem += insn->op == Orem;"; g++; next}
+        /executed = smallrun\(/ {print; print "\t\t\t\tfastentries++;"; f++; next}
+        /^searchrun\(/{search=1}
+        search && /^\treturn used;$/ {print "\tbatches++; batchiters += i-first;"; n++; search=0}
+        {print} END{if(g!=1 || f!=1 || n!=1)exit 1}' $arm.c >counted.c || exit exec-source
+    7c -FTVw -I$root/lib counted.c &&
+        7l -o counted probe.7 $root/cmd/nervous/repl.7 $root/cmd/nervous/modules.7 counted.7 $objects || exit link
+    for(job in prime parity){
+        want=22044
+        if(~ $job parity) want=124999
+        ./counted -p 1 -X $job.nvb count 2 250000 0 >answer >[2]stats || exit run
+        ~ `{cat answer} $want || exit wrong-answer
+        row=`{awk '/^coverage /{print $2,$3,$4,$5,$6}' stats}
+        ~ $#row 5 || exit counters
+        echo $job $arm $row >>coverage || exit record
+    }
+}
+exit ''
