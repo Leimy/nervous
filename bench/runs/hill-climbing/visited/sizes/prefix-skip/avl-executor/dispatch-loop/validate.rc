@@ -1,0 +1,17 @@
+#!/bin/rc
+# Pass a scratch root with the candidate tree in new/.
+rfork en
+bind -c $1 /tmp || exit private-tmp
+cd /tmp/new || exit project
+mk -a tests >/tmp/build.log >[2=1] || exit build
+nervous_gcstress=0 nervous_gcoffload=0 rc tests/run.rc >/tmp/suite.log >[2=1] || exit suite
+grep '^all nervous regression suites passed$' /tmp/suite.log || exit incomplete
+./nervous -c tests/frontend/binary-skip.nv >/tmp/skip.nvb || exit compile
+grep ': binskip ' /tmp/skip.nvb || exit missing-skip
+for(o in 0 1){
+    ./nervous -G -o $o -r tests/frontend/binary-skip.nv main >/tmp/skip.out &&
+        cmp -s tests/frontend/binary-skip.out /tmp/skip.out || exit source
+    ./nervous -G -o $o -X /tmp/skip.nvb main >/tmp/skip.out &&
+        cmp -s tests/frontend/binary-skip.out /tmp/skip.out || exit saved
+}
+echo passed source and saved binskip under inline and offloaded stress GC

@@ -1,0 +1,66 @@
+#!/bin/rc
+# From fresh scratch containing the three saved inputs, pass the post-change source tree.
+rfork e
+if(! ~ $objtype amd64 || ! ~ $#* 1)exit 'expected amd64 and native build directory'
+root=$1
+test ! -e trials || exit existing-trials
+fn hash {
+    s=`{sha1sum $1}
+    ~ $s(1) $2 || exit changed-file
+}
+hash avl.nvb ffba8dc84cc64b1f4075d4699cbf60bcaa08fcea || exit avl
+hash bitseen.nvb 85af8763c767575ca94014655849c7a9812e50dd || exit packed
+hash grid.in 15703270ec5136b69c23f1cafc33a02699d01632 || exit grid
+hash $root/lib/exec.c 55476da46757fde335ffe6857b5cd1c83a650e12 || exit post-source
+awk '$0=="\tNvTerm *frame, *regs, *r;"{print "\tNvTerm *regs, *r;";next}
+    /A call may grow the stack\. Reload the active frame every iteration\./{
+        print "\t\tfunc = curfunc(e);\n\t\tregs = curregs(e);\n\t\tpc = curpc(e);"
+        for(i=0;i<4;i++)getline
+        next
+    } {print}' $root/lib/exec.c >pre.c || exit revert
+hash pre.c 4b32e5874469770a2ff4cd71c67d40fa8d2f777b || exit pre-source
+awk -f $root/bench/runs/hill-climbing/timer.awk $root/cmd/nervous/main.c >timer.c &&
+    6c -FTVw -I$root/cmd/nervous -o timer.6 timer.c &&
+    6c -FTVw -I$root/lib -o pre.6 pre.c || exit compile
+objects=()
+for(i in alloc ast bcread bytecode compile format gc lex parse patbc patcompile pattern process port sched value verify vm)
+    objects=($objects $root/lib/$i.6)
+cli=(timer.6 $root/cmd/nervous/repl.6 $root/cmd/nervous/modules.6)
+6l -o pre $cli pre.6 $objects &&
+    6l -o post $cli $root/lib/exec.6 $objects || exit link
+sha1sum avl.nvb bitseen.nvb grid.in pre.c $root/lib/exec.c pre post >hashes || exit hashes
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+echo '${510, 255}' >expected
+fn pair {
+    block=$1
+    module=$2
+    want=326801988
+    if(~ $module bitseen)want=136092707
+    for(executor in $3 $4){
+        ./$executor -p 1 -I -s -X $module.nvb main <grid.in >answer >[2]stats || exit execution
+        cmp -s answer expected || exit wrong-answer
+        awk -v 'b='^$block -v 'm='^$module -v 'v='^$executor -v 'w='^$want '
+            /^elapsed /{ns=$2; elapsed++}
+            /^stats: dispatches /{d=$3+0; r=$5; work++}
+            /^stats: processes /{if($3!=3 || $5!=3 || $8!=2 || $10!=0 || $12!=0)bad=1; processes++}
+            /^stats: messages /{if($3!=516 || $5!=0)bad=1; messages++}
+            /^stats: GC /{c=$3; failed=$5; gc++}
+            END{
+                if(elapsed!=1 || work!=1 || gc!=1 || processes!=1 || messages!=1 || bad || ns<=0 || r<w-100 || r>w+100 || !d || !c || failed!=0)exit 1
+                print b,m,v,ns,d,r,c,failed
+            }' stats >>trials || exit work
+    }
+    status=''
+}
+pair 0 avl pre post && pair 0 bitseen pre post || exit warmup
+for(b in 1 2 3 4 5 6 7 8 9 10 11 12){
+    switch($b){
+    case 1 5 9;  pair $b avl pre post && pair $b bitseen pre post || exit pair
+    case 2 6 10; pair $b bitseen post pre && pair $b avl post pre || exit pair
+    case 3 7 11; pair $b avl post pre && pair $b bitseen post pre || exit pair
+    case 4 8 12; pair $b bitseen pre post && pair $b avl pre post || exit pair
+    }
+}
+echo passed 12 matched blocks

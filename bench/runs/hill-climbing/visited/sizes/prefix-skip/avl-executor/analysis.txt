@@ -1,0 +1,21 @@
+production median 2510.29 -> 2574.76; paired delta +59.96 ms [+41.71, +73.86] IQR; +2.40%; slower 11/12
+paired delta by old-first / new-first order 59.96 58.03
+diagnostic median 2526.68 -> 2569.87; paired delta +49.06 ms [+34.53, +56.07] IQR; +1.95%; slower 7/8
+paired delta by old-first / new-first order 52.39 42.12
+diagnostic category, old mean, new mean, mean paired delta ms
+seenput 1021.60 1038.61 +17.00
+grid 710.17 725.68 +15.52
+seenget 429.78 432.33 +2.55
+neighbors 45.38 44.82 -0.57
+queue 28.02 29.26 +1.24
+read 22.56 22.30 -0.26
+gc 80.22 80.90 +0.69
+other 196.22 200.01 +3.78
+ms 2533.96 2573.91 +39.95
+common-link oldexec newexec median 2557.89 -> 2599.40; paired delta +44.61 ms [+31.71, +52.26] IQR; +1.74%; slower 7/8
+common-link oldexec helper median 2557.89 -> 2587.03; paired delta +27.11 ms [+1.24, +62.76] IQR; +1.06%; slower 6/8
+common-link oldexec skip median 2557.89 -> 2635.59; paired delta +84.24 ms [+32.24, +112.56] IQR; +3.30%; slower 8/8
+common-link helper newexec median 2587.03 -> 2599.40; paired delta -4.33 ms [-17.60, +34.18] IQR; -0.16%; slower 4/8
+common-link skip newexec median 2635.59 -> 2599.40; paired delta -36.19 ms [-64.80, -16.24] IQR; -1.37%; slower 2/8
+map only median 1146.89 -> 1167.79; paired delta +27.28 ms [-11.75, +102.80] IQR; +2.44%; slower 6/8
+map dispatches, reductions, collections 143640 143506538 251

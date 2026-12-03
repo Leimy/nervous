@@ -1,5 +1,7 @@
 # Nervous Project Status
 
+M31 shipped flat storage for grids read from input and both parts of Foggy Forest. The same traversal and answers ran faster on limb and zombie. [M31 acceptance](milestones/31-grid-collections.md) · [Grid benchmarks](bench/m31-grid/README.md)
+
 Frame re-entry and divisor-loop batching now ship together in the default executor. The matched experiments put prime-count at 29.45 ms on limb and 81.17 ms on zombie, down from 49.08 ms and 125.93 ms respectively. [Original measurements](bench/runs/register-calls/reentry/README.md) · [Default-build validation](bench/runs/register-calls/reentry/default-validation.txt)
 
 On arm64 limb, `count` now passes arguments to `prime` in registers. Prime-count through 250,000 fell from 58.48 to 49.82 ms and from 11,904 collections to zero. The change closed 28% of the gap with native Erlang at 27.93 ms. [Matched measurements and validation](bench/runs/register-calls/README.md)
@@ -699,6 +701,7 @@ Milestone 08 (Memory) and CLI-T01 are complete and accepted; their full narrativ
 | 28 Local supervision | implemented and tested | M27 | [Counter restart and remote observation](milestones/28-local-supervision.md) |
 | 29 Build queue | complete | M28 | [Two-host build and regression results](milestones/29-build-queue.md) |
 | 30 Interactive shell | complete | M29 | [Persistent actors and prompt rollback on both hosts](milestones/30-repl.md) |
+| 31 Grid collections | complete | M30 | [Foggy Forest, flat grid reads and two-host validation](milestones/31-grid-collections.md) |
 
 ## Task ledger
 

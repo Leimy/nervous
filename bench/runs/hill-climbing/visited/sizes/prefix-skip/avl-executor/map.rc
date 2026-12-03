@@ -1,0 +1,38 @@
+#!/bin/rc
+# In the same build directory. Supply the old source tree, sizes study, and this study.
+rfork e
+if(! ~ $#* 3) exit 'expected old source, sizes study, current study'
+old=$1
+sizes=$2
+study=$3
+test ! -e map.trials || exit existing-trials
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+$old/nervous -L $old/lib -c $study/map-only.nv >map.nvb || exit compile
+if(grep '^[0-9]+: bin' map.nvb) exit binary-op
+awk '{print} /cell = 65535/ {print "        print(${cell, distance});"; n++} END{if(n!=1)exit 1}' $study/map-only.nv >map-trace.nv &&
+    $old/nervous -L $old/lib -c map-trace.nv >map-trace.nvb &&
+    ./before/baseline -p 1 -X map-trace.nvb main >map.trace >[2]trace.log || exit trace
+want=`{awk '$2=="avl.trace"{print $1}' $sizes/hashes-256}
+~ `{sha1sum map.trace | awk '{print $1}'} $want || exit different-order
+sha1sum map.nvb map.trace >map.sha1
+echo '${510, 255}' >expected
+fn trial {
+    b=$1
+    shift
+    for(v in $*){
+        ./$v/baseline -p 1 -s -X map.nvb main >answer >[2]stats || exit run
+        cmp -s answer expected || exit answer
+        if(! ~ $b 0){
+            echo run map $b $v >>map.trials
+            grep '^(elapsed|stats: (dispatches|GC)) ' stats >>map.trials || exit record
+        }
+    }
+    status=''
+}
+for(b in 0 1 2 3 4 5 6 7 8){
+    if(~ $b 2 4 6 8) trial $b after before || exit pair
+    if not trial $b before after || exit pair
+}
+echo passed map

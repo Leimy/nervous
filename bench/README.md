@@ -6,6 +6,8 @@ With zero hoisted, the divisor search accounted for about 127 ms of a 156 ms pri
 
 ## Current performance work
 
+M31 compares read time, grid lookup time and total runtime on Foggy Forest and Hill Climbing on limb and zombie. [Grid comparison](m31-grid/README.md)
+
 Hoisting equality-test constants reduced direct prime counting from 185 to 169 ms on limb and from 410 to 370 ms on zombie. [Current compiler comparison and native Erlang reference](runs/prime-counted-loops/condition-constants/README.md)
 
 Direct equality branches cut limb prime counting through 250,000 from 521 to 175.5 ms. [Matched runs and Erlang comparison](runs/prime-counted-loops/equality-branch/README.md)

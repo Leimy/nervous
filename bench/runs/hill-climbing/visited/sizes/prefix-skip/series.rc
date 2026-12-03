@@ -1,0 +1,58 @@
+#!/bin/rc
+# Run from fresh scratch. Supply absolute before/after build directories and the sizes study.
+rfork e
+if(! ~ $#* 4 || ! ~ $1 128 256) exit 'expected size, before, after and sizes study'
+n=$1
+before=$2
+after=$3
+sizes=$4
+mkdir size-$n && cd size-$n || exit scratch
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+hillrate=1
+awk -v 'n='^$n -f $sizes/fixture.awk >grid.in || exit fixture
+awk -v 'n='^$n 'BEGIN{printf "${%d, %d}\n",2*(n-1),n-1}' >expected || exit expected
+for(version in before after){
+    root=$before
+    if(~ $version after) root=$after
+    for(mod in avl byteseen bitseen){
+        $root/baseline -p 1 -I -X $root/trace-$mod.nvb main <grid.in >$mod.trace >[2]trace.log || exit traversal
+    }
+    sha1sum grid.in *.trace >$version.sha1 &&
+        cmp $version.sha1 $sizes/hashes-$n || exit changed-traversal
+}
+fn trial {
+    exe=$1
+    block=$2
+    mod=$3
+    version=$4
+    root=$before
+    if(~ $version after) root=$after
+    $root/$exe -p 1 -I -s -X $root/$mod.nvb main <grid.in >answer >[2]stats || exit run
+    cmp -s expected answer || exit wrong-answer
+    if(! ~ $block 0){
+        echo run $n $block $exe $mod $version >>trials
+        grep '^(elapsed|collector|bucket|stats: (dispatches|GC)) ' stats >>trials || exit record
+    }
+    status=''
+}
+fn block {
+    exe=$1
+    blockno=$2
+    shift
+    shift
+    order=(before after)
+    if(~ $blockno 2 4 6) order=(after before)
+    for(mod in $*) for(ver in $order) trial $exe $blockno $mod $ver || exit pair
+}
+for(exe in baseline diagnostic){
+    block $exe 0 avl byteseen bitseen || exit warmup
+    block $exe 1 avl byteseen bitseen || exit trial
+    block $exe 2 bitseen byteseen avl || exit trial
+    block $exe 3 byteseen avl bitseen || exit trial
+    block $exe 4 bitseen avl byteseen || exit trial
+    block $exe 5 avl bitseen byteseen || exit trial
+    block $exe 6 byteseen bitseen avl || exit trial
+}
+echo completed $n

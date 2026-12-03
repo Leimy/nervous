@@ -1,0 +1,12 @@
+module median_ms Q1 Q3 reductions collections peak_live_words
+avl 128.384 128.119 128.558 16506818 581 25337
+byteseen 66.238 65.973 66.676 7164961 1253 4017
+bitseen 68.203 67.954 68.417 7786542 1289 1964
+avl to byteseen paired ms saved 62.135 speedup 1.939 wins 18 / 18
+avl to bitseen paired ms saved 60.192 speedup 1.882 wins 18 / 18
+bitseen to byteseen paired ms saved 1.973 speedup 1.03 wins 18 / 18
+Direct diagnostic times in ms (diagnostic interval applies to each term).
+module total visited-get visited-put gc grid-get fifo
+avl 127.760 19.749 47.142 4.358 38.325 1.731
+byteseen 65.770 3.174 2.394 4.820 37.755 1.800
+bitseen 67.518 6.027 2.391 3.549 38.005 1.809

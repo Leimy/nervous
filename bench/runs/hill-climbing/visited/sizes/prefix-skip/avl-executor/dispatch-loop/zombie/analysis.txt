@@ -1,0 +1,10 @@
+avl
+  pre: median 5054.760 ms; pre-first median saving 7.49%
+  post: median 4653.416 ms; post-first median saving 9.52%
+  paired saving 403.884 ms, 8.05% (IQR 7.06–9.76%, range 4.70–11.12%, wins 12/12)
+  reductions [326801985, 326801988], dispatches [331848, 331849], collections [6618]
+bitseen
+  pre: median 2444.946 ms; pre-first median saving 8.07%
+  post: median 2222.245 ms; post-first median saving 9.65%
+  paired saving 211.134 ms, 8.84% (IQR 7.58–9.88%, range 7.26–13.90%, wins 12/12)
+  reductions [136092704, 136092707], dispatches [143272, 143273], collections [11165]

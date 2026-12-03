@@ -1,0 +1,48 @@
+
+64 x 64. Median uninstrumented ms [Q1,Q3]; managed collections, peak collected live words, reductions
+avl 129.30 [128.96,129.56] 581 25337 16506818
+byteseen 66.98 [66.84,67.07] 1253 4017 7164961
+bitseen 69.20 [69.12,69.34] 1289 1964 7786542
+Median within-block speedup, ms saved and wins for the second representation
+avl byteseen 1.93 62.32 12 /12
+avl bitseen 1.866 59.93 12 /12
+byteseen bitseen 0.967 -2.27 0 /12
+Median directly timed diagnostic ms: total, visited lookup, visited insertion, GC, grid lookup, FIFO
+avl 130.48 20.23 48.28 4.32 39.05 1.78
+byteseen 67.25 3.27 2.47 4.88 38.56 1.83
+bitseen 69.32 6.15 2.47 3.61 39.00 1.85
+Calculated binary payload bytes: skipped prefixes on lookup, final binary built per insertion summed across traversal
+byteseen 33022015 16777216
+bitseen 4120696 2097152
+
+128 x 128. Median uninstrumented ms [Q1,Q3]; managed collections, peak collected live words, reductions
+avl 561.67 [560.52,564.73] 1840 100356 73865857
+byteseen 343.24 [341.01,344.38] 6531 14351 30074086
+bitseen 286.63 [285.42,288.27] 3697 5357 32575858
+Median within-block speedup, ms saved and wins for the second representation
+avl byteseen 1.643 219.87 12 /12
+avl bitseen 1.96 275.02 12 /12
+byteseen bitseen 1.194 55.63 12 /12
+Median directly timed diagnostic ms: total, visited lookup, visited insertion, GC, grid lookup, FIFO
+avl 573.13 93.55 222.14 18.16 165.93 6.93
+byteseen 345.74 25.99 30.15 55.75 162.71 7.12
+bitseen 288.26 25.23 10.93 17.29 164.38 7.27
+Calculated binary payload bytes: skipped prefixes on lookup, final binary built per insertion summed across traversal
+byteseen 532643967 268435456
+bitseen 66552048 33554432
+
+256 x 256. Median uninstrumented ms [Q1,Q3]; managed collections, peak collected live words, reductions
+avl 2527.35 [2508.62,2529.65] 6618 399988 326801988
+byteseen 2254.94 [2246.51,2267.45] 32946 53232 126055063
+bitseen 1377.94 [1372.95,1381.73] 14009 17687 136092707
+Median within-block speedup, ms saved and wins for the second representation
+avl byteseen 1.12 270.9 12 /12
+avl bitseen 1.834 1142.01 12 /12
+byteseen bitseen 1.637 877.18 12 /12
+Median directly timed diagnostic ms: total, visited lookup, visited insertion, GC, grid lookup, FIFO
+avl 2557.68 434.96 1028.96 80.18 717.34 28.25
+byteseen 2254.55 215.54 299.19 753.72 698.86 28.92
+bitseen 1364.78 133.74 97.95 143.29 706.47 29.43
+Calculated binary payload bytes: skipped prefixes on lookup, final binary built per insertion summed across traversal
+byteseen 8556249343 4294967296
+bitseen 1069416928 536870912

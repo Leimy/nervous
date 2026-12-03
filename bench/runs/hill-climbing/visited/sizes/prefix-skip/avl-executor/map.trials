@@ -1,0 +1,64 @@
+run map 1 before
+elapsed 1048774141 25170434
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 1 after
+elapsed 1063078338 25513728
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 2 after
+elapsed 1194185860 28660293
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 2 before
+elapsed 1187480813 28499389
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 3 before
+elapsed 1187142481 28491261
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 3 after
+elapsed 1112992092 26711658
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 4 after
+elapsed 1249715812 29993028
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 4 before
+elapsed 1149498497 27587825
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 5 before
+elapsed 1147676669 27544098
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 5 after
+elapsed 1187935137 28510277
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 6 after
+elapsed 1178930256 28294155
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 6 before
+elapsed 1045373785 25088829
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 7 before
+elapsed 1146094425 27506106
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 7 after
+elapsed 1078973856 25895233
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 8 after
+elapsed 1156657259 27759635
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected
+run map 8 before
+elapsed 1046119804 25106760
+stats: dispatches 143640, reductions 143506538 (999 per dispatch), timer wakes 0
+stats: GC 251 collections, 0 failed; per-process live heap 391515 words last, 391515 words largest collected

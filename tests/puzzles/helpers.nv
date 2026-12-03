@@ -94,12 +94,32 @@ fn queues() {
     'ok
 }
 // Observe the reader exiting while the actor that called bytegrid.read is alive.
-fn ragged_device(test) {
+fn shape_device(test, bytes) {
     receive { ${'read, reader, ref, _} => {
         watch = monitor(reader);
-        reader ! ${ref, ${'ok, "ab\nc\nunread\n"}};
+        reader ! ${ref, ${'ok, bytes}};
         receive { ${'down, watch, reader, 'normal, _} => test ! ${self, 'reader_closed} }
     } }
+}
+fn loaded_grid() {
+    ${'ok, loaded} = bytegrid.read(spawn device(${<<0:8, 255:8, 10:8>>, ${"ab", 'end}}));
+    ${'ok, 0} = bytegrid.get(loaded, 0);
+    ${'ok, 255} = bytegrid.get(loaded, 1, 0);
+    ${'ok, 98} = bytegrid.get(loaded, 3);
+    'none = bytegrid.get(loaded, 'bad);
+    'none = bytegrid.get(loaded, 2, 0);
+    'none = bytegrid.get(loaded, 0, 2);
+    'none = bytegrid.get(loaded, 0 - 1);
+    ${1, ${2, 'end}} = bytegrid.neighbors(loaded, 0);
+    ${'error, 'empty_row} = bytegrid.add_row(loaded, "");
+    ${'error, 'ragged_row} = bytegrid.add_row(loaded, "x");
+    ${'ok, extended} = bytegrid.add_row(loaded, "cd");
+    'none = bytegrid.get(loaded, 4);
+    ${'ok, 100} = bytegrid.get(extended, 1, 2);
+    pid = spawn shape_device(self, "ab\n\n");
+    ${'error, 'empty_row} = bytegrid.read(pid);
+    receive { ${pid, 'reader_closed} => 'ok };
+    'ok
 }
 fn grids() {
     g = bytegrid.new();
@@ -123,7 +143,7 @@ fn grids() {
     'end = bytegrid.neighbors(single, 0);
     ${'ok, column} = bytegrid.add_row(single, "b");
     ${0, 'end} = bytegrid.neighbors(column, 1);
-    device_pid = spawn ragged_device(self);
+    device_pid = spawn shape_device(self, "ab\nc\nunread\n");
     ${'error, 'ragged_row} = bytegrid.read(device_pid);
     receive { ${device_pid, 'reader_closed} => 'ok };
     ${'error, 'empty_grid} = bytegrid.read(spawn device('end));
@@ -160,5 +180,6 @@ fn main() {
     'ok = cursor_tests();
     'ok = queues();
     'ok = grids();
+    'ok = loaded_grid();
     byte_parsers()
 }

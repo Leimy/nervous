@@ -1,0 +1,12 @@
+old
+	BL	curfunc<>+0(SB)
+	BL	curregs<>+0(SB)
+	BL	curpc<>+0(SB)
+	BL	prepare<>+0(SB)
+new
+	BL	curfunc<>+0(SB)
+	BL	curregs<>+0(SB)
+	BL	curpc<>+0(SB)
+	BL	prepare<>+0(SB)
+frame
+	BL	prepare<>+0(SB)

@@ -1,0 +1,5 @@
+zombie amd64
+ok - Foggy Forest, all 10 aligned and 8 any-angle samples from source and saved bytecode
+all nervous regression suites passed
+passed saved helpers forced GC offload 0
+passed saved helpers forced GC offload 1

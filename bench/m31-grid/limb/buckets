@@ -1,0 +1,160 @@
+profile 1 forest rows
+elapsed 513813410 12331682
+collector 2336 173358
+bucket read 1 1 160399
+bucket locateget 0 0 0
+bucket searchget 218181 13636 381472
+bucket neighbors 0 0 0
+bucket queue 0 0 0
+bucket seenget 0 0 0
+bucket seenput 0 0 0
+profile 1 forest flat
+elapsed 353245329 8477994
+collector 2239 118778
+bucket read 1 1 137088
+bucket locateget 0 0 0
+bucket searchget 218181 13636 145936
+bucket neighbors 0 0 0
+bucket queue 0 0 0
+bucket seenget 0 0 0
+bucket seenput 0 0 0
+profile 1 hill rows
+elapsed 2238186830 53717164
+collector 6516 1728905
+bucket read 1 1 483018
+bucket locateget 65537 4096 152519
+bucket searchget 326654 20416 789530
+bucket neighbors 65535 4096 58015
+bucket queue 131073 8193 38517
+bucket seenget 261118 16320 602434
+bucket seenput 65536 4096 1335161
+profile 1 hill flat
+elapsed 1753036722 42073421
+collector 6426 1564432
+bucket read 1 1 436366
+bucket locateget 65537 4096 35334
+bucket searchget 326654 20416 181316
+bucket neighbors 65535 4096 58401
+bucket queue 131073 8193 38393
+bucket seenget 261118 16320 617258
+bucket seenput 65536 4096 1334969
+profile 2 forest flat
+elapsed 353103706 8474594
+collector 2239 118671
+bucket read 1 1 137415
+bucket locateget 0 0 0
+bucket searchget 218181 13636 146548
+bucket neighbors 0 0 0
+bucket queue 0 0 0
+bucket seenget 0 0 0
+bucket seenput 0 0 0
+profile 2 forest rows
+elapsed 515382364 12369336
+collector 2336 176206
+bucket read 1 1 155784
+bucket locateget 0 0 0
+bucket searchget 218181 13636 381105
+bucket neighbors 0 0 0
+bucket queue 0 0 0
+bucket seenget 0 0 0
+bucket seenput 0 0 0
+profile 2 hill flat
+elapsed 1753711360 42089611
+collector 6426 1580889
+bucket read 1 1 446347
+bucket locateget 65537 4096 33819
+bucket searchget 326654 20416 181689
+bucket neighbors 65535 4096 58518
+bucket queue 131073 8192 38056
+bucket seenget 261118 16320 616255
+bucket seenput 65536 4096 1335626
+profile 2 hill rows
+elapsed 2237669192 53704748
+collector 6516 1721436
+bucket read 1 1 485110
+bucket locateget 65537 4096 152319
+bucket searchget 326654 20416 791859
+bucket neighbors 65535 4096 58216
+bucket queue 131073 8192 38240
+bucket seenget 261118 16320 603624
+bucket seenput 65536 4096 1331225
+profile 3 forest rows
+elapsed 515499504 12372144
+collector 2336 175227
+bucket read 1 1 164386
+bucket locateget 0 0 0
+bucket searchget 218181 13636 380983
+bucket neighbors 0 0 0
+bucket queue 0 0 0
+bucket seenget 0 0 0
+bucket seenput 0 0 0
+profile 3 forest flat
+elapsed 352408484 8457912
+collector 2239 118959
+bucket read 1 1 137060
+bucket locateget 0 0 0
+bucket searchget 218181 13636 146908
+bucket neighbors 0 0 0
+bucket queue 0 0 0
+bucket seenget 0 0 0
+bucket seenput 0 0 0
+profile 3 hill rows
+elapsed 2253089017 54074825
+collector 6516 1741291
+bucket read 1 1 492667
+bucket locateget 65537 4096 153081
+bucket searchget 326654 20415 796061
+bucket neighbors 65535 4096 58731
+bucket queue 131073 8192 38840
+bucket seenget 261118 16320 607019
+bucket seenput 65536 4096 1343602
+profile 3 hill flat
+elapsed 1764993875 42360399
+collector 6426 1568713
+bucket read 1 1 435546
+bucket locateget 65537 4096 34157
+bucket searchget 326654 20415 183660
+bucket neighbors 65535 4096 58638
+bucket queue 131073 8192 38939
+bucket seenget 261118 16320 619264
+bucket seenput 65536 4096 1349328
+profile 4 forest flat
+elapsed 357921300 8590219
+collector 2239 119457
+bucket read 1 1 139913
+bucket locateget 0 0 0
+bucket searchget 218181 13636 148641
+bucket neighbors 0 0 0
+bucket queue 0 0 0
+bucket seenget 0 0 0
+bucket seenput 0 0 0
+profile 4 forest rows
+elapsed 519403058 12465832
+collector 2336 175938
+bucket read 1 1 163027
+bucket locateget 0 0 0
+bucket searchget 218181 13636 383947
+bucket neighbors 0 0 0
+bucket queue 0 0 0
+bucket seenget 0 0 0
+bucket seenput 0 0 0
+profile 4 hill flat
+elapsed 1767868032 42429366
+collector 6426 1553796
+bucket read 1 1 443312
+bucket locateget 65537 4096 35140
+bucket searchget 326654 20416 184406
+bucket neighbors 65535 4096 58625
+bucket queue 131073 8192 41637
+bucket seenget 261118 16320 616866
+bucket seenput 65536 4096 1351846
+profile 4 hill rows
+elapsed 2256533573 54157489
+collector 6516 1682311
+bucket read 1 1 486600
+bucket locateget 65537 4096 154050
+bucket searchget 326654 20416 793822
+bucket neighbors 65535 4096 58996
+bucket queue 131073 8192 42076
+bucket seenget 261118 16320 605267
+bucket seenput 65536 4096 1349060

@@ -1,0 +1,8 @@
+end 664 changed words, only GPR number fields; all other bytes identical
+start32 664 changed words, only GPR number fields; all other bytes identical
+start96 664 changed words, only GPR number fields; all other bytes identical
+inner 664 changed words, only GPR number fields; all other bytes identical
+oldexec three SP loads became register moves at the same addresses; all other bytes identical
+stock three SP loads became register moves at the same addresses; all other bytes identical
+old0 new4 matched run / next function 0x17348 0x19f14
+old96 new100 matched run / next function 0x173a8 0x19f14

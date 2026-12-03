@@ -14,35 +14,55 @@ export fn add_row(${_, 0, rows}, row) {
 }
 export fn add_row(${w, h, rows}, row) {
     match row {
-        <<_:w/binary>> => ${'ok, ${w, h + 1, intmap.put(rows, h, row)}};
+        <<_:w/binary>> => {
+            next = if is_binary(rows) { <<rows/binary, row/binary>> }
+                else { intmap.put(rows, h, row) };
+            ${'ok, ${w, h + 1, next}}
+        };
         _ => ${'error, 'ragged_row}
     }
 }
 
 export fn read(input) {
     reader = lines.open(input);
-    result = read_rows(reader, new());
+    result = read_rows(reader, 0, 0, 'end);
     lines.close(reader);
     result
 }
-fn read_rows(reader, grid) {
+// Keep each input row once, then join all rows in input order at EOF.
+fn forward('end, rows) { rows }
+fn forward(${row, rest}, rows) { forward(rest, ${row, rows}) }
+
+fn read_rows(reader, w, h, rows) {
     match lines.readline(reader) {
-        'eof => if height(grid) == 0 { ${'error, 'empty_grid} } else { ${'ok, grid} };
-        ${'ok, row} => match add_row(grid, row) {
-            ${'ok, grown} => read_rows(reader, grown);
-            err => err
+        'eof => if h == 0 { ${'error, 'empty_grid} }
+            else { ${'ok, ${w, h, binary_join(forward(rows, 'end))}} };
+        ${'ok, <<>>} => ${'error, 'empty_row};
+        ${'ok, row} when h == 0 => read_rows(reader, row_width(row, 0), 1, ${row, rows});
+        ${'ok, row} => match row {
+            <<_:w/binary>> => read_rows(reader, w, h + 1, ${row, rows});
+            _ => ${'error, 'ragged_row}
         };
         err => err
     }
 }
 
-// Coordinates are zero-based; a cell ID is y * width + x.
-export fn get(${w, h, rows}, x, y) when is_int(x) and is_int(y) and x >= 0 and x < w and y >= 0 and y < h {
-    ${'ok, row} = intmap.get(rows, y);
-    <<_:x/binary, byte:8, _/binary>> = row;
+fn byte_at(bytes, offset) {
+    <<_:offset/binary, byte:8, _/binary>> = bytes;
     ${'ok, byte}
 }
+
+// Coordinates are zero-based; a cell ID is y * width + x.
+export fn get(${w, h, rows}, x, y) when is_int(x) and is_int(y) and x >= 0 and x < w and y >= 0 and y < h {
+    if is_binary(rows) { byte_at(rows, y * w + x) } else {
+        ${'ok, row} = intmap.get(rows, y);
+        byte_at(row, x)
+    }
+}
 export fn get(_, _, _) { 'none }
+export fn get(${w, h, bytes}, cell) when is_binary(bytes) and is_int(cell) and cell >= 0 and cell < w * h {
+    byte_at(bytes, cell)
+}
 export fn get(grid, cell) {
     w = width(grid);
     if is_int(cell) and cell >= 0 and cell < w * height(grid) { get(grid, cell % w, cell / w) }

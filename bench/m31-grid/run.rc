@@ -1,0 +1,77 @@
+#!/bin/rc
+# From empty scratch containing forest.in and hill.in, pass the absolute source root.
+rfork en
+if(! ~ $#* 1 2)exit 'expected source root and optional forest answer'
+root=$1
+forestanswer=1242
+if(~ $#* 2)forestanswer=$2
+study=$root/bench/m31-grid
+prior=$root/bench/runs/hill-climbing
+test ! -e timings || exit existing-results
+switch($objtype){
+case arm64; o=7
+case amd64; o=6
+case *; exit unsupported-architecture
+}
+cc=$o^c
+ld=$o^l
+awk -f $prior/timer.awk $root/cmd/nervous/main.c >timer.c &&
+    awk -f $prior/probe.awk $root/lib/exec.c >probe.c || exit instrumentation
+awk '{sub(/strcmp\(s,"main"\)==0 \|\|/, "strcmp(s,\"part2\")==0 || strcmp(s,\"tilted\")==0 || strcmp(s,\"forest\")==0 || &");print}' $prior/profile.h >profile.h
+$cc -FTVw -I$root/cmd/nervous -o timer.$o timer.c &&
+    $cc -FTVw -DHILLPROBE -I$root/cmd/nervous -o diagnostic.$o timer.c &&
+    $cc -FTVw -I$root/lib -o probe.$o probe.c || exit compile
+objs=()
+for(i in alloc ast bcread bytecode compile format gc lex parse patbc patcompile pattern process port sched value verify vm)
+    objs=($objs $root/lib/$i.$o)
+cli=($root/cmd/nervous/repl.$o $root/cmd/nervous/modules.$o)
+$ld -o timer timer.$o $cli $root/lib/exec.$o $objs &&
+    $ld -o diagnostic diagnostic.$o $cli probe.$o $objs || exit link
+mkdir rowlib && cp $study/rowmap.nv rowlib/bytegrid.nv || exit control
+for(arm in flat rows){
+    @{
+        rfork n
+        if(~ $arm rows) bind -b rowlib $root/lib || exit bind
+        $root/nervous -L $root/lib -c $root/examples/foggy_forest.nv >$arm.forest.nvb &&
+            $root/nervous -L $root/lib -c $root/examples/hill_climbing.nv >$arm.hill.nvb
+    } || exit modules
+}
+sha1sum *.nvb *.in >hashes
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+fn trial {
+    b=$1
+    m=$2
+    arm=$3
+    exe=$4
+    entry=main
+    want='${510, 255}'
+    if(~ $m forest){entry=part2; want=$forestanswer}
+    ./$exe -p 1 -s -I -X $arm.$m.nvb $entry <$m.in >answer >[2]stats || exit execution
+    echo $want >expected
+    cmp -s expected answer || exit answer
+    awk -v 'b='^$b -v 'm='^$m -v 'a='^$arm '/^elapsed /{ns=$2;t=$3}
+        /^stats: dispatches /{r=$5} /^stats: GC /{g=$3;f=$5}
+        END{if(ns<=0 || t<=0 || !r || !g || f!=0)exit 1;print b,m,a,ns,t,r,g}' stats >>$exe.log || exit work
+    if(~ $exe diagnostic){
+        echo profile $b $m $arm >>buckets
+        grep '^bucket |^collector |^elapsed ' stats >>buckets || exit profile
+    }
+    status=''
+}
+for(b in 0 1 2 3 4 5 6){
+    workloads=(forest hill)
+    arms=(rows flat)
+    if(~ $b 2 4 6){arms=(flat rows); workloads=(hill forest)}
+    for(m in $workloads)for(arm in $arms)trial $b $m $arm timer || exit timing
+}
+cp timer.log timings || exit results
+hillrate=16
+for(b in 1 2 3 4){
+    hillseed=$b
+    arms=(rows flat)
+    if(~ $b 2 4)arms=(flat rows)
+    for(m in forest hill)for(arm in $arms)trial $b $m $arm diagnostic || exit diagnostic
+}
+echo passed $sysname $objtype

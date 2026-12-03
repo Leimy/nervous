@@ -1,0 +1,5 @@
+module
+func main 2
+0: binskip 0 2
+1: return 0
+end

@@ -56,6 +56,17 @@ For part 2, give the same input to the `part2` entry:
 
 The solver counts the colors in one pass. Each remaining copy of the current color travels six waypoints. Once those copies are exhausted, the furthest move is to the first available color scanning backward around the cycle. The sample `rybryb` therefore runs as `rrbbyy` and returns `32`. [Source](fulminating_farmland.nv) · [Puzzle](https://adventofcode.com/2026/day/2)
 
+### 2026 Day 3 · Foggy Forest
+
+Run from the project root with the forest map on standard input.
+
+```rc
+./nervous -I -L lib -r examples/foggy_forest.nv main <input
+./nervous -I -L lib -r examples/foggy_forest.nv part2 <input
+```
+
+`main` counts grid-aligned squares. `part2` counts squares at every angle by rotating a candidate side (dx, dy) to (−dy, dx) and looking up the other two trees. Each entry returns one integer. To save the program use `./nervous -L lib -c examples/foggy_forest.nv >forest.nvb`, then run `./nervous -I -X forest.nvb part2 <input`. [Puzzle](https://adventofcode.com/2026/day/3) · [Source](foggy_forest.nv)
+
 ### 2022 Day 12 · Hill Climbing Algorithm
 
 ```rc

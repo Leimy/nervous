@@ -1,0 +1,56 @@
+
+128 x 128. End-to-end ms; baseline before, after, median paired saving, paired % saved, wins/6
+avl 568.04 575.71 -5.91 -1.04 1
+byteseen 342.96 322.01 23.14 6.75 6
+bitseen 288.76 281.06 7.32 2.54 6
+Diagnostic before / after / median paired saving; ms except collection count
+avl visited 94.37 93.79 0.71
+avl grid 167.60 166.35 1.30
+avl alllookups 261.79 260.19 2.14
+avl insert 224.40 225.72 -0.41
+avl gc 18.23 16.45 1.75
+avl count 1840.00 1783.00 57.00
+byteseen visited 26.04 8.84 17.30
+byteseen grid 163.78 163.27 0.41
+byteseen alllookups 189.75 172.11 17.82
+byteseen insert 30.26 31.42 -1.18
+byteseen gc 55.86 45.78 10.12
+byteseen count 6531.00 5971.00 560.00
+bitseen visited 25.42 23.31 2.28
+bitseen grid 165.29 165.80 -0.68
+bitseen alllookups 190.75 189.19 1.59
+bitseen insert 11.00 11.08 -0.05
+bitseen gc 17.35 11.47 5.90
+bitseen count 3697.00 2905.00 792.00
+Fixed new executor, original vs recompiled modules: before, after, median paired ms saved, wins/6
+avl 600.06 597.16 3.04 6
+byteseen 361.48 331.84 29.46 6
+bitseen 301.88 290.98 10.35 6
+
+256 x 256. End-to-end ms; baseline before, after, median paired saving, paired % saved, wins/6
+avl 2527.07 2568.98 -44.26 -1.76 0
+byteseen 2259.54 1828.96 426.35 18.92 6
+bitseen 1378.97 1289.58 87.23 6.36 6
+Diagnostic before / after / median paired saving; ms except collection count
+avl visited 433.97 433.15 0.63
+avl grid 717.95 713.94 4.67
+avl alllookups 1152.96 1147.12 5.86
+avl insert 1030.62 1045.90 -12.17
+avl gc 81.39 72.14 9.17
+avl count 6618.00 6516.00 102.00
+byteseen visited 216.30 36.72 179.59
+byteseen grid 708.02 701.99 7.17
+byteseen alllookups 924.33 738.58 186.67
+byteseen insert 299.60 303.45 -3.85
+byteseen gc 755.59 485.37 269.98
+byteseen count 32946.00 22952.00 9994.00
+bitseen visited 136.97 94.86 41.86
+bitseen grid 717.39 710.43 6.70
+bitseen alllookups 853.84 805.30 48.56
+bitseen insert 98.52 100.29 -1.69
+bitseen gc 143.84 91.33 52.52
+bitseen count 14009.00 11165.00 2844.00
+Fixed new executor, original vs recompiled modules: before, after, median paired ms saved, wins/6
+avl 2616.93 2597.55 3.70 3
+byteseen 2307.94 1839.04 463.79 6
+bitseen 1412.92 1310.31 104.70 6

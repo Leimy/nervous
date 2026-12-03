@@ -446,6 +446,18 @@ binsubject(NvExec *e, NvTerm *out)
 	return 0;
 }
 
+/* Called with a validated subject. Subtract the cursor before comparing sizes. */
+static vlong
+matchsize(NvTerm size, uvlong remaining)
+{
+	vlong n;
+
+	if(nvtermkind(size) != Vint)
+		return -1;
+	n = nvtermint(size);
+	return n >= 0 && (uvlong)n <= remaining ? n : -1;
+}
+
 /*
  * D079 sizing reservation for the append opcodes. The result size is
  * known from the operand registers at instruction start, so it is
@@ -606,10 +618,9 @@ prepare(NvExec *e, NvInsn *in, vlong *integer, int *real, char *err, int nerr)
 		break;
 	case Obinbinget:
 		r = curregs(e);
-		if(binsubject(e, &t) == 0 && nvtermkind(r[in->b]) == Vint){
-			v = nvtermint(r[in->b]);
-			if(v >= 0 && (uvlong)v <= nvbinlen(t)-e->binpos &&
-			   (space = nvbinwords((uvlong)v)) == 0)
+		if(binsubject(e, &t) == 0){
+			v = matchsize(r[in->b], nvbinlen(t)-e->binpos);
+			if(v >= 0 && (space = nvbinwords((uvlong)v)) == 0)
 				why = "system_limit";
 		}
 		break;
@@ -914,7 +925,7 @@ static int
 run(NvExec *e, uvlong quantum)
 {
 	NvFunc *func, *target;
-	NvTerm *regs, *r;
+	NvTerm *frame, *regs, *r;
 	NvInsn *insn;
 	NvConst *k;
 	NvTerm v, arg, bsubj;
@@ -936,9 +947,11 @@ run(NvExec *e, uvlong quantum)
 	e->reductions += used;
 	e->branchpending = 0;
 	while(used < quantum){
-		func = curfunc(e);
-		regs = curregs(e);
-		pc = curpc(e);
+		/* A call may grow the stack. Reload the active frame every iteration. */
+		frame = e->stack + e->fp;
+		func = &e->module->func[(int)frame[NvFramefunc]];
+		regs = frame + NvFramehdr;
+		pc = (ulong)frame[NvFramepc];
 		insn = &func->insn[pc];
 		hosterr[0] = 0;
 		rc = prepare(e, insn, &ir, &real, hosterr, sizeof hosterr);
@@ -1285,21 +1298,24 @@ run(NvExec *e, uvlong quantum)
 			if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
 			e->binpos += (uvlong)bw;
 			regs[insn->a] = v; setpc(e, pc+1); break;
-		case Obinbinget:
-			/* D077: extract regs[b] bytes into a fresh binary; a non-integer,
-			 * negative or too-large size is a mismatch (data, not code). */
+		case Obinskip:
 			if(binsubject(e, &bsubj) < 0) return fault(e,"bad_binary");
-			if(nvtermkind(regs[insn->b]) != Vint){
+			bsizev = matchsize(regs[insn->a], nvbinlen(bsubj)-e->binpos);
+			if(bsizev < 0){
+				setpc(e, insn->b);
+				break;
+			}
+			e->binpos += (uvlong)bsizev;
+			setpc(e, pc+1);
+			break;
+		case Obinbinget:
+			if(binsubject(e, &bsubj) < 0) return fault(e,"bad_binary");
+			bsizev = matchsize(regs[insn->b], nvbinlen(bsubj)-e->binpos);
+			if(bsizev < 0){
 				setpc(e, insn->c);
 				break;
 			}
 			bbytes = nvbinbytes(bsubj);
-			blen = nvbinlen(bsubj);
-			bsizev = nvtermint(regs[insn->b]);
-			if(bsizev < 0 || (uvlong)bsizev > blen - e->binpos){
-				setpc(e, insn->c);
-				break;
-			}
 			v = nvbin(&e->heap, bbytes+e->binpos, (uvlong)bsizev);
 			if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
 			e->binpos += (uvlong)bsizev;

@@ -1,0 +1,11 @@
+ok - binary-skip
+ok - binskip-target rejected
+ok - binskip-uninitialized rejected
+all nervous regression suites passed
+7fe4b0b2e39244d73fd879841257878e19c8a941	include/nvbc.h
+3babb4efc2093216e21e6d8b6a62b4ca1205296b	lib/bcread.c
+331867a883001df5e6d1c9434b87845d30728a2b	lib/bytecode.c
+1c1b4823d8ab44882cfc8147b0c334d3b3570e1f	lib/compile.c
+8a6509754a05b8b98ea0baf64e7188d18498804f	lib/patbc.c
+4b32e5874469770a2ff4cd71c67d40fa8d2f777b	lib/exec.c
+7486ff1adc4ea3da2c554655e1174d670a7e8de0	lib/verify.c

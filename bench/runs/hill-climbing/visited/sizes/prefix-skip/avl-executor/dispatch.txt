@@ -1,0 +1,20 @@
+old
+	TEXT	run<>+0(SB),0,$392
+	MOV	R0,R18
+	MOVW	164(R0),R7
+	CBZW	R7,3(PC)
+	B	2529(PC)
+	MOV	used-224(SP),R6
+	MOV	quantum+8(FP),R4
+	CMP	R4,R6
+	CASE	R6,R7
+new
+	TEXT	run<>+0(SB),0,$392
+	MOV	R0,R19
+	MOVW	164(R0),R8
+	CBZW	R8,3(PC)
+	B	2557(PC)
+	MOV	used-224(SP),R7
+	MOV	quantum+8(FP),R5
+	CMP	R5,R7
+	CASE	R3,R8

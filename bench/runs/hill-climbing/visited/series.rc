@@ -1,0 +1,67 @@
+#!/bin/rc
+# Run after build.rc. The argument is the source-tree sample input.
+rfork e
+if(! ~ $#* 1) exit 'expected sample file'
+sample=$1
+test ! -e trials || exit existing-trials
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+hillrate=1
+echo SbcdefghijklmnopqrstuvwxyE >partial.in
+echo SE >blocked.in
+for(mod in avl byteseen bitseen){
+    for(input in $sample partial.in blocked.in){
+        ./baseline -p 1 -I -X $mod.nvb main <$input >answer >[2]stats || exit edge-run
+        want='${31, 29}'
+        if(~ $input partial.in) want='${25, 25}'
+        if(~ $input blocked.in) want='${''unreachable, ''unreachable}'
+        echo $want >expected
+        cmp -s answer expected || exit edge-answer
+    }
+    ./baseline -p 1 -I -X trace-$mod.nvb main <hill.in >$mod.trace >[2]stats || exit trace
+    awk 'NR<=4096{gsub(/[^0-9 ]/,""); if(NF!=2 || $1<0 || $1>=4096 || seen[$1]++ || $2!=126-int($1/64)-($1%64))exit 1}
+        NR==4097 && $0!="${126, 63}"{exit 1} END{if(NR!=4097)exit 1}' $mod.trace || exit trace-coordinates
+    cmp -s avl.trace $mod.trace || exit changed-order
+}
+sha1sum avl.trace byteseen.trace bitseen.trace >traces.sha1 || exit trace-hash
+
+fn trial {
+    block=$1
+    bin=$2
+    mod=$3
+    ./$bin -p 1 -I -s -X $mod.nvb main <hill.in >answer >[2]stats || exit run
+    awk '$0!="${126, 63}"{exit 1} END{if(NR!=1)exit 1}' answer || exit wrong-answer
+    if(~ $bin diagnostic){
+        grep '^bucket seenget 16126 16126 ' stats >/dev/null &&
+            grep '^bucket seenput 4096 4096 ' stats >/dev/null || exit visited-call-count
+    }
+    if(! ~ $block 0){
+        echo run $block $bin $mod >>trials
+        grep '^(elapsed|collector|bucket|stats: (dispatches|GC)) ' stats >>trials || exit record
+    }
+    status=''
+}
+fn block {
+    id=$1
+    bin=$2
+    shift
+    shift
+    for(mod in $*) trial $id $bin $mod || exit trial
+}
+fn six {
+    block 1 $1 avl byteseen bitseen || exit block
+    block 2 $1 bitseen byteseen avl || exit block
+    block 3 $1 byteseen avl bitseen || exit block
+    block 4 $1 bitseen avl byteseen || exit block
+    block 5 $1 avl bitseen byteseen || exit block
+    block 6 $1 byteseen bitseen avl || exit block
+}
+for(bin in baseline diagnostic){
+    block 0 $bin avl byteseen bitseen || exit warmup
+    six $bin || exit rounds
+    if(~ $bin baseline){
+        six $bin && six $bin || exit rounds
+    }
+}
+exit ''

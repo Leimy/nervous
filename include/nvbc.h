@@ -104,6 +104,7 @@ enum {
 	Otestlt, Otestle, Otestgt, Otestge, /* a,b: numeric operands; c: false target */
 	Obinjoin, /* a=dst b=chain of binary pairs terminated by end */
 	Ocallregs, /* dst, function constant, first argument register, count */
+	Obinskip, /* a=size register, b=mismatch target; advance without extracting */
 	Nopcode,
 };
 

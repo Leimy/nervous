@@ -1,0 +1,59 @@
+import intmap;
+import lines;
+
+export fn new() { ${0, 0, intmap.new()} }
+export fn width(${w, _, _}) { w }
+export fn height(${_, h, _}) { h }
+
+fn row_width(<<>>, n) { n }
+fn row_width(<<_:8, tail/binary>>, n) { row_width(tail, n + 1) }
+
+export fn add_row(_, <<>>) { ${'error, 'empty_row} }
+export fn add_row(${_, 0, rows}, row) {
+    ${'ok, ${row_width(row, 0), 1, intmap.put(rows, 0, row)}}
+}
+export fn add_row(${w, h, rows}, row) {
+    match row {
+        <<_:w/binary>> => ${'ok, ${w, h + 1, intmap.put(rows, h, row)}};
+        _ => ${'error, 'ragged_row}
+    }
+}
+
+export fn read(input) {
+    reader = lines.open(input);
+    result = read_rows(reader, new());
+    lines.close(reader);
+    result
+}
+fn read_rows(reader, grid) {
+    match lines.readline(reader) {
+        'eof => if height(grid) == 0 { ${'error, 'empty_grid} } else { ${'ok, grid} };
+        ${'ok, row} => match add_row(grid, row) {
+            ${'ok, grown} => read_rows(reader, grown);
+            err => err
+        };
+        err => err
+    }
+}
+
+// Coordinates are zero-based; a cell ID is y * width + x.
+export fn get(${w, h, rows}, x, y) when is_int(x) and is_int(y) and x >= 0 and x < w and y >= 0 and y < h {
+    ${'ok, row} = intmap.get(rows, y);
+    <<_:x/binary, byte:8, _/binary>> = row;
+    ${'ok, byte}
+}
+export fn get(_, _, _) { 'none }
+export fn get(grid, cell) {
+    w = width(grid);
+    if is_int(cell) and cell >= 0 and cell < w * height(grid) { get(grid, cell % w, cell / w) }
+    else { 'none }
+}
+
+export fn neighbors(${w, h, _}, cell) when is_int(cell) and cell >= 0 and cell < w * h {
+    x = cell % w;
+    down = if cell + w < w * h { ${cell + w, 'end} } else { 'end };
+    up = if cell >= w { ${cell - w, down} } else { down };
+    right = if x + 1 < w { ${cell + 1, up} } else { up };
+    if x > 0 { ${cell - 1, right} } else { right }
+}
+export fn neighbors(_, _) { 'end }

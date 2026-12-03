@@ -1,0 +1,360 @@
+run 256 1 baseline avl
+elapsed 2501294974 60030571
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 1 baseline byteseen
+elapsed 2229625702 53510577
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 1 baseline bitseen
+elapsed 1363665329 32727698
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 2 baseline bitseen
+elapsed 1362257060 32694128
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 2 baseline byteseen
+elapsed 2260785286 54259025
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 2 baseline avl
+elapsed 2503837171 60092274
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 3 baseline byteseen
+elapsed 2235588916 53654310
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 3 baseline avl
+elapsed 2528206012 60677128
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 3 baseline bitseen
+elapsed 1387774652 33306700
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 4 baseline bitseen
+elapsed 1385194244 33244758
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 4 baseline avl
+elapsed 2527624592 60663175
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 4 baseline byteseen
+elapsed 2243284091 53838990
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 5 baseline avl
+elapsed 2545182163 61084556
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 5 baseline bitseen
+elapsed 1377460938 33059167
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 5 baseline byteseen
+elapsed 2254798934 54115342
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 6 baseline byteseen
+elapsed 2247590205 53942342
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 6 baseline bitseen
+elapsed 1373551198 32965335
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 6 baseline avl
+elapsed 2551103724 61226676
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 7 baseline byteseen
+elapsed 2296969834 55127448
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 7 baseline bitseen
+elapsed 1371142706 32907527
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 7 baseline avl
+elapsed 2508513158 60204499
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 8 baseline avl
+elapsed 2508653156 60207859
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 8 baseline bitseen
+elapsed 1420077041 34081949
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 8 baseline byteseen
+elapsed 2249637114 53991463
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 9 baseline bitseen
+elapsed 1377824729 33067888
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 9 baseline avl
+elapsed 2510804191 60259496
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 9 baseline byteseen
+elapsed 2287457861 54899160
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 10 baseline byteseen
+elapsed 2290919018 54982228
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 10 baseline avl
+elapsed 2533974242 60815564
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 10 baseline bitseen
+elapsed 1380576924 33133953
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 11 baseline bitseen
+elapsed 1378711096 33089172
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 11 baseline byteseen
+elapsed 2256937631 54166681
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 11 baseline avl
+elapsed 2527068266 60649809
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 12 baseline avl
+elapsed 2527982930 60671775
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 12 baseline byteseen
+elapsed 2255079678 54122089
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 12 baseline bitseen
+elapsed 1378051764 33073350
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 1 diagnostic avl
+elapsed 2541732130 61001763
+collector 6618 1918623
+bucket read 1 1 551933
+bucket locateget 65537 65537 2805137
+bucket searchget 326654 326654 14323937
+bucket neighbors 65535 65535 1100771
+bucket queue 131073 131073 673127
+bucket seenget 261118 261118 10327460
+bucket seenput 65536 65536 24575281
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 1 diagnostic byteseen
+elapsed 2255681180 54136526
+collector 32946 18034267
+bucket read 1 1 546944
+bucket locateget 65537 65537 2807451
+bucket searchget 326654 326654 13965349
+bucket neighbors 65535 65535 1101412
+bucket queue 131073 131073 699633
+bucket seenget 261118 261118 5178685
+bucket seenput 65536 65536 7181816
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 1 diagnostic bitseen
+elapsed 1367382091 32817276
+collector 14009 3422879
+bucket read 1 1 540159
+bucket locateget 65537 65537 2810361
+bucket searchget 326654 326654 14173904
+bucket neighbors 65535 65535 1094015
+bucket queue 131073 131073 716844
+bucket seenget 261118 261118 3219633
+bucket seenput 65536 65536 2351220
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 2 diagnostic bitseen
+elapsed 1366890718 32805482
+collector 14009 3428054
+bucket read 1 1 543866
+bucket locateget 65537 65537 2815636
+bucket searchget 326654 326654 14152266
+bucket neighbors 65535 65535 1094039
+bucket queue 131073 131073 714903
+bucket seenget 261118 261118 3221334
+bucket seenput 65536 65536 2354636
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 2 diagnostic byteseen
+elapsed 2253419562 54082247
+collector 32946 18036438
+bucket read 1 1 534938
+bucket locateget 65537 65537 2812248
+bucket searchget 326654 326654 13960462
+bucket neighbors 65535 65535 1092417
+bucket queue 131073 131073 701021
+bucket seenget 261118 261118 5167482
+bucket seenput 65536 65536 7172549
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 2 diagnostic avl
+elapsed 2577437341 61858693
+collector 6618 1930019
+bucket read 1 1 547446
+bucket locateget 65537 65537 2811503
+bucket searchget 326654 326654 14568868
+bucket neighbors 65535 65535 1122555
+bucket queue 131073 131073 684581
+bucket seenget 261118 261118 10486266
+bucket seenput 65536 65536 24934418
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 3 diagnostic byteseen
+elapsed 2260487245 54251873
+collector 32946 18091695
+bucket read 1 1 557607
+bucket locateget 65537 65537 2804299
+bucket searchget 326654 326654 13989310
+bucket neighbors 65535 65535 1103644
+bucket queue 131073 131073 703038
+bucket seenget 261118 261118 5183880
+bucket seenput 65536 65536 7191312
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 3 diagnostic avl
+elapsed 2572350484 61736599
+collector 6618 1983017
+bucket read 1 1 546564
+bucket locateget 65537 65537 2824899
+bucket searchget 326654 326654 14461409
+bucket neighbors 65535 65535 1113047
+bucket queue 131073 131073 687839
+bucket seenget 261118 261118 10539287
+bucket seenput 65536 65536 24813147
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 3 diagnostic bitseen
+elapsed 1368381715 32841265
+collector 14009 3438275
+bucket read 1 1 533874
+bucket locateget 65537 65537 2794910
+bucket searchget 326654 326654 14228092
+bucket neighbors 65535 65535 1087545
+bucket queue 131073 131073 706491
+bucket seenget 261118 261118 3216958
+bucket seenput 65536 65536 2357188
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 4 diagnostic bitseen
+elapsed 1361444025 32674757
+collector 14009 3443421
+bucket read 1 1 533822
+bucket locateget 65537 65537 2795948
+bucket searchget 326654 326654 14111583
+bucket neighbors 65535 65535 1078559
+bucket queue 131073 131073 706195
+bucket seenget 261118 261118 3201933
+bucket seenput 65536 65536 2347673
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 4 diagnostic avl
+elapsed 2527438889 60658717
+collector 6618 1902952
+bucket read 1 1 539002
+bucket locateget 65537 65537 2797884
+bucket searchget 326654 326654 14221689
+bucket neighbors 65535 65535 1074067
+bucket queue 131073 131073 668474
+bucket seenget 261118 261118 10329274
+bucket seenput 65536 65536 24427130
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 4 diagnostic byteseen
+elapsed 2264047443 54337304
+collector 32946 18192461
+bucket read 1 1 537123
+bucket locateget 65537 65537 2806436
+bucket searchget 326654 326654 14039865
+bucket neighbors 65535 65535 1077722
+bucket queue 131073 131073 688689
+bucket seenget 261118 261118 5186734
+bucket seenput 65536 65536 7179483
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 5 diagnostic avl
+elapsed 2581260872 61950458
+collector 6618 1942453
+bucket read 1 1 538310
+bucket locateget 65537 65537 2861360
+bucket searchget 326654 326654 14492957
+bucket neighbors 65535 65535 1097415
+bucket queue 131073 131073 682807
+bucket seenget 261118 261118 10494322
+bucket seenput 65536 65536 24980874
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run 256 5 diagnostic bitseen
+elapsed 1360068951 32641759
+collector 14009 3439613
+bucket read 1 1 549370
+bucket locateget 65537 65537 2793465
+bucket searchget 326654 326654 14099548
+bucket neighbors 65535 65535 1067496
+bucket queue 131073 131073 698996
+bucket seenget 261118 261118 3202422
+bucket seenput 65536 65536 2350355
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 5 diagnostic byteseen
+elapsed 2252875064 54069179
+collector 32946 18087194
+bucket read 1 1 540771
+bucket locateget 65537 65537 2800527
+bucket searchget 326654 326654 13940857
+bucket neighbors 65535 65535 1064654
+bucket queue 131073 131073 684076
+bucket seenget 261118 261118 5166318
+bucket seenput 65536 65536 7181999
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 6 diagnostic byteseen
+elapsed 2252311232 54055645
+collector 32946 18101780
+bucket read 1 1 541042
+bucket locateget 65537 65537 2792755
+bucket searchget 326654 326654 13932915
+bucket neighbors 65535 65535 1061957
+bucket queue 131073 131073 680932
+bucket seenget 261118 261118 5158501
+bucket seenput 65536 65536 7175493
+stats: dispatches 144558, reductions 126055063 (872 per dispatch), timer wakes 0
+stats: GC 32946 collections, 0 failed; per-process live heap 26800 words last, 53232 words largest collected
+run 256 6 diagnostic bitseen
+elapsed 1362662189 32703998
+collector 14009 3440489
+bucket read 1 1 543816
+bucket locateget 65537 65537 2795386
+bucket searchget 326654 326654 14147414
+bucket neighbors 65535 65535 1074263
+bucket queue 131073 131073 706317
+bucket seenget 261118 261118 3199047
+bucket seenput 65536 65536 2343593
+stats: dispatches 144795, reductions 136092707 (939 per dispatch), timer wakes 0
+stats: GC 14009 collections, 0 failed; per-process live heap 11371 words last, 17687 words largest collected
+run 256 6 diagnostic avl
+elapsed 2542999542 61032180
+collector 6618 1900509
+bucket read 1 1 538324
+bucket locateget 65537 65537 2788832
+bucket searchget 326654 326654 14357275
+bucket neighbors 65535 65535 1082171
+bucket queue 131073 131073 673419
+bucket seenget 261118 261118 10391952
+bucket seenput 65536 65536 24577194
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected

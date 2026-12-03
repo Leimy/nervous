@@ -1,0 +1,63 @@
+#!/bin/rc
+# Run from the visited-study build directory with a new size-specific output directory.
+rfork e
+if(! ~ $#* 2 || ! ~ $1 64 128 256) exit 'expected grid size and study directory'
+n=$1
+study=$2
+bin=`{pwd}
+mkdir size-$n && cd size-$n || exit workdir
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+hillrate=1
+awk -v 'n='^$n -f $study/fixture.awk >grid.in || exit fixture
+awk -v 'n='^$n 'BEGIN{printf "${%d, %d}\n",2*(n-1),n-1}' >expected || exit expected
+for(mod in avl byteseen bitseen){
+    $bin/baseline -p 1 -I -X $bin/trace-$mod.nvb main <grid.in >$mod.trace >[2]trace.log || exit trace
+    awk -v 'n='^$n '
+        NR<=n*n {
+            gsub(/[^0-9 ]/,"")
+            if(NF!=2 || $1<0 || $1>=n*n || seen[$1]++ || $2!=2*(n-1)-int($1/n)-($1%n))exit 1
+        }
+        NR==n*n+1 && $0!=sprintf("${%d, %d}",2*(n-1),n-1){exit 1}
+        END{if(NR!=n*n+1)exit 1}' $mod.trace || exit distance
+    cmp -s avl.trace $mod.trace || exit changed-order
+}
+sha1sum grid.in *.trace >hashes || exit hashes
+fn trial {
+    block=$1
+    exe=$2
+    mod=$3
+    $bin/$exe -p 1 -I -s -X $bin/$mod.nvb main <grid.in >answer >[2]stats || exit execution
+    cmp -s expected answer || exit wrong-answer
+    if(! ~ $block 0){
+        echo run $n $block $exe $mod >>trials
+        grep '^(elapsed|collector|bucket|stats: (dispatches|GC)) ' stats >>trials || exit record
+    }
+    status=''
+}
+fn block {
+    id=$1
+    exe=$2
+    shift
+    shift
+    for(mod in $*) trial $id $exe $mod || exit trial
+}
+for(exe in baseline diagnostic){
+    block 0 $exe avl byteseen bitseen || exit warmup
+    block 1 $exe avl byteseen bitseen || exit order
+    block 2 $exe bitseen byteseen avl || exit order
+    block 3 $exe byteseen avl bitseen || exit order
+    block 4 $exe bitseen avl byteseen || exit order
+    block 5 $exe avl bitseen byteseen || exit order
+    block 6 $exe byteseen bitseen avl || exit order
+    if(~ $exe baseline){
+        block 7 $exe byteseen bitseen avl || exit order
+        block 8 $exe avl bitseen byteseen || exit order
+        block 9 $exe bitseen avl byteseen || exit order
+        block 10 $exe byteseen avl bitseen || exit order
+        block 11 $exe bitseen byteseen avl || exit order
+        block 12 $exe avl byteseen bitseen || exit order
+    }
+}
+echo completed $n

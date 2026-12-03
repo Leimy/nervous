@@ -1,0 +1,36 @@
+#!/bin/rc
+# name repetitions followed by arms. Rotate the start, use forward and reverse order.
+rfork e
+name=$1
+shift
+rounds=$1
+shift
+arms=$*
+test ! -e $name.trials || exit existing-trials
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+echo '${510, 255}' >expected
+fn trial {
+    block=$1
+    shift
+    for(v in $*){
+        ./$v -p 1 -I -s -X avl.nvb main <grid.in >answer >[2]stats || exit run
+        cmp -s answer expected || exit answer
+        awk '/^stats: dispatches /{if($5!=326801988)exit 1;r++}
+            /^stats: GC /{if($3<=0 || $5!=0)exit 1;c++}
+            END{if(r!=1 || c!=1)exit 1}' stats || exit work
+        if(! ~ $block 0){
+            echo trial $block $v `{awk '/^elapsed /{print $2}' stats} `{awk '/^stats: dispatches/{d=$3+0} /^stats: GC /{print d,$3}' stats} >>$name.trials
+        }
+    }
+    status=''
+}
+trial 0 $arms || exit warmup
+for(b in `{awk -v 'n='^$rounds 'BEGIN{for(i=1;i<=n;i++)print i}'}){
+    pos=`{awk -v 'n='^$#arms -v 'b='^$b 'BEGIN{for(i=0;i<n;i++){j=(b-1+i)%n;if(b>n)j=(b-1-i+n*n)%n;print j+1}}'}
+    order=()
+    for(i in $pos) order=($order $arms($i))
+    trial $b $order || exit trial
+}
+echo passed $name

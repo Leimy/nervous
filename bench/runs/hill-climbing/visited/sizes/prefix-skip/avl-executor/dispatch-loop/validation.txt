@@ -1,0 +1,11 @@
+limb arm64; clean native mk -a tests succeeded
+ok - binary-skip
+ok - binskip-target rejected
+ok - binskip-uninitialized rejected
+ok - frame re-entry matches traced dispatch through GC and yields at quanta 1..32
+all nervous regression suites passed
+all nervous regression suites passed
+5: binskip 2 8
+7: binskip 2 11
+passed source and saved binskip under inline and offloaded stress GC
+Working-tree saved skip fixture matched its golden output. The timed image relinked with the working-tree object matched the tested candidate byte for byte after stripping.

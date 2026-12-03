@@ -1,0 +1,15 @@
+#!/bin/rc
+# From a separate new scratch directory. Reuse the identical new executor for both sets of modules.
+rfork en
+if(! ~ $#* 4) exit 'expected before, after, sizes study and skip study'
+before=$1
+after=$2
+sizes=$3
+study=$4
+bind $after/baseline $before/baseline || exit bind
+awk '$0=="for(exe in baseline diagnostic){" {print "for(exe in baseline){"; n++; next}
+    {print} END{if(n!=1)exit 1}' $study/series.rc >same-vm.rc || exit runner
+for(n in 128 256){
+    rc same-vm.rc $n $before $after $sizes || exit benchmark
+    cp size-$n/trials control-$n || exit capture
+}

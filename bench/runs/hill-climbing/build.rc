@@ -1,0 +1,24 @@
+#!/bin/rc
+# From a new scratch directory, pass absolute source and study directories.
+rfork e
+if(! ~ $objtype arm64 || ! ~ $#* 2) exit 'expected arm64 and two directories'
+root=$1
+study=$2
+test ! -e baseline || exit existing-build
+@{cd $root && mk nervous} || exit project-build
+cp $study/profile.h profile.h || exit header
+awk -f $study/fixture.awk >hill.in &&
+	$root/nervous -L $root/lib -c $root/examples/hill_climbing.nv >hill.nvb || exit fixtures
+sha1sum hill.in hill.nvb >hashes
+cmp hashes $study/hashes || exit changed-fixtures
+awk -f $study/timer.awk $root/cmd/nervous/main.c >timer.c &&
+	awk -f $study/probe.awk $root/lib/exec.c >probe.c || exit instrumentation
+7c -FTVw -I$root/cmd/nervous -o timer.7 timer.c &&
+	7c -FTVw -DHILLPROBE -I$root/cmd/nervous -o diagnostic.7 timer.c &&
+	7c -FTVw -I$root/lib -o probe.7 probe.c || exit compile
+objects=()
+for(i in alloc ast bcread bytecode compile format gc lex parse patbc patcompile pattern process port sched value verify vm)
+	objects=($objects $root/lib/$i.7)
+cli=($root/cmd/nervous/repl.7 $root/cmd/nervous/modules.7)
+7l -o baseline timer.7 $cli $root/lib/exec.7 $objects &&
+	7l -o diagnostic diagnostic.7 $cli probe.7 $objects || exit link

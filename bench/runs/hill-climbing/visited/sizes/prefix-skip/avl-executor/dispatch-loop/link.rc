@@ -1,0 +1,11 @@
+#!/bin/rc
+# Common objects for the entire experiment.
+root=$1
+obj=$2
+output=$3
+linker=7l
+if(~ $#* 4) linker=$4
+objs=()
+for(i in alloc ast bcread bytecode compile format gc lex parse patbc patcompile pattern process port sched value verify vm)
+    objs=($objs $root/lib/$i.7)
+$linker -o $output after/timer.7 $root/cmd/nervous/repl.7 $root/cmd/nervous/modules.7 $obj $objs || exit link

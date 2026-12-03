@@ -87,11 +87,11 @@ Transparent forwarding of PID values, general-purpose built-in maps, links, gene
 
 ## Current position
 
-M30 is the latest numbered milestone. Subsequent work added finite floats and improved call dispatch and actor sends. A parked scheduler now receives actor deadline wakes on its ordinary work semaphore. The milestone ledger records acceptance, and the benchmark guide points to the measurements and outstanding performance questions. [Ledger](STATUS.md#milestone-ledger) · [Performance](bench/README.md#current-performance-work)
+M31 is the latest numbered milestone. It adds Foggy Forest and flat grid reads for search workloads. [M31 acceptance](milestones/31-grid-collections.md) Earlier work added finite floats and improved call dispatch and actor sends. A parked scheduler now receives actor deadline wakes on its ordinary work semaphore. The milestone ledger records acceptance, and the benchmark guide points to the measurements and outstanding performance questions. [Ledger](STATUS.md#milestone-ledger) · [Performance](bench/README.md#current-performance-work)
 
 Use the [formatted output module](docs/formatted-output.md) to build a binary or write a formatted record to a device.
 
-For puzzle programs, see [collections and integer maps](docs/collections.md) and the [runnable Day 1 examples](examples/README.md#puzzle-input-and-collections).
+For puzzle programs, see [collections and integer maps](docs/collections.md) and the [runnable puzzle examples](examples/README.md#puzzle-input-and-collections).
 
 ## Try it
 

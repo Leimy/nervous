@@ -1,0 +1,28 @@
+#!/bin/rc
+rfork e
+if(! ~ $#* 2) exit 'expected new source and study'
+root=$1
+study=$2
+dispatchgap=''
+rc $study/linker.rc $study && rc $study/link.rc $root $root/lib/exec.7 rebuilt ./layout7l &&
+    cmp stock rebuilt || exit unmodified-linker
+for(pos in end start32 start96 inner){
+    dispatchinside=0
+    switch($pos){
+    case end; dispatchgap=0
+    case start32; dispatchgap=32
+    case start96; dispatchgap=96
+    case inner; dispatchgap=64; dispatchinside=1
+    }
+    for(reg in 0 1){
+        dispatchreg=$reg
+        v=$pos^$reg
+        rc $study/link.rc $root $root/lib/exec.7 $v ./layout7l || exit link
+        nm -n $v >$v.nm
+        ./$v -p 1 -I -X after/bitseen.nvb main <before/hill.in >answer >[2]stats || exit skip
+        echo '${126, 63}' >expected
+        cmp -s answer expected || exit wrong-skip
+    }
+    cmp -s $pos^0.nm $pos^1.nm || exit symbol-layout-differs
+}
+rc $study/timing.rc crossed 8 end0 start321 start960 inner1 end1 start320 start961 inner0

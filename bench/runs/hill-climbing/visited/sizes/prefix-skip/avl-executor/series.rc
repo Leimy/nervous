@@ -1,0 +1,40 @@
+#!/bin/rc
+# From the benchmark build directory, with both timed executables, avl.nvb and grid.in.
+rfork e
+if(! ~ $#* 3) exit 'expected series name, left and right executable'
+series=$1
+left=$2
+right=$3
+test ! -e $series.trials || exit existing-trials
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+hillrate=1
+if(~ $series sparse) hillrate=16
+echo '${510, 255}' >expected
+fn trial {
+    b=$1
+    side=$2
+    exe=$left
+    if(~ $side right) exe=$right
+    hillseed=$b
+    $exe -p 1 -I -s -X avl.nvb main <grid.in >answer >[2]stats || exit run
+    cmp -s answer expected || exit answer
+    awk '/^stats: dispatches /{if($5!=326801988)exit 1; r++}
+        /^stats: GC /{if($3!=6618 || $5!=0)exit 1; c++}
+        END{if(r!=1 || c!=1)exit 1}' stats || exit work
+    if(! ~ $b 0){
+        echo run $series $b $side >>$series.trials
+        grep '^(elapsed|collector|bucket|stats: (dispatches|GC)) ' stats >>$series.trials || exit record
+    }
+    status=''
+}
+rounds=(1 2 3 4 5 6 7 8)
+if(~ $series production) rounds=($rounds 9 10 11 12)
+trial 0 left && trial 0 right || exit warmup
+for(b in $rounds){
+    order=(left right)
+    if(~ $b 2 4 6 8 10 12) order=(right left)
+    for(side in $order) trial $b $side || exit pair
+}
+echo passed $series

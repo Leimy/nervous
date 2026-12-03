@@ -174,6 +174,9 @@ verifyinsn(NvModule *m, NvFunc *f, int pc, NvInsn *i, char *err, int nerr)
 	case Obintestbinary:
 		if(!regok(f,i->a) || !targetok(f,i->b)) return bad(err,nerr,f,pc,"bad bintestbinary operand");
 		break;
+	case Obinskip:
+		if(!regok(f,i->a) || !targetok(f,i->b)) return bad(err,nerr,f,pc,"bad binskip operand");
+		break;
 	case Obinintget:
 		if(!regok(f,i->a) || !targetok(f,i->b) || !binwidthok(i->c>>2))
 			return bad(err,nerr,f,pc,"bad binintget operand");
@@ -298,7 +301,7 @@ verifyguards(NvFunc *f, char *err, int nerr)
 			if(guardedge(f, pc, i->c, out, region, err, nerr) < 0)
 				goto fail;
 			break;
-		case Obintestbinary: case Obinintget:
+		case Obintestbinary: case Obinskip: case Obinintget:
 			if(guardedge(f, pc, i->b, out, region, err, nerr) < 0)
 				goto fail;
 			break;
@@ -390,7 +393,7 @@ checkreads(NvFunc *f, int pc, NvInsn *i, ulong *s, char *err, int nerr)
 		return readreg(f, pc, s, i->a, err, nerr);
 	case Oprint: case Oeprint:
 		return readreg(f, pc, s, i->b, err, nerr);
-	case Obintestbinary:
+	case Obintestbinary: case Obinskip:
 		return readreg(f, pc, s, i->a, err, nerr);
 	case Obinbinget:
 		return readreg(f, pc, s, i->b, err, nerr);
@@ -522,7 +525,7 @@ verifyflow(NvFunc *f, int nargs, char *err, int nerr)
 		 * their destination only on the fallthrough, so the mismatch
 		 * edge carries the state from BEFORE the instruction.
 		 */
-		case Obintestbinary:
+		case Obintestbinary: case Obinskip:
 			edge(f, i->b, out, in, seen, queued, queue, &qt, &nq);
 			break;
 		case Obinintget:

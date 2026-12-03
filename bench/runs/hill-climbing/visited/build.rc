@@ -1,0 +1,25 @@
+#!/bin/rc
+# In new scratch, pass the absolute source, parent study and visited study directories.
+rfork en
+if(! ~ $#* 3) exit 'expected source, parent study and visited study'
+root=$1
+parent=$2
+study=$3
+work=`{pwd}
+mkdir profile-config && cp $parent/fixture.awk $parent/hashes $parent/timer.awk $parent/probe.awk profile-config/ || exit prepare
+awk '/"intmap.get"/{print "\t\telse if(strcmp(s,\"byteseen.get\")==0 || strcmp(s,\"bitseen.get\")==0) target[i] = SeenGet;"; a++}
+    /"intmap.put"/{print "\t\telse if(strcmp(s,\"byteseen.put\")==0 || strcmp(s,\"bitseen.put\")==0) target[i] = SeenPut;"; b++}
+    {print} END{if(a!=1 || b!=1)exit 1}' $parent/profile.h >profile-config/profile.h || exit profile
+rc $parent/build.rc $root $work/profile-config || exit binaries
+bind -b $study $root/lib || exit libraries
+cp $root/examples/hill_climbing.nv solve-avl.nv && cp hill.nvb avl.nvb || exit control
+for(mod in byteseen bitseen){
+    awk -v 'mod='^$mod '{gsub(/intmap\.new\(\)/,"intmap.new(cell)"); gsub(/intmap/,mod); print}' solve-avl.nv >solve-$mod.nv || exit solver
+    $root/nervous -L $root/lib -c solve-$mod.nv >$mod.nvb || exit module
+}
+sha1sum hill.in avl.nvb byteseen.nvb bitseen.nvb >modules.sha1 || exit hashes
+# Only the untimed variants emit the dequeue order and distance.
+for(mod in avl byteseen bitseen){
+    awk '{print} /\$\{.ok, \$\{cell, distance\}, rest\} => \{/ {print "            print(${cell, distance});"; n++} END{if(n!=1)exit 1}' solve-$mod.nv >trace-$mod.nv || exit trace-source
+    $root/nervous -L $root/lib -c trace-$mod.nv >trace-$mod.nvb || exit trace-module
+}

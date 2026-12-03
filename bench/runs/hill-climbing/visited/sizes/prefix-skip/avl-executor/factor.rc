@@ -1,0 +1,50 @@
+#!/bin/rc
+# Run in the timed build directory with the old and new source trees and study directory.
+rfork e
+if(! ~ $#* 3) exit 'expected old source, new source, study'
+old=$1
+new=$2
+study=$3
+test ! -e factor.trials || exit existing-trials
+for(v in helper skip){
+    awk -v 'variant='^$v -f $study/hybrids.awk $old/lib/exec.c $new/lib/exec.c >$v.c || exit variant
+    7c -FTVw -I$new/lib -o $v.7 $v.c || exit compile
+}
+objects=()
+for(i in alloc ast bcread bytecode compile format gc lex parse patbc patcompile pattern process port sched value verify vm)
+    objects=($objects $new/lib/$i.7)
+for(v in oldexec helper skip newexec){
+    obj=$v.7
+    if(~ $v oldexec) obj=$old/lib/exec.7
+    if(~ $v newexec) obj=$new/lib/exec.7
+    7l -o $v after/timer.7 $new/cmd/nervous/repl.7 $new/cmd/nervous/modules.7 $obj $objects || exit link
+}
+cmp newexec after/baseline || exit new-build-mismatch
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+echo '${510, 255}' >expected
+fn trial {
+    b=$1
+    shift
+    for(v in $*){
+        ./$v -s -p 1 -I -X avl.nvb main <grid.in >answer >[2]stats || exit run
+        cmp -s answer expected || exit answer
+        awk '/^stats: dispatches /{if($5!=326801988)exit 1;r++}
+            /^stats: GC /{if($3!=6618 || $5!=0)exit 1;c++}
+            END{if(r!=1 || c!=1)exit 1}' stats || exit work
+        if(! ~ $b 0){
+            echo run factor $b $v >>factor.trials
+            grep '^(elapsed|stats: (dispatches|GC)) ' stats >>factor.trials || exit record
+        }
+    }
+    status=''
+}
+trial 0 oldexec helper skip newexec || exit warmup
+for(i in 0 4){
+    trial `{echo $i + 1 | bc} oldexec helper newexec skip || exit block
+    trial `{echo $i + 2 | bc} helper skip oldexec newexec || exit block
+    trial `{echo $i + 3 | bc} skip newexec helper oldexec || exit block
+    trial `{echo $i + 4 | bc} newexec oldexec skip helper || exit block
+}
+echo passed factor

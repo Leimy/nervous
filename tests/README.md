@@ -1,5 +1,7 @@
 # Tests
 
+The aggregate puzzle suite runs all published Foggy Forest samples for both parts from source and saved bytecode. Grid fixtures cover loaded and incremental grids, persistent updates, bounds and reader closure. [Puzzle runner](puzzles/run.rc) · [M31](../milestones/31-grid-collections.md)
+
 `mk tests` builds `tests/process/timercheck`. The aggregate runs it to exercise earlier rearming, cancellation, expiry before park, and joining a sleeping helper. `tests/process/schedtest` also interrupts a running machine with an armed deadline and checks that its timer PID disappears.
 
 `tests/repl/run.rc` checks worker state across prompts and mailbox order after a receive body faults. [M30 transcript and semantics](../milestones/30-repl.md)

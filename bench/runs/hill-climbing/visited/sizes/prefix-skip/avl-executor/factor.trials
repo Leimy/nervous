@@ -1,0 +1,128 @@
+run factor 1 oldexec
+elapsed 2543858953 61051967
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 1 helper
+elapsed 2618472286 62842661
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 1 newexec
+elapsed 2575244549 61805213
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 1 skip
+elapsed 2661939063 63885847
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 2 helper
+elapsed 2606375064 62552337
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 2 skip
+elapsed 2630492633 63131157
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 2 oldexec
+elapsed 2555950716 61342175
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 2 newexec
+elapsed 2596381003 62312477
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 3 skip
+elapsed 2597248084 62333286
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 3 newexec
+elapsed 2610765926 62657715
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 3 helper
+elapsed 2620776487 62897974
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 3 oldexec
+elapsed 2561967613 61486576
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 4 newexec
+elapsed 2610960101 62662378
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 4 oldexec
+elapsed 2559832787 61435333
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 4 skip
+elapsed 2670552546 64092571
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 4 helper
+elapsed 2558256542 61397510
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 5 oldexec
+elapsed 2563186243 61515815
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 5 helper
+elapsed 2560391952 61448742
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 5 newexec
+elapsed 2561735945 61481025
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 5 skip
+elapsed 2586284624 62070543
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 6 helper
+elapsed 2567689857 61624262
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 6 skip
+elapsed 2587005032 62087833
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 6 oldexec
+elapsed 2563886336 61532986
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 6 newexec
+elapsed 2595700621 62296520
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 7 skip
+elapsed 2683509201 64403922
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 7 newexec
+elapsed 2603068973 62473352
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 7 helper
+elapsed 2643424190 63441880
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 7 oldexec
+elapsed 2532638333 60783035
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 8 newexec
+elapsed 2602414809 62457650
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 8 oldexec
+elapsed 2546751030 61121727
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 8 skip
+elapsed 2640681240 63376024
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected
+run factor 8 helper
+elapsed 2548930431 61173930
+stats: dispatches 331849, reductions 326801988 (984 per dispatch), timer wakes 0
+stats: GC 6618 collections, 0 failed; per-process live heap 399988 words last, 399988 words largest collected

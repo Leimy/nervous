@@ -1,0 +1,56 @@
+screen 4 blocks; dispatches [] collections []
+  oldexec    2526.46 ms
+  stock      2583.70 ms
+  tail       2579.54 ms
+  outline    2552.76 ms
+  oldexec to stock                    +50.83 ms  +2.01%  faster 1/4
+  oldexec to tail                     +34.17 ms  +1.35%  faster 1/4
+  oldexec to outline                  +30.78 ms  +1.22%  faster 1/4
+crossed 8 blocks; dispatches [331849] collections [6618]
+  end0       2584.47 ms
+  start321   2528.94 ms
+  start960   2529.39 ms
+  inner1     2583.31 ms
+  end1       2585.39 ms
+  start320   2534.03 ms
+  start961   2535.90 ms
+  inner0     2592.35 ms
+  end register rename                 -10.21 ms  -0.39%  faster 5/8
+  start32 register rename             -12.68 ms  -0.50%  faster 5/8
+  end to start32                      -53.23 ms  -2.06%  faster 8/8
+  start96 register rename              -4.31 ms  -0.17%  faster 4/8
+  end to start96                      -56.32 ms  -2.18%  faster 7/8
+  inner register rename                -3.27 ms  -0.13%  faster 4/8
+  end to inner                         +2.87 ms  +0.11%  faster 4/8
+  register rename across placements    +0.92 ms  +0.03%  faster 4/8
+recovery 10 blocks; dispatches [331849] collections [6618]
+  oldexec    2558.45 ms
+  new-res    2564.36 ms
+  frame      2228.11 ms
+  old-res    2548.41 ms
+  stock      2567.08 ms
+  oldexec to stock                     -9.53 ms  -0.37%  faster 6/10
+  oldexec to old-res                   -8.52 ms  -0.33%  faster 7/10
+  stock to new-res                     -5.66 ms  -0.22%  faster 7/10
+  old-res to new-res                   +0.69 ms  +0.03%  faster 5/10
+  stock to frame                     -339.50 ms -13.21%  faster 10/10
+  oldexec to frame                   -337.50 ms -13.11%  faster 10/10
+aligned 6 blocks; dispatches [331849] collections [6618]
+  old0       2557.47 ms
+  new4       2529.51 ms
+  new96      2514.17 ms
+  old96      2575.63 ms
+  new100     2543.97 ms
+  new0       2575.78 ms
+  old0 to new0                        +31.94 ms  +1.25%  faster 2/6
+  old0 to new4                        -32.15 ms  -1.26%  faster 5/6
+  old96 to new96                      -61.37 ms  -2.39%  faster 6/6
+  old96 to new100                     -22.54 ms  -0.87%  faster 5/6
+  new0 to new4                        -48.12 ms  -1.86%  faster 6/6
+  new96 to new100                     +17.48 ms  +0.69%  faster 0/6
+  old0 to old96                       +19.19 ms  +0.75%  faster 1/6
+  new4 to new100                      +19.57 ms  +0.77%  faster 2/6
+packed 6 blocks; dispatches [143273] collections [11165]
+  stock      1310.33 ms
+  frame      1136.82 ms
+  stock to frame                     -170.89 ms -13.04%  faster 6/6

@@ -1,0 +1,20 @@
+// Experiment for dense IDs from 0 through n - 1.
+export fn new(n) { zeros(n) }
+
+export fn get(bytes, cell) {
+    <<_:cell/binary, value:8, _/binary>> = bytes;
+    if value == 0 { 'none } else { 'true }
+}
+
+export fn put(bytes, cell, _) {
+    <<left:cell/binary, _:8, right/binary>> = bytes;
+    <<left/binary, 1:8, right/binary>>
+}
+
+fn zeros(0) { "" }
+fn zeros(1) { <<0:8>> }
+fn zeros(n) {
+    half = zeros(n / 2);
+    if n % 2 == 0 { <<half/binary, half/binary>> }
+    else { <<half/binary, half/binary, 0:8>> }
+}

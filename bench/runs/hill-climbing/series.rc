@@ -1,0 +1,42 @@
+#!/bin/rc
+# From the directory populated by build.rc. Save raw counters for every run.
+rfork e
+test ! -e trials || exit existing-trials
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+fn trial {
+	block=$1
+	arm=$2
+	bin=diagnostic
+	switch($arm){
+	case base; bin=baseline
+	case gc; hillrate=0
+	case sparse; hillrate=16
+	case full; hillrate=1
+	case *; exit bad-arm
+	}
+	hillseed=$block
+	./$bin -p 1 -s -I -X hill.nvb main <hill.in >answer >[2]stats || exit execution
+	awk '$0!="${126, 63}"{exit 1} END{if(NR!=1)exit 1}' answer || exit wrong-answer
+	awk '/^stats: dispatches/{if($5!=16506818)exit 1; r++}
+		/^stats: GC /{if($3!=581 || $5!=0)exit 1; c++}
+		END{if(r!=1 || c!=1)exit 1}' stats || exit work-mismatch
+	if(! ~ $arm base){
+		grep '^collector 581 ' stats >/dev/null || exit gc-count
+	}
+	if(! ~ $block 0){
+		echo run $block $arm >>trials
+		grep '^(elapsed|collector|bucket|stats: (dispatches|GC)) ' stats >>trials || exit record
+	}
+	status=''
+}
+for(arm in base gc sparse full) trial 0 $arm || exit warmup
+# Four balanced orders; each arm occupies every position and follows every other.
+for(b in 1 5 9 13) {
+	for(arm in base gc full sparse) trial $b $arm || exit trial
+	for(arm in gc sparse base full) trial `{echo $b + 1 | bc} $arm || exit trial
+	for(arm in sparse full gc base) trial `{echo $b + 2 | bc} $arm || exit trial
+	for(arm in full base sparse gc) trial `{echo $b + 3 | bc} $arm || exit trial
+}
+exit ''

@@ -1,0 +1,26 @@
+--- stock-exec.c
++++ frame.c
+@@ -925,7 +925,7 @@
+ run(NvExec *e, uvlong quantum)
+ {
+ 	NvFunc *func, *target;
+-	NvTerm *regs, *r;
++	NvTerm *frame, *regs, *r;
+ 	NvInsn *insn;
+ 	NvConst *k;
+ 	NvTerm v, arg, bsubj;
+@@ -947,9 +947,11 @@
+ 	e->reductions += used;
+ 	e->branchpending = 0;
+ 	while(used < quantum){
+-		func = curfunc(e);
+-		regs = curregs(e);
+-		pc = curpc(e);
++		/* A call may grow the stack. Reload the active frame every iteration. */
++		frame = e->stack + e->fp;
++		func = &e->module->func[(int)frame[NvFramefunc]];
++		regs = frame + NvFramehdr;
++		pc = (ulong)frame[NvFramepc];
+ 		insn = &func->insn[pc];
+ 		hosterr[0] = 0;
+ 		rc = prepare(e, insn, &ir, &real, hosterr, sizeof hosterr);

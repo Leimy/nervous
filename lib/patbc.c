@@ -209,6 +209,11 @@ compilebin(Builder *b, NvPattern *p, int src)
 				if(sr < 0 || k < 0 || emit(b, Oloadk, sr, k, 0) < 0)
 					return -1;
 			}
+			if(s->name == nil){
+				if(emit(b, Obinskip, sr, b->failpc, 0) < 0)
+					return -1;
+				break;
+			}
 			r = newreg(b);
 			if(r < 0 || emit(b, Obinbinget, r, sr, b->failpc) < 0 || bindseg(b, s->name, r) < 0)
 				return -1;

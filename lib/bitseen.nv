@@ -1,0 +1,36 @@
+// Eight consecutive cell IDs share a byte in this immutable binary.
+export fn new(n) { zeros((n + 7) / 8) }
+
+export fn get(bytes, cell) {
+    offset = cell / 8;
+    <<_:offset/binary, value:8, _/binary>> = bytes;
+    mask = weight(cell % 8);
+    if value / mask % 2 == 0 { 'none } else { 'true }
+}
+
+export fn put(bytes, cell, _) {
+    offset = cell / 8;
+    <<left:offset/binary, value:8, right/binary>> = bytes;
+    mask = weight(cell % 8);
+    if value / mask % 2 == 0 {
+        next = value + mask;
+        <<left/binary, next:8, right/binary>>
+    } else { bytes }
+}
+
+fn weight(0) { 1 }
+fn weight(1) { 2 }
+fn weight(2) { 4 }
+fn weight(3) { 8 }
+fn weight(4) { 16 }
+fn weight(5) { 32 }
+fn weight(6) { 64 }
+fn weight(7) { 128 }
+
+fn zeros(0) { "" }
+fn zeros(1) { <<0:8>> }
+fn zeros(n) {
+    half = zeros(n / 2);
+    if n % 2 == 0 { <<half/binary, half/binary>> }
+    else { <<half/binary, half/binary, 0:8>> }
+}

@@ -101,4 +101,16 @@ awk 'BEGIN{for(i=0;i<257;i++)printf "v"}' >$tmp/program
 check_sample fulminating_farmland $tmp/farmland.nvb $tmp/program 1541 part2 || exit $status
 echo ok - Farmland part 2: 32/33/55/103 and a program spanning two reads, source and saved bytecode
 echo ok - byte parsers, Password Philosophy 2/1, Fulminating Farmland 16/11/30/35 from source and saved bytecode
+$bin -L $root/lib -c $root/examples/foggy_forest.nv >$tmp/forest.nvb || exit forest-compile
+# Each line gives both expected counts (- for unpublished), followed by the map rows.
+cases=$root/tests/puzzles/forest.cases
+for(i in `{awk '{print NR}' $cases}){
+    awk -v 'n='^$i 'NR==n{for(j=3;j<=NF;j++)print $j}' $cases >$tmp/forest.in
+    counts=`{awk -v 'n='^$i 'NR==n{print $1,$2}' $cases}
+    if(! ~ $counts(1) -)
+        check_sample foggy_forest $tmp/forest.nvb $tmp/forest.in $counts(1) main || exit $status
+    if(! ~ $counts(2) -)
+        check_sample foggy_forest $tmp/forest.nvb $tmp/forest.in $counts(2) part2 || exit $status
+}
+echo ok - Foggy Forest, all 10 aligned and 8 any-angle samples from source and saved bytecode
 exit ''

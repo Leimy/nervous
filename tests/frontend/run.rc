@@ -152,6 +152,11 @@ echo -n 'fn main() { $' >$tmp/char.nv
 echo -n λ | dd -bs 1 -count 1 >>$tmp/char.nv >[2]/dev/null || fail character-fixture
 badchar 'invalid UTF-8'
 ran binary-run binary-run.nv main binary-run.out
+ran binary-skip binary-skip.nv main binary-skip.out
+awk '/^func /{f=$2} /: binskip / && f=="at"{skip++}
+    /: binbinget / && f=="at"{exit 1}
+    /: binbinget / && f=="prefix"{get++}
+    END{if(skip!=1 || get!=1)exit 1}' $tmp/bc || fail binary-skip-lowering
 # D079: construction and matching faults.
 faulted binfault-overflow binfault-overflow.nv main overflow
 faulted binfault-signed binfault-signed.nv main overflow

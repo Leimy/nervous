@@ -1,5 +1,7 @@
 # Nervous handoff
 
+M31 shipped flat storage for grids read from input and both parts of Foggy Forest. The same traversal and answers ran faster on limb and zombie. [M31 acceptance](milestones/31-grid-collections.md) · [Grid benchmarks](bench/m31-grid/README.md)
+
 The default executor resumes fast dispatch after register calls and non-root returns, including batched execution at verified divisor-loop backedges. To validate executor changes, run the aggregate suite in ordinary, forced inline GC and forced offloaded GC modes. [Regression coverage](tests/README.md#frame-re-entry) · [Two-host acceptance](bench/runs/register-calls/reentry/default-validation.txt)
 
 On arm64 limb, `count` now passes arguments to `prime` in registers. Prime-count through 250,000 fell from 58.48 to 49.82 ms and from 11,904 collections to zero. The change closed 28% of the gap with native Erlang at 27.93 ms. [Matched measurements and validation](bench/runs/register-calls/README.md)

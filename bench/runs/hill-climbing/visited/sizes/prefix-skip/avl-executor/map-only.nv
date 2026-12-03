@@ -1,0 +1,25 @@
+// Insert keys in the same order as the 256-square reverse BFS, without a binary subject.
+import intmap;
+
+fn main() { wave(0, intmap.new()) }
+
+fn wave(distance, seen) {
+    if distance > 510 {
+        match intmap.get(seen, 0) {
+            ${'ok, 'true} => ${510, 255};
+            _ => 'missing
+        }
+    } else {
+        first = if distance > 255 { 255 } else { distance };
+        last = if distance > 255 { distance - 255 } else { 0 };
+        diagonal(distance, first, last, seen)
+    }
+}
+
+fn diagonal(distance, x, last, seen) {
+    if x < last { wave(distance + 1, seen) }
+    else {
+        cell = 65535 - x - 256 * (distance - x);
+        diagonal(distance, x - 1, last, intmap.put(seen, cell, 'true))
+    }
+}

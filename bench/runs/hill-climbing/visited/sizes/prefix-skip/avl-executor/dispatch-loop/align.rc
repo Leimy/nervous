@@ -1,0 +1,32 @@
+#!/bin/rc
+# Offset controls. The old/new run bodies can start at equal addresses and
+# the following nvexecrun entry point is fixed for every arm.
+rfork e
+root=$1
+old=$2
+study=$3
+dispatchreg=0
+dispatchspill=0
+dispatchinside=0
+for(v in old0 old96 new0 new4 new96 new100){
+    obj=$root/lib/exec.7
+    dispatchbudget=128
+    if(~ $v old0 old96){
+        obj=$old/lib/exec.7
+        dispatchbudget=244
+    }
+    switch($v){
+    case old0 new0; dispatchgap=0
+    case new4; dispatchgap=4
+    case old96 new96; dispatchgap=96
+    case new100; dispatchgap=100
+    }
+    rc $study/link.rc $root $obj $v ./layout7l || exit link
+    nm -n $v >$v.nm
+}
+for(v in old0 new4 old96 new100 new0 new96){
+    awk '/ (run|nvexecrun)$/{print}' $v.nm
+    awk '$3=="nvexecrun"{on=1} on && $2 ~ /^[TtLl]$/{print}' $v.nm >$v.suffix
+    ~ `{awk '$3=="nvexecrun"{print $1}' $v.nm} 19f14 || exit moved-next-symbol
+}
+rc $study/timing.rc aligned 6 old0 new4 new96 old96 new100 new0

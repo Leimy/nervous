@@ -1,0 +1,15 @@
+#!/bin/rc
+# Build a private 7l using the guest's existing linker objects. No installation.
+rfork e
+study=$1
+ldsrc=/sys/src/cmd/7l
+awk '/^main\(int argc/{main=1}
+    /^\tspan\(\);$/{print "\tdispatchstudy();"; n++}
+    {print} END{if(!main || n!=1)exit 1}' $ldsrc/obj.c >linkbody.c || exit source
+awk '/^char\*noname|^char\t\*noname/{print "#include \"layout.inc\""; n++}
+    {print} END{if(n!=1)exit 1}' linkbody.c >linktool.c || exit hook
+cp $study/layout.inc . && 7c -FTVw -I$ldsrc -o linktool.7 linktool.c || exit compile
+objs=()
+for(i in asm asmout enam bits cnam compat dyn list noop optab span pass mod)
+    objs=($objs $ldsrc/$i.7)
+7l -o layout7l linktool.7 $objs || exit link

@@ -41,9 +41,13 @@ Open a reader with `reader = lines.open(input)` and use the same PID for each `l
 
 ## Byte grids
 
-`bytegrid.read(input)` reads a nonempty rectangle of bytes from a line-oriented device. It returns `${'ok, grid}`, an I/O error, or a shape error (`'empty_grid`, `'empty_row`, or `'ragged_row` wrapped in an error tuple). To build a grid one row at a time, start with `bytegrid.new()` and keep the grid returned by each `bytegrid.add_row(grid, binary)`. Rows are immutable binaries indexed by an integer map.
+`bytegrid.read(input)` reads a nonempty rectangle of bytes from a line-oriented device. It returns `${'ok, grid}`, an I/O error, or a shape error (`'empty_grid`, `'empty_row`, or `'ragged_row` wrapped in an error tuple). To build a grid one row at a time, start with `bytegrid.new()` and keep the grid returned by each `bytegrid.add_row(grid, binary)`. A grid returned by `read` stores a flat immutable binary. The reader validates each line and joins the rows once at EOF. Lookup at either a cell ID or an (x, y) coordinate takes constant time. Repeated `add_row` calls starting from `new()` use an integer map of rows, with logarithmic row lookup and insertion. Appending to a grid returned by `read` copies its flat binary. In both cases older grid values stay usable.
 
 Coordinates start at zero in the upper left. `bytegrid.width(grid)` and `bytegrid.height(grid)` give the dimensions. Both `bytegrid.get(grid, x, y)` and `bytegrid.get(grid, cell)` return `${'ok, byte}` for a valid position and `'none` otherwise. The row-major cell ID is `y * width + x`, so it also works as an integer-map key. `bytegrid.neighbors(grid, cell)` returns in-bounds IDs in left, right, up, down order as a pair chain ending in `'end`. An invalid cell has no neighbors.
+
+## Choosing storage for a search
+
+Use a **byte grid** when each position contains a byte, such as a tree marker or elevation. Use **bitseen** for membership over a dense range of integer cell IDs (`0` through `n - 1`). It stores eight flags per byte. Start with `bitseen.new(n)`; `get(set, cell)` returns `'none` or `'true`, and `put(set, cell, value)` marks membership and returns the new set. Supply in-range cell IDs. Marking a previously clear bit copies the immutable bitmap, so frequent updates on a large sparse domain can be costly. Use an **integer map** for sparse keys or to associate a value such as a distance with each key. Use a **FIFO** for the order in which a breadth-first search visits cells. [Grid measurements](../bench/m31-grid/README.md)
 
 ## FIFO queues
 

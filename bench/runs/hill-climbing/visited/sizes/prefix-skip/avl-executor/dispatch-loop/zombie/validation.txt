@@ -1,0 +1,9 @@
+zombie amd64
+6c -FTVw -o lib/exec.6 lib/exec.c
+ok - binary-skip
+ok - binskip-target rejected
+ok - binskip-uninitialized rejected
+ok - frame re-entry matches traced dispatch through GC and yields at quanta 1..32
+all nervous regression suites passed
+passed saved bounds fixture GC stress offload 0
+passed saved bounds fixture GC stress offload 1

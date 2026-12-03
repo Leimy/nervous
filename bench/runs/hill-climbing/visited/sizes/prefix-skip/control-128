@@ -1,0 +1,144 @@
+run 128 1 baseline avl before
+elapsed 634345491 15224319
+stats: dispatches 75316, reductions 73865857 (980 per dispatch), timer wakes 0
+stats: GC 1840 collections, 0 failed; per-process live heap 100356 words last, 100356 words largest collected
+run 128 1 baseline avl after
+elapsed 597597814 14342377
+stats: dispatches 75299, reductions 73865857 (980 per dispatch), timer wakes 0
+stats: GC 1783 collections, 0 failed; per-process live heap 100964 words last, 100964 words largest collected
+run 128 1 baseline byteseen before
+elapsed 360329758 8647934
+stats: dispatches 34120, reductions 30074086 (881 per dispatch), timer wakes 0
+stats: GC 6531 collections, 0 failed; per-process live heap 5209 words last, 14351 words largest collected
+run 128 1 baseline byteseen after
+elapsed 330659266 7935841
+stats: dispatches 33593, reductions 30074086 (895 per dispatch), timer wakes 0
+stats: GC 5971 collections, 0 failed; per-process live heap 5209 words last, 14204 words largest collected
+run 128 1 baseline bitseen before
+elapsed 301032066 7224788
+stats: dispatches 34945, reductions 32575858 (932 per dispatch), timer wakes 0
+stats: GC 3697 collections, 0 failed; per-process live heap 3702 words last, 5357 words largest collected
+run 128 1 baseline bitseen after
+elapsed 290746014 6977921
+stats: dispatches 34565, reductions 32575858 (942 per dispatch), timer wakes 0
+stats: GC 2905 collections, 0 failed; per-process live heap 3710 words last, 5492 words largest collected
+run 128 2 baseline bitseen after
+elapsed 291009223 6984238
+stats: dispatches 34565, reductions 32575858 (942 per dispatch), timer wakes 0
+stats: GC 2905 collections, 0 failed; per-process live heap 3710 words last, 5492 words largest collected
+run 128 2 baseline bitseen before
+elapsed 300585860 7214078
+stats: dispatches 34945, reductions 32575858 (932 per dispatch), timer wakes 0
+stats: GC 3697 collections, 0 failed; per-process live heap 3702 words last, 5357 words largest collected
+run 128 2 baseline byteseen after
+elapsed 329760394 7914270
+stats: dispatches 33593, reductions 30074086 (895 per dispatch), timer wakes 0
+stats: GC 5971 collections, 0 failed; per-process live heap 5209 words last, 14204 words largest collected
+run 128 2 baseline byteseen before
+elapsed 359980717 8639558
+stats: dispatches 34120, reductions 30074086 (881 per dispatch), timer wakes 0
+stats: GC 6531 collections, 0 failed; per-process live heap 5209 words last, 14351 words largest collected
+run 128 2 baseline avl after
+elapsed 592450413 14218849
+stats: dispatches 75299, reductions 73865857 (980 per dispatch), timer wakes 0
+stats: GC 1783 collections, 0 failed; per-process live heap 100964 words last, 100964 words largest collected
+run 128 2 baseline avl before
+elapsed 595442653 14290663
+stats: dispatches 75316, reductions 73865857 (980 per dispatch), timer wakes 0
+stats: GC 1840 collections, 0 failed; per-process live heap 100356 words last, 100356 words largest collected
+run 128 3 baseline byteseen before
+elapsed 359648636 8631588
+stats: dispatches 34120, reductions 30074086 (881 per dispatch), timer wakes 0
+stats: GC 6531 collections, 0 failed; per-process live heap 5209 words last, 14351 words largest collected
+run 128 3 baseline byteseen after
+elapsed 330425059 7930221
+stats: dispatches 33593, reductions 30074086 (895 per dispatch), timer wakes 0
+stats: GC 5971 collections, 0 failed; per-process live heap 5209 words last, 14204 words largest collected
+run 128 3 baseline avl before
+elapsed 593347744 14240367
+stats: dispatches 75316, reductions 73865857 (980 per dispatch), timer wakes 0
+stats: GC 1840 collections, 0 failed; per-process live heap 100356 words last, 100356 words largest collected
+run 128 3 baseline avl after
+elapsed 590267670 14166464
+stats: dispatches 75299, reductions 73865857 (980 per dispatch), timer wakes 0
+stats: GC 1783 collections, 0 failed; per-process live heap 100964 words last, 100964 words largest collected
+run 128 3 baseline bitseen before
+elapsed 300695651 7216714
+stats: dispatches 34945, reductions 32575858 (932 per dispatch), timer wakes 0
+stats: GC 3697 collections, 0 failed; per-process live heap 3702 words last, 5357 words largest collected
+run 128 3 baseline bitseen after
+elapsed 290951973 6982865
+stats: dispatches 34565, reductions 32575858 (942 per dispatch), timer wakes 0
+stats: GC 2905 collections, 0 failed; per-process live heap 3710 words last, 5492 words largest collected
+run 128 4 baseline bitseen after
+elapsed 289803727 6955306
+stats: dispatches 34565, reductions 32575858 (942 per dispatch), timer wakes 0
+stats: GC 2905 collections, 0 failed; per-process live heap 3710 words last, 5492 words largest collected
+run 128 4 baseline bitseen before
+elapsed 302733312 7265610
+stats: dispatches 34945, reductions 32575858 (932 per dispatch), timer wakes 0
+stats: GC 3697 collections, 0 failed; per-process live heap 3702 words last, 5357 words largest collected
+run 128 4 baseline avl after
+elapsed 598476103 14363444
+stats: dispatches 75299, reductions 73865857 (980 per dispatch), timer wakes 0
+stats: GC 1783 collections, 0 failed; per-process live heap 100964 words last, 100964 words largest collected
+run 128 4 baseline avl before
+elapsed 601305386 14431368
+stats: dispatches 75316, reductions 73865857 (980 per dispatch), timer wakes 0
+stats: GC 1840 collections, 0 failed; per-process live heap 100356 words last, 100356 words largest collected
+run 128 4 baseline byteseen after
+elapsed 334156798 8019783
+stats: dispatches 33593, reductions 30074086 (895 per dispatch), timer wakes 0
+stats: GC 5971 collections, 0 failed; per-process live heap 5209 words last, 14204 words largest collected
+run 128 4 baseline byteseen before
+elapsed 363397415 8721560
+stats: dispatches 34120, reductions 30074086 (881 per dispatch), timer wakes 0
+stats: GC 6531 collections, 0 failed; per-process live heap 5209 words last, 14351 words largest collected
+run 128 5 baseline avl before
+elapsed 600294972 14407119
+stats: dispatches 75316, reductions 73865857 (980 per dispatch), timer wakes 0
+stats: GC 1840 collections, 0 failed; per-process live heap 100356 words last, 100356 words largest collected
+run 128 5 baseline avl after
+elapsed 596949816 14326835
+stats: dispatches 75299, reductions 73865857 (980 per dispatch), timer wakes 0
+stats: GC 1783 collections, 0 failed; per-process live heap 100964 words last, 100964 words largest collected
+run 128 5 baseline bitseen before
+elapsed 304354598 7304527
+stats: dispatches 34945, reductions 32575858 (932 per dispatch), timer wakes 0
+stats: GC 3697 collections, 0 failed; per-process live heap 3702 words last, 5357 words largest collected
+run 128 5 baseline bitseen after
+elapsed 293694715 7048691
+stats: dispatches 34565, reductions 32575858 (942 per dispatch), timer wakes 0
+stats: GC 2905 collections, 0 failed; per-process live heap 3710 words last, 5492 words largest collected
+run 128 5 baseline byteseen before
+elapsed 362715876 8705203
+stats: dispatches 34120, reductions 30074086 (881 per dispatch), timer wakes 0
+stats: GC 6531 collections, 0 failed; per-process live heap 5209 words last, 14351 words largest collected
+run 128 5 baseline byteseen after
+elapsed 333027467 7992678
+stats: dispatches 33593, reductions 30074086 (895 per dispatch), timer wakes 0
+stats: GC 5971 collections, 0 failed; per-process live heap 5209 words last, 14204 words largest collected
+run 128 6 baseline byteseen after
+elapsed 334014089 8016358
+stats: dispatches 33593, reductions 30074086 (895 per dispatch), timer wakes 0
+stats: GC 5971 collections, 0 failed; per-process live heap 5209 words last, 14204 words largest collected
+run 128 6 baseline byteseen before
+elapsed 362625418 8703032
+stats: dispatches 34120, reductions 30074086 (881 per dispatch), timer wakes 0
+stats: GC 6531 collections, 0 failed; per-process live heap 5209 words last, 14351 words largest collected
+run 128 6 baseline bitseen after
+elapsed 293422340 7042154
+stats: dispatches 34565, reductions 32575858 (942 per dispatch), timer wakes 0
+stats: GC 2905 collections, 0 failed; per-process live heap 3710 words last, 5492 words largest collected
+run 128 6 baseline bitseen before
+elapsed 303834475 7292044
+stats: dispatches 34945, reductions 32575858 (932 per dispatch), timer wakes 0
+stats: GC 3697 collections, 0 failed; per-process live heap 3702 words last, 5357 words largest collected
+run 128 6 baseline avl after
+elapsed 597364190 14336780
+stats: dispatches 75299, reductions 73865857 (980 per dispatch), timer wakes 0
+stats: GC 1783 collections, 0 failed; per-process live heap 100964 words last, 100964 words largest collected
+run 128 6 baseline avl before
+elapsed 599818808 14395692
+stats: dispatches 75316, reductions 73865857 (980 per dispatch), timer wakes 0
+stats: GC 1840 collections, 0 failed; per-process live heap 100356 words last, 100356 words largest collected

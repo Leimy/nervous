@@ -246,7 +246,7 @@ patchtests(NvFunc *f, int start, int end, int target)
 			i->c = target;
 			break;
 		/* D077: the binary matching ops keep their fail target elsewhere. */
-		case Obintestbinary: case Obinintget:
+		case Obintestbinary: case Obinskip: case Obinintget:
 			i->b = target;
 			break;
 		case Obinend:

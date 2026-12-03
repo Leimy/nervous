@@ -1,0 +1,16 @@
+#!/bin/rc
+# In new scratch: old source tree, changed source tree, parent Hill Climbing study, this study.
+rfork e
+if(! ~ $#* 4) exit 'expected before source, after source, Hill Climbing study and skip study'
+old=$1
+new=$2
+parent=$3
+study=$4
+here=`{pwd}
+mkdir before after config || exit scratch
+@{cd before && rc $parent/visited/build.rc $old $parent $parent/visited &&
+    cmp modules.sha1 $study/before-modules.sha1} || exit before-build
+for(f in build.rc profile.h probe.awk timer.awk fixture.awk) cp $parent/$f config/ || exit config
+awk '$2=="hill.in"{print} $2=="avl.nvb"{print $1 "\thill.nvb"}' $study/after-modules.sha1 >config/hashes || exit hashes
+@{cd after && rc $parent/visited/build.rc $new $here/config $parent/visited &&
+    cmp modules.sha1 $study/after-modules.sha1} || exit after-build

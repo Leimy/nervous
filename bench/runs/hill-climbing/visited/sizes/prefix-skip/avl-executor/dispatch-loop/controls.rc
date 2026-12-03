@@ -1,0 +1,34 @@
+#!/bin/rc
+# Start in scratch after the parent study has built before/ and after/.
+rfork e
+old=$1
+new=$2
+study=$3
+for(pair in oldexec stock){
+    obj=$new/lib/exec.7
+    if(~ $pair oldexec) obj=$old/lib/exec.7
+    rc $study/link.rc $new $obj $pair || exit link
+}
+cmp stock after/baseline || exit baseline
+for(v in tail outline frame){
+    if(~ $v frame)
+        awk -f $study/frame.awk $new/lib/exec.c >frame.c || exit candidate
+    if(! ~ $v frame)
+        awk -v 'variant='^$v -f $study/candidates.awk $new/lib/exec.c >$v.c || exit candidate
+    7c -FTVw -I$new/lib -o $v.7 $v.c &&
+        rc $study/link.rc $new $v.7 $v || exit compile
+}
+rc $study/timing.rc screen 4 oldexec stock tail outline || exit screen
+dispatchgap=''
+dispatchreg=0
+dispatchspill=0
+dispatchinside=0
+dispatchbudget=128
+rc $study/placements.rc $new $study || exit cross
+dispatchspill=1
+rc $study/link.rc $new $old/lib/exec.7 old-res ./layout7l &&
+    rc $study/link.rc $new $new/lib/exec.7 new-res ./layout7l || exit residency
+dispatchspill=0
+rc $study/timing.rc recovery 10 oldexec new-res frame old-res stock || exit recovery
+rc $study/align.rc $new $old $study || exit addresses
+rc $study/packed.rc packed 6 stock frame || exit packed
