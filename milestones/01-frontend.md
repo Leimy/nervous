@@ -9,7 +9,7 @@ Parse the smallest useful Nervous source subset into a stable, inspectable AST.
 - `../docs/semantics.md`
 - `../docs/decisions.md`
 
-Consult parsing and syntax sections of `../nervous_design.md` only when the compact documents do not answer a question.
+Consult parsing and syntax sections of `../docs/history/nervous_design.md` only when the compact documents do not answer a question.
 
 ## Initial source subset
 

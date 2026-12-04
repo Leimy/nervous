@@ -490,7 +490,7 @@ Reading this with the repeats in hand, not just one sample:
 
 ## M09-T05: latency isolation on expensive terms (R3 preparation)
 
-`REVIEW-impressions.md`'s third isolation leg, now in R3's scope, asks whether one process's expensive term operations can stall everyone else. `bench/latency.c` (`mk benchmarks` builds it as `bench/latency`) takes the first numbers. Measurement only: no mechanism or default changes.
+`../docs/history/REVIEW-impressions.md`'s third isolation leg, now in R3's scope, asks whether one process's expensive term operations can stall everyone else. `bench/latency.c` (`mk benchmarks` builds it as `bench/latency`) takes the first numbers. Measurement only: no mechanism or default changes.
 
 ```text
 mk benchmarks

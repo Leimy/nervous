@@ -4,7 +4,7 @@
 >
 > Several items in the open-question list below have since been settled or narrowed:
 >
-> - D105 settles finite binary64. The wider-precision question remains open. [Numeric contract](semantics.md#floating-point)
+> - D105 settles finite binary64. The wider-precision question remains open. [Numeric contract](../semantics.md#floating-point)
 
 > - 64-bit term tagging: D061.
 > - Atom table and limits: D062 (`NvLimits.maxatom`).

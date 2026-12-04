@@ -1,13 +1,6 @@
 # Nervous Design Document
 
-**NOTE:** This document is deprecated and kept only as historical reference. The normative sources are in `docs/`:
-
-- `semantics.md`: the language contract as implemented.
-- `decisions.md`: numbered decision records (D001-D079).
-- `bytecode.md`: instruction set, verification rules, and VM semantics.
-- `format.md`: the canonical formatting contract.
-
-`architecture.md` gives a non-normative overview. This file's Parts I, III and IV were also split verbatim into non-normative rationale files: `language-semantics.md`, `runtime.md`, `distribution.md`, `language-philosophy.md`, and `future-work.md` (see `docs/README.md`). When this document or those split files conflict with the normative sources, the normative sources win. Do not copy a rule from here without checking its decision status in `docs/decisions.md`.
+Original language and runtime proposal. The [documentation index](../README.md#normative) identifies the current contracts. [Historical documents](README.md) index the proposals by topic.
 
 ---
 

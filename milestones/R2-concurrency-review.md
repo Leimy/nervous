@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Adversarially review completed milestones 05 and 06 before GC changes value ownership and before more term kinds expand message copying. Milestone 05's independent reviews and clean-gate follow-ups are complete; their persistent entries include R2-F01 through R2-F13 in `../docs/review-findings.md`. The formal R2 gate becomes active after milestone 06 so timer ownership and message/deadline races are reviewed together with the established process invariants. Use `../docs/review-05.md` as the completed process baseline and record all new formal-R2 findings in the persistent ledger.
+Adversarially review completed milestones 05 and 06 before GC changes value ownership and before more term kinds expand message copying. Milestone 05's independent reviews and clean-gate follow-ups are complete; their persistent entries include R2-F01 through R2-F13 in `../docs/review-findings.md`. The formal R2 gate becomes active after milestone 06 so timer ownership and message/deadline races are reviewed together with the established process invariants. Use `../docs/history/review-05.md` as the completed process baseline and record all new formal-R2 findings in the persistent ledger.
 
 ## Adversarial questions
 

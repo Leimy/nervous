@@ -14,7 +14,7 @@ This is a required gate before process opcodes or source-level concurrency expan
 - Are register initialization, pattern failure edges, and tentative bindings sound at every join?
 - Do parser, formatter, compiler, bytecode, and VM agree on one syntax and semantic contract?
 - Can one command run every accepted regression suite, or can old milestones silently regress?
-- Which statements in `nervous_design.md` are superseded and likely to mislead contributors?
+- Which statements in `../docs/history/nervous_design.md` are superseded and likely to mislead contributors?
 
 ## Required work
 

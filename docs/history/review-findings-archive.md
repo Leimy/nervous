@@ -1,10 +1,10 @@
 # Closed Review Findings Archive
 
 This file holds findings from review gates that are fully closed and will not
-reopen. Nothing here is deleted, only relocated out of `review-findings.md` to
+reopen. Nothing here is deleted, only relocated out of `../review-findings.md` to
 keep that ledger short for agents doing ongoing work. States and severity
-rules are defined in `review-findings.md` and `COORDINATION.md`. Do not copy
-entries back into `review-findings.md`; if a genuinely new defect touches the
+rules are defined in `../review-findings.md` and `../../COORDINATION.md`. Do not copy
+entries back into `../review-findings.md`; if a genuinely new defect touches the
 same area, give it a fresh ID in the ledger that owns the gate that is
 currently active.
 

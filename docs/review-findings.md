@@ -2,7 +2,7 @@
 
 This ledger persists review concerns across status rewrites. A finding is closed only by a fix with evidence or a written argument showing it is not a defect. Deferral requires a destination milestone and owner. Review gates apply the severity rules in `COORDINATION.md`.
 
-Findings from a gate whose milestone state is permanently `complete` are relocated to `review-findings-archive.md` to keep this file short; a section left here as a short pointer means the gate is closed for good. Read the archive only when investigating a regression in already-closed work.
+Findings from a gate whose milestone state is permanently `complete` are relocated to `history/review-findings-archive.md` to keep this file short; a section left here as a short pointer means the gate is closed for good. Read the archive only when investigating a regression in already-closed work.
 
 States:
 
@@ -16,11 +16,11 @@ deferred
 
 ## R1 - Foundation consolidation
 
-Gate complete. All 14 findings (R1-F01 through R1-F14) are closed; full table in `review-findings-archive.md`.
+Gate complete. All 14 findings (R1-F01 through R1-F14) are closed; full table in `history/review-findings-archive.md`.
 
 ## R2 - Concurrency and lifecycle
 
-Gate complete. Findings R2-F01 through R2-F23 (14 pre-gate, 6 from the formal gate, 3 post-gate defects found by `examples/sieve.nv` and `examples/ring.nv` at scale) are closed. M10-T02 closed the last deferred finding, R2-F16, by enforcing the runtime duration limit and testing its boundary. Full table in `review-findings-archive.md`. Defects found in R2's area from here on take fresh IDs under R3 once that gate opens, or a `post-R2` prefix if found before it does.
+Gate complete. Findings R2-F01 through R2-F23 (14 pre-gate, 6 from the formal gate, 3 post-gate defects found by `examples/sieve.nv` and `examples/ring.nv` at scale) are closed. M10-T02 closed the last deferred finding, R2-F16, by enforcing the runtime duration limit and testing its boundary. Full table in `history/review-findings-archive.md`. Defects found in R2's area from here on take fresh IDs under R3 once that gate opens, or a `post-R2` prefix if found before it does.
 
 ## Post-R2 safety preflight
 

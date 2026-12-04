@@ -4,7 +4,7 @@ This file holds completed `STATUS.md` ledger rows that will never change again:
 milestones 00 through 07 and reviews R1 and R2, all in the `complete` state,
 their released task rows, the full milestone-08 and CLI-T01 narrative (first
 section below), and condensed session narrative for work whose
-durable record lives in `docs/decisions.md` and `docs/review-findings-archive.md`. Nothing here is deleted, only relocated out of
+durable record lives in `docs/decisions.md` and `review-findings-archive.md`. Nothing here is deleted, only relocated out of
 `STATUS.md` to keep the file every task must read short. Read it only for
 audit trail or when a specific old task ID or acceptance summary is needed;
 ordinary forward work never needs it, since `STATUS.md`'s milestone ledger
@@ -168,7 +168,7 @@ Milestone 08's required tests and exit criterion (`milestones/08-memory.md`) are
 
 ## Condensed session narrative (milestones 06, 07, R2, and post-R2 work)
 
-Milestones 06 and 07 were each settled as decisions first and then implemented by one coordinator in a single coherent pass rather than split across workers; both were user-confirmed by `rc tests/run.rc`. R2-T01 ran four read-only investigators in parallel (lifecycle/state, mailbox/messages, timers/deadlines, fairness/limits) against `milestones/R2-concurrency-review.md`; every claim was re-verified against source before entering the ledger; the milestone-06 "safe by inspection" deferral turned out half wrong and became R2-F15. Full findings: `docs/review-findings-archive.md`.
+Milestones 06 and 07 were each settled as decisions first and then implemented by one coordinator in a single coherent pass rather than split across workers; both were user-confirmed by `rc tests/run.rc`. R2-T01 ran four read-only investigators in parallel (lifecycle/state, mailbox/messages, timers/deadlines, fairness/limits) against `milestones/R2-concurrency-review.md`; every claim was re-verified against source before entering the ledger; the milestone-06 "safe by inspection" deferral turned out half wrong and became R2-F15. Full findings: `review-findings-archive.md`.
 
 Surface syntax v3 (D058) landed as a frontend pass outside the milestone sequence: `fn name(patterns) { }` clause declarations, keyword process forms, `if`, `==`/`!=`; previous syntax survives only as the `-A`/`-F` compat input.
 

@@ -12,30 +12,4 @@ The earlier prime example uses an application-specific protocol. The prime pool 
 
 With one scheduler per VM and chunks of 1,000 candidates, counting through 250,000 took a median 1.999 seconds with one worker and 1.541 seconds with two on the measured arm64/amd64 LAN. In the separate M23 recovery run, an arm64 worker completed the interrupted amd64 worker's assignment and the coordinator returned the correct total. [M22 timings](../bench/runs/m22-persistent-connections/lan-summary.md) · [M23 LAN journals](../bench/runs/m23-configurable-pool/lan-proof.txt)
 
-## Design notes for future work
-
-Sections 40 and 41 below preserve the original design proposal. Forwarding arbitrary PID values, an unrestricted term codec and process migration remain future work. Section numbers refer to the original language design. [Design decisions](decisions.md)
-
-## 40. Distribution
-
-Local and remote messaging share the same syntax and semantics:
-
-```text
-pid ! message;
-```
-
-Wire representations must not expose local atom IDs, pointers, scheduler identity, or native struct layout.
-
-Rolling upgrades are made practical by keeping dispatch exact (Section 4) and pushing payload evolution into map/record field extraction (Section 7); see "Decoding Is Not Dispatch" there for the full argument.
-
----
-
-## 41. Process Migration Across Machines
-
-Network process migration is not a v1 promise.
-
-A suspended process is largely language-controlled state and may eventually be serializable.
-
-External resources such as sockets, file descriptors, and OS handles are non-migratable capabilities unless explicitly recreated, renegotiated, delegated, or abandoned.
-
-Stable PID identity across migration may eventually require forwarding or routing semantics.
+Open design questions include authenticated node transport, forwarding arbitrary PIDs and network process migration. [Open questions](questions.md#later) · [Original distribution proposal](history/distribution.md)

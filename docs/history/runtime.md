@@ -2,7 +2,7 @@
 
 > **Not normative.** This file is Part III of the deprecated `nervous_design.md`, split out for readability; section numbers are the original ones, and "Section N" references below 32 point into `language-semantics.md`. It records the intended 9front runtime direction. What is actually built and settled is in `docs/decisions.md` (D059 run queue, D061-D075 memory and collection) and `STATUS.md`'s implementation map; those win on any conflict. As of M10-T01 Sections 32-35 are implemented as D081-D090 record them: `nervous -p N` runs N `rfork` scheduler procs under one global lock, a process is owned by the scheduler that spawned it until an idle scheduler steals it from a backlog, a message wake returns a process to its owner's queue, and idle schedulers park on a shared semaphore as described in Section 35. Section 34's "hazard-pointer-like or generation-based ownership" turned out to be unnecessary: an `owner` index written under the lock, plus an `oncpu` bit so a wake cannot enqueue a process still finishing its quantum, is the whole mechanism. Section 33's "may begin on the current scheduler's run queue" is the rule. The collector (Section 36) is a per-process Cheney copier with optional off-process collection (D063, D074, D075), and Section 37's copy-on-send is exactly what makes cross-scheduler messaging one shared-memory append. The accepted M10 lock split uses owner-local shards for local scheduling, receive and GC. M15–M16 implement helper-backed message I/O and external drivers (D095–D100).
 
-> Ordinary actor delivery now uses the recipient shard. [Current protection map](sharding.md)
+> Ordinary actor delivery now uses the recipient shard. [Current protection map](../sharding.md)
 
 ## 32. Multicore Scheduling
 

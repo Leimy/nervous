@@ -1,6 +1,6 @@
 # Milestone 05 Adversarial Review Handoff
 
-This is the compact handoff for an independent review of milestone 05. The first external review was received in `/tmp/nervous-review.txt` and dispositioned as R1-F11 through R1-F14 (now in `docs/review-findings-archive.md`, R1 is a permanently closed gate), R2-F04 through R2-F07, and R3-F01 (both still in `docs/review-findings.md`). STATUS is authoritative for which fixes still await execution. Read this after `README.md`, `COORDINATION.md`, and `STATUS.md`. The long `nervous_design.md` is historical context, not the normative contract; use `docs/semantics.md`, decisions D035-D048, and the milestone document when they differ.
+This is the compact handoff for an independent review of milestone 05. The first external review was received in `/tmp/nervous-review.txt` and dispositioned as R1-F11 through R1-F14 (now in `review-findings-archive.md`, R1 is a permanently closed gate), R2-F04 through R2-F07, and R3-F01 (both still in `docs/review-findings.md`). STATUS is authoritative for which fixes still await execution. Read this after `README.md`, `COORDINATION.md`, and `STATUS.md`. The long `nervous_design.md` is historical context, not the normative contract; use `docs/semantics.md`, decisions D035-D048, and the milestone document when they differ.
 
 ## Review state
 
