@@ -12,7 +12,7 @@ Required tests and exit criterion (below) are reconciled against the accepted su
 
 **`gcoffload` default: 0 (never off-process), D075.** M08-T04d found a real, repeatable crossover -- off-process collection hurts the tail at a 50000-word live set and helps at 500000 words -- bracketed, not located, so no positive default is supported by current evidence; every workload this tree exercises today has a far smaller live set than even the "hurts" bracket. `NvGcsweepcap = 8` (idle-sweep launch cap) stays unmeasured and explicitly provisional; nothing measured so far exercised the sweep path under real load. `-o words`/`$nervous_gcoffload` (`cmd/nervous/main.c`) expose the threshold to anyone who needs it, without changing this default.
 
-Milestone 09 (Binaries) and the mandatory R3 review are next, in that order; see `../STATUS.md`'s Resumption checklist. Neither is started or assigned.
+Milestone 09 (Binaries) and the mandatory R3 review are next, in that order; see the [M08 handoff](../docs/history/STATUS-archive.md#milestone-08-detail-moved-from-statusmd-at-the-m09-t04-checkpoint). Neither is started or assigned.
 
 ## Planned continuation (historical; all items below are done)
 
