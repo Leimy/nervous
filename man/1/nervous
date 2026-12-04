@@ -583,7 +583,7 @@ to execute the quoted command with one pipe endpoint on descriptors 0 and 1.
 It posts the opposite endpoint under the given name.
 Each open acquires a reference to that same endpoint.
 Removing the name drops the registry's reference.
-See the project README for the disposable /srv version.
+See examples/README.md for the disposable /srv version.
 .PP
 Format and compile:
 .IP

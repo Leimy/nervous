@@ -12,7 +12,7 @@ fn main(output) {
 }
 ```
 
-Run this entry with `./nervous -O -L lib -r answers.nv main`. The `-O` flag supplies the stdout device as `output`. Append `>answers.txt` to send the two lines to a file. The CLI prints the return value on stderr. An entry that also reads stdin takes `main(input, output)` and runs with `-I -O`. [Standard input and output](../README.md#standard-input-and-output)
+Run this entry with `./nervous -O -L lib -r answers.nv main`. The `-O` flag supplies the stdout device as `output`. Append `>answers.txt` to send the two lines to a file. The CLI prints the return value on stderr. An entry that also reads stdin takes `main(input, output)` and runs with `-I -O`. [Standard input and output](../examples/README.md#standard-input-and-output)
 
 Arguments are consumed left to right from a chain of `${value, rest}` pairs terminated by `'end`. For example, `fmt.bytes("%x%%", ${255, 'end})` returns `${'ok, "ff%"}`.
 

@@ -1,6 +1,6 @@
 # Early Semantic Contract
 
-This is the compact normative contract for the initial implementation sequence; `decisions.md` records the reasoning behind each rule and wins on any conflict. Long-form rationale is in the non-normative design files split from `../nervous_design.md` (`language-semantics.md` and its siblings; see `README.md` in this directory), whose examples use superseded syntax.
+This is the compact normative contract for the initial implementation sequence; `decisions.md` records the reasoning behind each rule and wins on any conflict. The [original language rationale](history/language-semantics.md) records the early design.
 
 ## Values in the early subset
 
@@ -160,7 +160,7 @@ With `-D`, the entry receives a file-service PID after the optional stream PIDs.
 
 With `-P`, the entry receives the port-service PID after any stdin, stdout and file-service PIDs and before ordinary arguments. An actor calls `port.open_port(ports, path, args)` with a binary path and a tuple of binary arguments. On success it receives `${'ok, driver, ref}`. It can share the driver PID for packet calls. The opening actor receives one `${'port_exit, ref, status}` while it lives, even on immediate exit. The empty status binary indicates success. A nonempty binary carries the native failure text. See [D100](decisions.md#d100---actor-opened-drivers-and-exit-delivery).
 
-With `-U fd` under `-r` or `-X`, the entry receives one shareable device PID for an inherited read/write descriptor. The peer follows any stdin, stdout, files and ports PIDs and precedes ordinary arguments, regardless of flag order. Reads and writes use the same message protocol and 1–4096 byte request bounds as the standard-stream devices. One request can be outstanding across both directions. Overlapping requests fault the sender with `io_busy`. `io.ioclose(peer)` retires the device; other holders of the underlying pipe endpoint can keep it open. The CLI displays the successful root result on stderr. [Run a duplex peer from rc](../README.md#talking-to-one-peer-over-a-pipe)
+With `-U fd` under `-r` or `-X`, the entry receives one shareable device PID for an inherited read/write descriptor. The peer follows any stdin, stdout, files and ports PIDs and precedes ordinary arguments, regardless of flag order. Reads and writes use the same message protocol and 1–4096 byte request bounds as the standard-stream devices. One request can be outstanding across both directions. Overlapping requests fault the sender with `io_busy`. `io.ioclose(peer)` retires the device; other holders of the underlying pipe endpoint can keep it open. The CLI displays the successful root result on stderr. [Run a duplex peer from rc](../examples/README.md#talking-to-one-peer-over-a-pipe)
 
 For source modules, place `import name;` before the first function, mark public functions with `export fn`, and qualify external calls as `name.function(args)`. See [D098 and D099](decisions.md) for compile-time linking and framed port messages.
 

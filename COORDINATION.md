@@ -37,6 +37,7 @@ Only the coordinator edits these integration surfaces unless an assignment expli
 
 - `README.md`;
 - `STATUS.md`;
+- `docs/history/README.md`;
 - `COORDINATION.md`;
 - root and shared `mkfile` files;
 - `docs/decisions.md`;
@@ -81,7 +82,7 @@ The assignee changes no status directly unless assigned ownership of `STATUS.md`
 
 ## Dependency and parallelism policy
 
-Milestones are integrated in the order listed in `README.md`. Work from a later milestone may begin early only when:
+Milestones are integrated in the order recorded in the [milestone ledger](STATUS.md#milestone-ledger). Work from a later milestone may begin early only when:
 
 - its interfaces are already settled;
 - its write set does not overlap active work;
@@ -118,9 +119,6 @@ Read:
 - COORDINATION.md
 - <milestone document>
 - <specific compact docs or source files>
-
-Do not read nervous_design.md unless a named question cannot be answered
-from the compact documents. If you read it, report the relevant section.
 
 Exclusive write set:
 - <canonical absolute paths or directories>
@@ -204,12 +202,4 @@ Do not ask a second agent to blindly merge two complete file rewrites.
 
 ## Context economy
 
-Agents should not load the long design document by default. The normal context packet is:
-
-1. `README.md`;
-2. `COORDINATION.md`;
-3. the assigned milestone file;
-4. referenced sections of `docs/semantics.md`, `docs/decisions.md`, and `docs/questions.md`;
-5. only the source files in or immediately adjacent to the assignment.
-
-When compact documents conflict with `nervous_design.md`, stop and ask the coordinator. Do not guess which is newer.
+The normal packet is the root README, this coordination guide, the assigned milestone, the relevant sections of the semantics, decisions and questions documents, and the source adjacent to the assignment. Use the [documentation index](docs/README.md#normative) to locate the authoritative contract. Use [history](docs/history/README.md) to trace an earlier proposal or checkpoint. Establish current behavior from contracts, implementation and acceptance evidence.

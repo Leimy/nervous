@@ -6,6 +6,61 @@ M28 demonstrates local one-for-one supervision with a remote observer. [Experime
 
 Keep examples small and assign each to the earliest milestone that can execute it. Each one should demonstrate a stated runtime goal, not just syntax; the comment at the top of the file says which goal and what output to expect.
 
+## Streams and duplex peers
+
+### Standard input and output
+
+The shell connects stdin and stdout with pipes or file redirection. For source runs (`-r`) and saved bytecode runs (`-X`), `-I` and `-O` give the entry actor device PIDs for those streams. Both flags stand alone. To pass one read/write descriptor, use `-U` followed by its number. With no other services or arguments, the launcher calls the entry as shown below.
+
+| Flags | Entry called | Where the CLI prints the returned value |
+|---|---|---|
+| None | `main()` | stdout |
+| `-I` | `main(input)` | stdout |
+| `-O` | `main(output)` | stderr |
+| `-I -O` | `main(input, output)` | stderr |
+| `-U fd` | `main(peer)` | stderr |
+
+The caller chooses the devices. Actors can pass their PIDs to workers. For example, this rc command lets Dusty Shed read from a file and write just the two labeled answers to another:
+
+```rc
+./nervous -I -O -L lib -r examples/dusty_shed.nv main <day1.in >answers.txt
+```
+
+Here `<day1.in` supplies stdin and `>answers.txt` captures stdout. Dusty Shed writes the answer bytes with `fmt.write(output, ...)` and returns `'ok`, which the CLI displays on stderr. The built-ins `print(value)` and `eprint(value)` display a term directly on host stdout and stderr without a device argument. An explicit `print` in this example would also go into `answers.txt`. [Formatted output](../docs/formatted-output.md)
+
+### Talking to one peer over a pipe
+
+Use `-U fd` to give an actor one device PID for both directions of an inherited read/write descriptor. In rc, this command connects descriptor 3 on each side to opposite ends of one pipe:
+
+```rc
+@{echo ping >[1=3]; read <[0=3]} |[3=3] ./nervous -U 3 -L lib -r examples/pipe_peer.nv main
+```
+
+The left side writes `ping` and reads `pong` back on fd 3. The peer example reads one line with `lines.readline`, closes the reader, then writes `pong` with `io.iowriteall` on the same duplex device. The request can arrive over several writes. The left side displays the reply on stdout. Nervous reports its return value `'ok` on stderr. Use `-I -O` for a filter that reads from one stream and writes to another. [Pipe peer source](pipe_peer.nv)
+
+### Publishing a peer in /srv
+
+`srv -e` runs its first argument as an rc command. It creates one pipe, connects the command's fd 0 and fd 1 to the same end, and posts the other end under the supplied service name. Nervous uses `-U 0` to read and write through fd 0. Keep diagnostics on stderr because anything written to stdout also reaches the client.
+
+Run this from the project root on 9front. The outer block holds a lease on a fresh service directory. The inner shell binds it over its own `/srv`, so the example can always use the name `nervous-ping`.
+
+```rc
+<[4]/srv/clone {
+    board=`{read <[0=4]}
+    <[4=]@{
+        rfork n || exit namespace
+        bind -c /srv/$board /srv || exit bind
+        srv -e 'exec ./nervous -U 0 -L lib -r examples/pipe_peer.nv main' nervous-ping || exit post
+        <>[3]/srv/nervous-ping {
+            echo ping >[1=3]
+            read <[0=3]
+        }
+    }
+}
+```
+
+The client opens the name once for reading and writing and receives `pong`. The actor's return value `'ok` goes to stderr. When the outer block ends, fd 4 closes and 9front drops the posting. Other opens of the same name share the posted endpoint, so independent clients could consume one another's replies. Mounting a service requires a peer that speaks 9P. [Regression](../tests/io/srv-peer.rc) · [srv(3)](https://man.aiju.de/3/srv) · [srv(4)](https://man.aiju.de/4/srv)
+
 ## Puzzle input and collections
 
 From the project root, run the 2021 Day 1 Sonar Sweep example on the published sample:
