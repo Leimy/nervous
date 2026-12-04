@@ -67,6 +67,23 @@ Run from the project root with the forest map on standard input.
 
 `main` counts grid-aligned squares. `part2` counts squares at every angle by rotating a candidate side (dx, dy) to (−dy, dx) and looking up the other two trees. Each entry returns one integer. To save the program use `./nervous -L lib -c examples/foggy_forest.nv >forest.nvb`, then run `./nervous -I -X forest.nvb part2 <input`. [Puzzle](https://adventofcode.com/2026/day/3) · [Source](foggy_forest.nv)
 
+### 2026 Day 4 · Perilous Pier
+
+`main` finds the shortest repeating printer program for each line and sums the lengths. `part2` joins the lines in input order and finds one program for the entire barcode. For a candidate length `k`, positions one or more multiples of `k` apart share a printer instruction. All known colors in that slot must agree. A `?` leaves the slot unconstrained, and the final repetition may end partway through.
+
+Run these from the project root. Each published sample returns `16`. Use `<input4` to run either entry on your own barcode.
+
+```rc
+./nervous -I -L lib -r examples/perilous_pier.nv main <tests/puzzles/pier1.in
+./nervous -I -L lib -r examples/perilous_pier.nv part2 <tests/puzzles/pier2.in
+./nervous -L lib -c examples/perilous_pier.nv >/tmp/pier-$pid.nvb
+./nervous -I -X /tmp/pier-$pid.nvb main <tests/puzzles/pier1.in
+./nervous -I -X /tmp/pier-$pid.nvb part2 <tests/puzzles/pier2.in
+rm /tmp/pier-$pid.nvb
+```
+
+[Solution](perilous_pier.nv) · [Puzzle](https://adventofcode.com/2026/day/4)
+
 ### 2022 Day 12 · Hill Climbing Algorithm
 
 ```rc

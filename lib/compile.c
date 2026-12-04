@@ -935,6 +935,69 @@ compilesend(Fcomp *f, Expr *e)
 	return d;
 }
 
+/* Pending branches use their target slot as a list link until the label is known. */
+static void
+patchcond(Fcomp *f, int pc, int target)
+{
+	NvInsn *in;
+	int *link;
+
+	while(pc >= 0){
+		in = &f->func->insn[pc];
+		link = in->op == Ojump ? &in->a : &in->c;
+		pc = *link;
+		*link = target;
+	}
+}
+
+/* True falls through. Comparisons have a known false edge; other operands
+ * need a false-atom check on the edge where the true-atom test missed. */
+static int
+compilecond(Fcomp *f, Expr *e, int *onfalse, int *onatom)
+{
+	int op, left, right, pc, env, src, ktrue;
+
+	if(e->kind == Ebinary && strcmp(e->text, "and") == 0){
+		if(compilecond(f, e->left, onfalse, onatom) < 0)
+			return -1;
+		env = f->nbind;
+		if(compilecond(f, e->right, onfalse, onatom) < 0)
+			return -1;
+		trimenv(f, env);
+		return 0;
+	}
+	op = e->kind == Ebinary ? orderop(e->text) : -1;
+	if(op >= 0)
+		op = Otestlt + (op-Olt);
+	else if(e->kind == Ebinary && (strcmp(e->text, "==") == 0 || strcmp(e->text, "!=") == 0))
+		op = Otesteq;
+	else{
+		src = compileexpr(f, e, 0);
+		ktrue = constant(f->compiler, Katom, 0, "true");
+		if(src < 0 || ktrue < 0)
+			return -1;
+		*onatom = emit(f, Otestatom, src, ktrue, *onatom);
+		return *onatom < 0 ? -1 : 0;
+	}
+	left = compileexpr(f, e->left, 0);
+	if(left < 0)
+		return -1;
+	right = compileexpr(f, e->right, 0);
+	if(right < 0)
+		return -1;
+	pc = emit(f, op, left, right, *onfalse);
+	if(pc < 0)
+		return -1;
+	if(op == Otesteq && strcmp(e->text, "!=") == 0){
+		f->func->insn[pc].c = f->func->ninsn+1;
+		pc = emit(f, Ojump, *onfalse, 0, 0);
+		if(pc < 0)
+			return -1;
+	}
+	*onfalse = pc;
+	return 0;
+}
+
 /*
  * D058: `if` is sugar over the boolean atoms. The condition must be
  * exactly 'true or 'false; anything else faults match_fail, so no
@@ -945,35 +1008,15 @@ compilesend(Fcomp *f, Expr *e)
 static int
 compileif(Fcomp *f, Expr *e, int tail)
 {
-	int src, dst, ktrue, kfalse, kok, reason, env, comparison, test, body, jthen, jelse;
-	int op, left, right, invert;
-	Expr *cond;
+	int dst, kfalse, kok, reason, env, body, jthen, jelse;
+	int onfalse, onatom, onbad, src, next;
 
-	src = -1;
-	cond = e->left;
-	op = cond->kind == Ebinary ? orderop(cond->text) : -1;
-	comparison = op >= 0 || (cond->kind == Ebinary &&
-		(strcmp(cond->text, "==") == 0 || strcmp(cond->text, "!=") == 0));
-	invert = comparison && strcmp(cond->text, "!=") == 0;
-	if(comparison){
-		left = compileexpr(f, cond->left, 0);
-		if(left < 0) return -1;
-		right = compileexpr(f, cond->right, 0);
-		if(right < 0) return -1;
-		test = emit(f, op < 0 ? Otesteq : Otestlt + (op-Olt), left, right, 0);
-		/* testeq jumps on mismatch. For != that edge enters the then arm. */
-		if(test >= 0 && invert){
-			f->func->insn[test].c = f->func->ninsn+1;
-			test = emit(f, Ojump, 0, 0, 0);
-		}
-	}else{
-		src = compileexpr(f, cond, 0);
-		ktrue = constant(f->compiler, Katom, 0, "true");
-		if(src < 0 || ktrue < 0) return -1;
-		test = emit(f, Otestatom, src, ktrue, 0);
-	}
+	onfalse = onatom = onbad = -1;
+	if(compilecond(f, e->left, &onfalse, &onatom) < 0)
+		return -1;
 	dst = newreg(f, e);
-	if(test < 0 || dst < 0) return -1;
+	if(dst < 0)
+		return -1;
 	env = f->nbind;
 	/*
 	 * Both branches inherit the if's tail position. A branch that
@@ -992,16 +1035,25 @@ compileif(Fcomp *f, Expr *e, int tail)
 			return -1;
 	}
 	trimenv(f, env);
-	if(invert)
-		f->func->insn[test].a = f->func->ninsn;
-	else
-		f->func->insn[test].c = f->func->ninsn;
-	if(!comparison){
+	if(onatom >= 0){
 		kfalse = constant(f->compiler, Katom, 0, "false");
 		if(kfalse < 0) return -1;
-		test = emit(f, Otestatom, src, kfalse, 0);
-		if(test < 0) return -1;
+		/* Each miss carries its own source register. A valid false value
+		 * joins the comparison exits; a non-boolean goes to match_fail. */
+		while(onatom >= 0){
+			src = f->func->insn[onatom].a;
+			next = f->func->insn[onatom].c;
+			f->func->insn[onatom].c = f->func->ninsn;
+			onbad = emit(f, Otestatom, src, kfalse, onbad);
+			if(onbad < 0) return -1;
+			if(next >= 0){
+				onfalse = emit(f, Ojump, onfalse, 0, 0);
+				if(onfalse < 0) return -1;
+			}
+			onatom = next;
+		}
 	}
+	patchcond(f, onfalse, f->func->ninsn);
 	jelse = -1;
 	if(e->list != nil){
 		body = compileexpr(f, e->list->expr, tail);
@@ -1016,12 +1068,12 @@ compileif(Fcomp *f, Expr *e, int tail)
 		body = dst;
 	}
 	trimenv(f, env);
-	if(!comparison){
+	if(onbad >= 0){
 		if(body != Rnone){
 			jelse = emit(f, Ojump, 0, 0, 0);
 			if(jelse < 0) return -1;
 		}
-		f->func->insn[test].c = f->func->ninsn;
+		patchcond(f, onbad, f->func->ninsn);
 		reason = constant(f->compiler, Katom, 0, "match_fail");
 		if(reason < 0 || emit(f, Ofail, reason, 0, 0) < 0)
 			return -1;

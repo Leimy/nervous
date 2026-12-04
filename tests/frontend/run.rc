@@ -185,6 +185,19 @@ awk '/^func / { name=$2; n=0; order=0; equality=0 }
      END { if(seen!=8) exit 1 }' $tmp/bc || fail comparison-if-branches
 faulted comparison-if-nonbool comparison-if.nv nonbool match_fail
 faulted comparison-if-badorder comparison-if.nv badorder badarith
+rejected if-and-rhs-scope -c if-and-scope.nv if-and-scope.err
+ran if-and if-and.nv main if-and.out
+awk '/^func /{on=$2=="compare"}
+    on && /: test(lt|le|eq) /{n++}
+    on && /: (testatom|lt|le) /{exit 1}
+    END{if(n!=3)exit 1}' $tmp/bc || fail if-and-branches
+for(entry in bad_left bad_middle bad_right evaluated_fault){
+    reason=match_fail
+    if(~ $entry evaluated_fault) reason=divide_by_zero
+    faulted if-and-$entry if-and.nv $entry $reason
+    $bin -X $tmp/bc $entry >$tmp/out >[2=1]
+    if(! ~ $status *run || ! cmp -s $tmp/want $tmp/out) fail if-and-$entry-bytecode
+}
 ran arithmetic-loop arithmetic-loop.nv main arithmetic-loop.out
 faulted arithmetic-loop-divzero arithmetic-loop.nv zero_divisor divide_by_zero
 faulted arithmetic-loop-remzero arithmetic-loop.nv zero_remainder divide_by_zero

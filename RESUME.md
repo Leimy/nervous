@@ -10,7 +10,9 @@ Verified early-exit loops are enabled. On limb, prime-count through 250,000 took
 
 With zero hoisted, the divisor search accounted for about 127 ms of a 156 ms prime count on limb. A budgeted C-local loop control took 60 ms on the same bytecode with identical scheduler accounting. [Attribution, native Erlang comparison and JIT criteria](bench/runs/prime-counted-loops/post-hoist-profile/README.md)
 
-The actor-backed line reader and the current puzzle examples passed the aggregate regression suite on limb (arm64) and zombie (amd64). Dusty Shed and both parts of Fulminating Farmland run from source and saved bytecode. The amd64 checkpoint also exercised the 16 KiB buffered line from saved bytecode under forced GC. [Puzzle commands](examples/README.md#puzzle-input-and-collections)
+The actor-backed line reader and the puzzle examples available at that checkpoint passed the aggregate regression suite on limb (arm64) and zombie (amd64). Dusty Shed and both parts of Fulminating Farmland run from source and saved bytecode. The amd64 checkpoint also exercised the 16 KiB buffered line from saved bytecode under forced GC. [Puzzle commands](examples/README.md#puzzle-input-and-collections)
+
+Both published Perilous Pier samples passed the puzzle suite on limb (arm64) from source and saved bytecode. [Day 4 commands](examples/README.md#2026-day-4--perilous-pier)
 
 The compiler retains immediate integer literals used in equality conditions on a recursive loop path. The prime-count median fell from 185 to 169 ms on limb and from 410 to 370 ms on zombie. Native Erlang on the Mac took 27.13 ms in the same measurement session. [Paired timings, variability and reproduction](bench/runs/prime-counted-loops/condition-constants/README.md)
 

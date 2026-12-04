@@ -113,4 +113,15 @@ for(i in `{awk '{print NR}' $cases}){
         check_sample foggy_forest $tmp/forest.nvb $tmp/forest.in $counts(2) part2 || exit $status
 }
 echo ok - Foggy Forest, all 10 aligned and 8 any-angle samples from source and saved bytecode
+$bin -L $root/lib -c $root/examples/perilous_pier.nv >$tmp/pier.nvb || exit pier-compile
+check_sample perilous_pier $tmp/pier.nvb $root/tests/puzzles/pier1.in 16 main || exit $status
+check_sample perilous_pier $tmp/pier.nvb $root/tests/puzzles/pier2.in 16 part2 || exit $status
+# Both published answers are 16. This input distinguishes resetting from continuing.
+echo 'r
+?
+r
+b' >$tmp/pier-split.in
+check_sample perilous_pier $tmp/pier.nvb $tmp/pier-split.in 4 main || exit $status
+check_sample perilous_pier $tmp/pier.nvb $tmp/pier-split.in 2 part2 || exit $status
+echo ok - Perilous Pier parts 1 and 2 from source and saved bytecode
 exit ''

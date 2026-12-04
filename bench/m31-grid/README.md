@@ -25,3 +25,7 @@ rc $root/bench/m31-grid/run.rc $root
 ```
 
 The runner builds native timer and diagnostic executables, compiles both solvers with each grid representation, verifies every answer, and records elapsed time, ticks, reductions, collections and sampled profiles. Its row-map overlay is private to the control compile. Run `python3 audit.py` beside the archived host directories to verify and summarize the recorded experiment. [Runner](run.rc) · [Control library](rowmap.nv) · [Audit](audit.py)
+
+The [native Erlang comparison](erlang/README.md) measures prepared-grid traversal, bounds and corner checks separately, with refreshed prime and parity controls.
+
+Compiling conjunctions in `if` conditions to direct branches reduced matched Foggy Forest search time by 20.3% on limb. [Compiler change and Erlang control](and-branches/README.md)

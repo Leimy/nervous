@@ -1,0 +1,74 @@
+// Advent of Code 2026, Day 4. Each printer slot can hold one color.
+import lines;
+
+fn color($r) { 'true }
+fn color($o) { 'true }
+fn color($y) { 'true }
+fn color($g) { 'true }
+fn color($b) { 'true }
+fn color($v) { 'true }
+fn color($?) { 'true }
+fn color(_) { 'false }
+
+fn length_checked(row, i) {
+    match row {
+        <<_:i/binary, c:8, _/binary>> => if color(c) { length_checked(row, i + 1) } else { 'invalid };
+        _ => i
+    }
+}
+
+// Follow the positions printed by a single instruction. A question mark
+// leaves the remembered color alone, even between two known positions.
+fn stripe(_, n, _, i, _) when i >= n { 'true }
+fn stripe(row, n, k, i, known) {
+    <<_:i/binary, c:8, _/binary>> = row;
+    if c == $? { stripe(row, n, k, i + k, known) }
+    else if known == $? or c == known { stripe(row, n, k, i + k, c) }
+    else { 'false }
+}
+
+fn fits(_, _, k, slot) when slot == k { 'true }
+fn fits(row, n, k, slot) {
+    if stripe(row, n, k, slot, $?) { fits(row, n, k, slot + 1) } else { 'false }
+}
+fn shortest(_, n, k) when k == n { n }
+fn shortest(row, n, k) {
+    if fits(row, n, k, 0) { k } else { shortest(row, n, k + 1) }
+}
+
+fn solve(reader, total) {
+    match lines.readline(reader) {
+        'eof => total;
+        ${'ok, row} => match length_checked(row, 0) {
+            'invalid => ${'error, 'invalid_color};
+            0 => ${'error, 'empty_barcode};
+            n => solve(reader, total + shortest(row, n, 1))
+        };
+        err => err
+    }
+}
+fn main(input) {
+    reader = lines.open(input);
+    result = solve(reader, 0);
+    lines.close(reader);
+    result
+}
+
+// The printer keeps its place across line breaks in Part 2.
+fn forward('end, rows) { rows }
+fn forward(${row, rest}, rows) { forward(rest, ${row, rows}) }
+
+fn whole(cursor, rows, n) {
+    match lines.next(cursor) {
+        'eof => if n == 0 { ${'error, 'empty_barcode} }
+            else { shortest(binary_join(forward(rows, 'end)), n, 1) };
+        ${'ok, row, rest} => match length_checked(row, 0) {
+            'invalid => ${'error, 'invalid_color};
+            0 => whole(rest, rows, n);
+            size => whole(rest, ${row, rows}, n + size)
+        };
+        err => err
+    }
+}
+
+fn part2(input) { whole(lines.reader(input), 'end, 0) }
