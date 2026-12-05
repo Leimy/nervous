@@ -124,4 +124,14 @@ b' >$tmp/pier-split.in
 check_sample perilous_pier $tmp/pier.nvb $tmp/pier-split.in 4 main || exit $status
 check_sample perilous_pier $tmp/pier.nvb $tmp/pier-split.in 2 part2 || exit $status
 echo ok - Perilous Pier parts 1 and 2 from source and saved bytecode
+$bin -L $root/lib -c $root/examples/rhythmic_factory.nv >$tmp/factory.nvb || exit factory-compile
+check_sample rhythmic_factory $tmp/factory.nvb $root/tests/puzzles/factory.in 4268 main || exit $status
+# Duplicate buttons and paths must still count each display only once.
+echo '[1] [1]' >$tmp/duplicate.in
+check_sample rhythmic_factory $tmp/factory.nvb $tmp/duplicate.in 123 main || exit $status
+check_sample rhythmic_factory $tmp/factory.nvb $root/tests/puzzles/factory.in 35332647 part2 || exit $status
+# 9999 fits. Appending another digit or displaying 10000 leaves it unchanged.
+echo '[9999] [10000] [*2]' >$tmp/factory-limit.in
+check_sample rhythmic_factory $tmp/factory.nvb $tmp/factory-limit.in 9999 part2 || exit $status
+echo ok - Rhythmic Factory parts 1 and 2 from source and saved bytecode
 exit ''

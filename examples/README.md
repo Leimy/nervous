@@ -139,6 +139,19 @@ rm /tmp/pier-$pid.nvb
 
 [Solution](perilous_pier.nv) · [Puzzle](https://adventofcode.com/2026/day/4)
 
+### 2026 Day 5 · Rhythmic Factory
+
+Part 1 sums the distinct numbers a microwave can display in at most three button presses. The search keeps a list of newly reached displays for each depth and an integer map of all displays seen so far. The public sample gives `4268`.
+
+Part 2 allows any number of presses on a four-digit display. A button that would display more than 9999 leaves the current value in place. The search finishes when a whole round discovers no new values. The sample sum is `35332647`.
+
+```rc
+./nervous -I -L lib -r examples/rhythmic_factory.nv main <tests/puzzles/factory.in
+./nervous -I -L lib -r examples/rhythmic_factory.nv part2 <tests/puzzles/factory.in
+```
+
+[Solution](rhythmic_factory.nv) · [Puzzle](https://adventofcode.com/2026/day/5)
+
 ### 2022 Day 12 · Hill Climbing Algorithm
 
 ```rc

@@ -1,0 +1,109 @@
+// Advent of Code 2026, Day 5. Each distinct display is a search state.
+import byteparse;
+import decimal;
+import fmt;
+import intmap;
+import lines;
+
+// In four-digit mode, 10000 represents every result too large to display.
+// Stop accumulating as soon as the value crosses the limit.
+fn capped(_, acc) when acc >= 10000 { 10000 }
+fn capped(<<>>, acc) { acc }
+fn capped(<<c:8, rest/binary>>, acc) { capped(rest, acc * 10 + c - $0) }
+
+fn number(bytes, 'bounded) { capped(bytes, 0) }
+fn number(bytes, 'open) {
+    ${'ok, n} = decimal.parse(bytes);
+    n
+}
+
+fn display(n) {
+    ${'ok, bytes} = fmt.bytes("%d", ${n, 'end});
+    bytes
+}
+
+fn button("[bksp]", _) { 'backspace }
+fn button("[oct]", _) { 'octal }
+fn button(<<91:8, rest/binary>>, mode) {
+    ${'ok, body, <<>>} = byteparse.split_once(rest, "]");
+    match body {
+        <<$*:8, digits/binary>> => ${'multiply, number(digits, mode)};
+        <<$/:8, digits/binary>> => ${'divide, number(digits, mode)};
+        _ => match byteparse.split_once(body, "->") {
+            ${'ok, from, to} => ${'replace, from, to};
+            'none => ${'append, body}
+        }
+    }
+}
+
+fn buttons('end, _) { [] }
+fn buttons(${word, rest}, mode) { [button(word, mode) | buttons(rest, mode)] }
+
+fn replace(bytes, from, to) {
+    match byteparse.split_once(bytes, from) {
+        'none => bytes;
+        ${'ok, prefix, suffix} => {
+            tail = replace(suffix, from, to);
+            <<prefix/binary, to/binary, tail/binary>>
+        }
+    }
+}
+
+fn octal(n) when n < 8 { n }
+fn octal(n) { octal(n / 8) * 10 + n % 8 }
+
+fn press('backspace, n, _) { n / 10 }
+fn press('octal, n, _) { octal(n) }
+fn press(${'multiply, k}, n, _) { n * k }
+fn press(${'divide, k}, n, _) { n / k }
+fn press(${'replace, from, to}, n, mode) { number(replace(display(n), from, to), mode) }
+fn press(${'append, digits}, 0, mode) { number(digits, mode) }
+fn press(${'append, digits}, n, mode) {
+    prefix = display(n);
+    number(<<prefix/binary, digits/binary>>, mode)
+}
+
+// A display first seen at this depth has the most presses left to spend.
+fn record(n, 'bounded, state) when n >= 10000 { state }
+fn record(n, _, state) {
+    ${seen, next, total} = state;
+    match intmap.get(seen, n) {
+        'none => ${intmap.put(seen, n, 'true), [n | next], total + n};
+        _ => state
+    }
+}
+
+fn visit([], _, _, state) { state }
+fn visit([key | rest], n, mode, state) {
+    value = press(key, n, mode);
+    visit(rest, n, mode, record(value, mode, state))
+}
+
+fn expand([], _, _, state) { state }
+fn expand([n | rest], keys, mode, state) {
+    expand(rest, keys, mode, visit(keys, n, mode, state))
+}
+
+fn remaining('unlimited) { 'unlimited }
+fn remaining(depth) { depth - 1 }
+
+fn search(0, _, _, _, _, total) { total }
+fn search(_, [], _, _, _, total) { total }
+fn search(depth, frontier, keys, mode, seen, total) {
+    ${visited, next, sum} = expand(frontier, keys, mode, ${seen, [], total});
+    search(remaining(depth), next, keys, mode, visited, sum)
+}
+
+fn solve(input, depth, mode) {
+    match lines.next(lines.reader(input)) {
+        ${'ok, row, _} => {
+            keys = buttons(byteparse.fields(row), mode);
+            search(depth, [0], keys, mode, intmap.put(intmap.new(), 0, 'true), 0)
+        };
+        'eof => ${'error, 'missing_buttons};
+        err => err
+    }
+}
+
+fn main(input) { solve(input, 3, 'open) }
+fn part2(input) { solve(input, 'unlimited, 'bounded) }
