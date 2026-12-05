@@ -1,6 +1,23 @@
 # Collections in Nervous
 
-Use a tuple for a fixed group of values, a binary for bytes, and the `intmap` library for lookup by signed integer key. These are immutable values. A common variable-length sequence is a chain of pairs such as `${head, tail}` terminated by an atom such as `'end`. The program chooses its terminator and traverses the chain by pattern matching. Dusty Shed uses this representation for a bounded ranking of three IDs.
+Use a list for a variable-length sequence, a tuple for a fixed group, a binary for bytes, and `intmap` for lookup by signed integer key. Existing libraries also use chains of two-element tuples with an explicit terminator, including the FIFO representation below.
+
+## Lists
+
+```nv
+import lists;
+
+fn main() {
+    tail = [2, 3];
+    xs = [1 | tail];
+    [first | rest] = xs;
+    ${first, rest, lists.reverse(xs)}
+}
+```
+
+This returns `${1, [2, 3], [3, 2, 1]}`. Prepending takes constant time and retains the original tail. Reversal takes linear time. `[x, y]` matches exactly two elements, while `[x, y | _]` accepts more. `is_list(x)` works in guards and returns true for the empty list. Local actors can send lists and pass them as spawn arguments.
+
+For chunks of bytes, `binary_join(["ab", "", "c"])` returns the binary `"abc"`. The older pair-chain input remains supported. Perilous Pier prepends each line, reverses once, and joins the chunks at EOF. [Day 4 solver](../examples/perilous_pier.nv)
 
 ## Integer maps
 

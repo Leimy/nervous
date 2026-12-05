@@ -14,7 +14,7 @@ Actor monitors, static source modules, message-based file and TCP I/O, and super
 
 ## Collections and examples
 
-M31 is the latest accepted numbered milestone. Loaded byte grids use one immutable row-major binary. Incrementally built grids share rows through an integer map. The API and traversal results agree across representations. The native suites passed on limb (arm64) and zombie (amd64). [Collection contracts](collections.md) · [M31 acceptance](../milestones/31-grid-collections.md)
+M32 implements proper lists and list patterns in the language, REPL and symbolic bytecode. M31 introduced flat byte grids. [List acceptance](../milestones/32-lists.md) Loaded byte grids use one immutable row-major binary. Incrementally built grids share rows through an integer map. The API and traversal results agree across representations. The native suites passed on limb (arm64) and zombie (amd64). [Collection contracts](collections.md) · [M31 acceptance](../milestones/31-grid-collections.md)
 
 Both published Perilous Pier samples passed the puzzle suite on limb from source and saved bytecode. [Day 4 example](../examples/README.md#2026-day-4--perilous-pier)
 

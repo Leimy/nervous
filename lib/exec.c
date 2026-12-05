@@ -501,13 +501,16 @@ binappneed(NvExec *e, NvInsn *in, uvlong *space)
 
 /* Validate the immutable chain before reserving its one output object. */
 static char *
-binjoinneed(NvTerm chain, vlong *bytes, uvlong *space)
+binjoinneed(NvTerm chain, vlong *bytes, uvlong *space, uvlong *visits, uvlong max)
 {
 	NvTerm part;
 	uvlong total, len;
+	int kind;
 
+	kind = nvtermkind(chain) == Vlist ? Vlist : Vtuple;
 	total = 0;
-	while(nvtermkind(chain) == Vtuple && nvtuplelen(chain) == 2){
+	while(nvtermkind(chain) == kind && nvtuplelen(chain) == 2){
+		if(kind == Vlist && ++*visits > max && max != 0) return "system_limit";
 		part = nvtupleelem(chain, 0);
 		if(nvtermkind(part) != Vbin)
 			return "bad_binary";
@@ -517,7 +520,7 @@ binjoinneed(NvTerm chain, vlong *bytes, uvlong *space)
 		total += len;
 		chain = nvtupleelem(chain, 1);
 	}
-	if(nvtermkind(chain) != Vatom || chain != nvatomlookup("end"))
+	if(kind == Vlist ? (nvtermkind(chain) != Vlist || nvtuplelen(chain) != 0) : chain != nvatomlookup("end"))
 		return "bad_binary";
 	*space = nvbinwords(total);
 	*bytes = total;
@@ -536,7 +539,7 @@ prepare(NvExec *e, NvInsn *in, vlong *integer, int *real, char *err, int nerr)
 	NvHeap *h;
 	NvConst *k;
 	NvTerm t, *r;
-	uvlong space, charge, newsp, limit;
+	uvlong space, charge, newsp, limit, visits;
 	ulong cap;
 	vlong v;
 	char *why;
@@ -549,10 +552,17 @@ prepare(NvExec *e, NvInsn *in, vlong *integer, int *real, char *err, int nerr)
 		snprint(err,nerr, retry == 2 ? "system_limit" : "out_of_memory");
 		return -1;
 	}
-	space = charge = 0;
+	space = charge = visits = 0;
 	active = 0;
 	why = nil;
 	switch(in->op){
+	case Olistnil:
+		space = 1;
+		break;
+	case Ocons:
+		if(nvtermkind(curregs(e)[in->c]) != Vlist) why = "bad_list";
+		else space = 3;
+		break;
 	case Otuple:
 		space = 1+in->c;
 		break;
@@ -605,7 +615,7 @@ prepare(NvExec *e, NvInsn *in, vlong *integer, int *real, char *err, int nerr)
 		break;
 	/* D079: binary sizes come from operand registers, read here. */
 	case Obinjoin:
-		why = binjoinneed(curregs(e)[in->b], integer, &space);
+		why = binjoinneed(curregs(e)[in->b], integer, &space, &visits, e->work.max);
 		break;
 	case Obinalloc:
 		space = 2;
@@ -659,8 +669,10 @@ prepare(NvExec *e, NvInsn *in, vlong *integer, int *real, char *err, int nerr)
 	fits = e->nstack <= limit && h->words <= limit-e->nstack && charge <= limit-e->nstack-h->words;
 	fits = fits && h->cur != nil && space <= h->cur->cap-h->cur->top &&
 		h->words <= h->cur->cap && charge <= h->cur->cap-h->words;
-	if(fits && (!e->gcstress || retry == 1))
+	if(fits && (!e->gcstress || retry == 1)){
+		e->work.count += visits;
 		return 0;
+	}
 	if(retry == 1){
 		snprint(err,nerr,"system_limit");
 		return -1;
@@ -982,6 +994,20 @@ run(NvExec *e, uvlong quantum)
 			regs[insn->a] = v; setpc(e, pc+1); break;
 		case Omove:
 			regs[insn->a] = regs[insn->b]; setpc(e, pc+1); break;
+		case Olistnil: case Ocons:
+			v = insn->op == Olistnil ? nvlist(&e->heap,NvNil,NvNil) :
+				nvlist(&e->heap,regs[insn->b],regs[insn->c]);
+			if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
+			regs[insn->a] = v; setpc(e, pc+1); break;
+		case Otestlist:
+			v = regs[insn->a];
+			setpc(e, nvtermkind(v) == Vlist && nvtuplelen(v) == insn->b ? pc+1 : insn->c);
+			break;
+		case Olistget:
+			v = regs[insn->b];
+			if(nvtermkind(v) != Vlist || nvtuplelen(v) != 2) return fault(e,"bad_list");
+			regs[insn->a] = nvtupleelem(v, insn->c);
+			setpc(e, pc+1); break;
 		case Otuple:
 			/* D061: no depth check here any more -- copy/equal/print own it. */
 			v = nvtuple(&e->heap, regs+insn->b, insn->c);
@@ -1225,7 +1251,7 @@ run(NvExec *e, uvlong quantum)
 			v = nvbin(&e->heap, nil, ir);
 			if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
 			bbytes = nvbinbytes(v);
-			for(arg = regs[insn->b]; nvtermkind(arg) == Vtuple; arg = nvtupleelem(arg, 1)){
+			for(arg = regs[insn->b]; (nvtermkind(arg) == Vtuple || nvtermkind(arg) == Vlist) && nvtuplelen(arg) == 2; arg = nvtupleelem(arg, 1)){
 				bsubj = nvtupleelem(arg, 0);
 				blen = nvbinlen(bsubj);
 				memmove(bbytes, nvbinbytes(bsubj), blen);

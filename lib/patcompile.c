@@ -180,9 +180,10 @@ convert(NvPattern *p, Expr *e, char *err, int nerr)
 		p->kind = Patom;
 		p->name = strdup(e->text);
 		break;
-	case Etuple:
-		p->kind = Ptuple;
-		n = count(e->list);
+	case Elist: case Etuple:
+		p->kind = e->kind == Elist ? Plist : Ptuple;
+		p->opentail = e->kind == Elist && e->right != nil;
+		n = count(e->list) + p->opentail;
 		p->elem = mallocz(n*sizeof *p->elem, 1);
 		if(n != 0 && p->elem == nil)
 			break;
@@ -192,6 +193,10 @@ convert(NvPattern *p, Expr *e, char *err, int nerr)
 				patternclear(p);
 				return -1;
 			}
+		if(p->opentail && convert(&p->elem[i], e->right, err, nerr) < 0){
+			patternclear(p);
+			return -1;
+		}
 		return 0;
 	case Ebinagg:
 		return convertbin(p, e, err, nerr);

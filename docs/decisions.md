@@ -863,3 +863,9 @@ A fifth argument to `port_service.start` or `start_events` selects a per-dispatc
 ## D105 - Finite binary64 terms
 
 Float arithmetic uses binary64 when either operand is a float. Integer division retains D007 semantics. Equality and matching preserve numeric kind, while ordering compares a mixed pair without rounding away integer precision. Floats are immutable two-word heap objects with opaque payloads. Exact bit encodings carry them through saved bytecode and the distributed codec. [Full contract](semantics.md#floating-point)
+
+## D106 - Proper lists and the traversal budget
+
+A list is an immutable sequence with two shapes, empty and a head plus a list tail. Source construction evaluates each head left to right, then the explicit tail. A non-list tail faults with `bad_list`. Prepending shares its tail on the same heap. Quoted strings continue to denote binaries.
+
+A list cell has a dedicated boxed kind. An empty cell occupies one word and a nonempty cell occupies three. The collector traces both fields. Local message delivery and spawn copy the sequence across the process boundary. Equality, printing and copying advance through the spine iteratively. Visiting an element increases term depth, while visiting the next cell charges traversal work at the same depth. Message copies use the existing mailbox and message word budgets. The D080 visit ceiling applies to equality, printing, spawn argument and result copying. List-based binary joins also charge for each cell. [Collection examples](collections.md#lists) · [Bytecode](bytecode.md#list-instructions)

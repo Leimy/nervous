@@ -12,7 +12,7 @@ enum {
 static int
 kindok(int k)
 {
-	return k == Vint || k == Vatom || k == Vtuple || k == Vpid || k == Vref || k == Vbin || k == Vfloat;
+	return k == Vint || k == Vatom || k == Vtuple || k == Vpid || k == Vref || k == Vbin || k == Vfloat || k == Vlist;
 }
 
 /* D078: a binary integer segment's width is a compile-time byte count. */
@@ -101,13 +101,21 @@ verifyinsn(NvModule *m, NvFunc *f, int pc, NvInsn *i, char *err, int nerr)
 	case Otesteq:
 		if(!regok(f,i->a) || !regok(f,i->b) || !targetok(f,i->c)) return bad(err,nerr,f,pc,"bad testeq operand");
 		break;
+	case Otestlist:
+		if(!regok(f,i->a) || (i->b != 0 && i->b != 2) || !targetok(f,i->c))
+			return bad(err,nerr,f,pc,"bad testlist operand");
+		break;
+	case Olistget:
+		if(!regok(f,i->a) || !regok(f,i->b) || (i->c != 0 && i->c != 1))
+			return bad(err,nerr,f,pc,"bad listget operand");
+		break;
 	case Otestarity:
 		if(!regok(f,i->a) || i->b < 0 || !targetok(f,i->c)) return bad(err,nerr,f,pc,"bad testarity operand");
 		break;
 	case Ogetelem:
 		if(!regok(f,i->a) || !regok(f,i->b) || i->c < 0) return bad(err,nerr,f,pc,"bad getelem operand");
 		break;
-	case Oadd: case Osub: case Omul: case Odiv: case Orem:
+	case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
 		if(!regok(f,i->a) || !regok(f,i->b) || !regok(f,i->c)) return bad(err,nerr,f,pc,"bad integer operation register");
 		break;
@@ -155,8 +163,8 @@ verifyinsn(NvModule *m, NvFunc *f, int pc, NvInsn *i, char *err, int nerr)
 	case Oistype:
 		if(!regok(f,i->a) || !regok(f,i->b) || !kindok(i->c)) return bad(err,nerr,f,pc,"bad istype operand");
 		break;
-	case Obinalloc:
-		if(!regok(f,i->a)) return bad(err,nerr,f,pc,"bad binalloc register");
+	case Olistnil: case Obinalloc:
+		if(!regok(f,i->a)) return bad(err,nerr,f,pc,i->op == Olistnil ? "bad listnil register" : "bad binalloc register");
 		break;
 	case Obinappint:
 		if(!regok(f,i->a) || !regok(f,i->b) || !regok(f,i->c) ||
@@ -204,8 +212,8 @@ guardop(int op)
 	switch(op){
 	case Oloadk: case Ofloatbits: case Obitsfloat: case Omove: case Otuple: case Ojump:
 	case Otestlt: case Otestle: case Otestgt: case Otestge:
-	case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestarity:
-	case Ogetelem: case Oadd: case Osub: case Omul: case Odiv: case Orem:
+	case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestlist: case Otestarity:
+	case Olistnil: case Olistget: case Ogetelem: case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
 	case Ofail: case Onop: case Oistype: case Oguardend:
 		return 1;
@@ -296,7 +304,7 @@ verifyguards(NvFunc *f, char *err, int nerr)
 			fall = i->op == Orecvwaitdeadline;
 			break;
 		case Otestlt: case Otestle: case Otestgt: case Otestge:
-		case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestarity:
+		case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestlist: case Otestarity:
 		case Obinbinget:
 			if(guardedge(f, pc, i->c, out, region, err, nerr) < 0)
 				goto fail;
@@ -372,16 +380,16 @@ checkreads(NvFunc *f, int pc, NvInsn *i, ulong *s, char *err, int nerr)
 		return readreg(f, pc, s, i->c, err, nerr);
 	case Otailcall:
 		return readreg(f, pc, s, i->b, err, nerr);
-	case Oreturn: case Otestatom: case Otestint: case Otestfloat: case Otestarity: case Oexit:
+	case Oreturn: case Otestatom: case Otestint: case Otestfloat: case Otestlist: case Otestarity: case Oexit:
 		return readreg(f, pc, s, i->a, err, nerr);
 	case Otestlt: case Otestle: case Otestgt: case Otestge:
 	case Otesteq:
 		if(readreg(f, pc, s, i->a, err, nerr) < 0)
 			return -1;
 		return readreg(f, pc, s, i->b, err, nerr);
-	case Odemonitor: case Omonitor: case Ogetelem: case Oistype:
+	case Odemonitor: case Omonitor: case Olistget: case Ogetelem: case Oistype:
 		return readreg(f, pc, s, i->b, err, nerr);
-	case Oadd: case Osub: case Omul: case Odiv: case Orem:
+	case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
 	case Osend:
 		if(readreg(f, pc, s, i->b, err, nerr) < 0)
@@ -421,12 +429,12 @@ transfer(NvInsn *i, ulong *s)
 		for(j = 1; j <= i->b; j++)
 			setreg(s, j);
 		break;
-	case Oloadk: case Ofloatbits: case Obitsfloat: case Omove: case Otuple: case Ocall: case Ocallregs: case Ogetelem:
-	case Oadd: case Osub: case Omul: case Odiv: case Orem:
+	case Oloadk: case Ofloatbits: case Obitsfloat: case Omove: case Otuple: case Ocall: case Ocallregs: case Olistget: case Ogetelem:
+	case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
 	case Odemonitor: case Omonitor: case Oself: case Omakeref: case Osend: case Ospawn: case Ospawnmonitor: case Oprint: case Oeprint:
 	case Oistype: case Obinjoin:
-	case Obinalloc: case Obinappint: case Obinappbin: case Obinappend:
+	case Olistnil: case Obinalloc: case Obinappint: case Obinappbin: case Obinappend:
 	case Obinintget: case Obinbinget: case Obinremget:
 		setreg(s, i->a);
 		break;
@@ -517,7 +525,7 @@ verifyflow(NvFunc *f, int nargs, char *err, int nerr)
 			fall = 0;
 			break;
 		case Otestlt: case Otestle: case Otestgt: case Otestge:
-		case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestarity:
+		case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestlist: case Otestarity:
 			edge(f, i->c, out, in, seen, queued, queue, &qt, &nq);
 			break;
 		/*

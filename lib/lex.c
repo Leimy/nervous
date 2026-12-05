@@ -364,6 +364,9 @@ lexnext(Lexer *l)
 		if(peek(l) == '='){ get(l); return tok(l, Tge, line, col); }
 		return tok(l, Tgt, line, col);
 	case '.': if(!l->compat) return tok(l, Tdot, line, col); break;
+	case '[': return tok(l, Tlbracket, line, col);
+	case ']': return tok(l, Trbracket, line, col);
+	case '|': return tok(l, Tbar, line, col);
 	case '{': return tok(l, Tlbrace, line, col);
 	case '}': return tok(l, Trbrace, line, col);
 	case '(': return tok(l, Tlparen, line, col);
@@ -398,7 +401,7 @@ tokname(int k)
 		"and", "or", "not", "when",
 		"<<", ">>",
 		"{", "}", "(", ")", ",", ";", ":", "=>", "=", "!", "==", "!=", "<", "<=", ">", ">=",
-		"+", "-", "*", "/", "%", "${", "#{", "comment", ".", "string", "float",
+		"+", "-", "*", "/", "%", "${", "#{", "comment", ".", "string", "[", "]", "|", "float",
 	};
 	if(k == Tbad) return "invalid token";
 	if(k < 0 || k >= nelem(n)) return "token";

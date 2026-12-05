@@ -194,6 +194,15 @@ match(NvHeap *h, NvPattern *p, NvTerm v, NvBindings *b)
 		return nvtermkind(v) == Vint && nvtermint(v) == p->ival;
 	case Patom:
 		return nvtermkind(v) == Vatom && strcmp(nvtermatom(v), p->name) == 0;
+	case Plist:
+		if(nvtermkind(v) != Vlist) return 0;
+		for(i = 0; i < p->n-p->opentail; i++){
+			if(nvtuplelen(v) == 0) return 0;
+			r = match(h, &p->elem[i], nvtupleelem(v, 0), b);
+			if(r <= 0) return r;
+			v = nvtupleelem(v, 1);
+		}
+		return p->opentail ? match(h, &p->elem[i], v, b) : nvtuplelen(v) == 0;
 	case Ptuple:
 		if(nvtermkind(v) != Vtuple || nvtuplelen(v) != p->n)
 			return 0;

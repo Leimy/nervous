@@ -241,7 +241,7 @@ patchtests(NvFunc *f, int start, int end, int target)
 	for(pc = start; pc < end; pc++){
 		i = &f->insn[pc];
 		switch(i->op){
-		case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestarity:
+		case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestlist: case Otestarity:
 		case Obinbinget:
 			i->c = target;
 			break;
@@ -677,6 +677,7 @@ typetest(char *name)
 	if(strcmp(name, "is_float") == 0) return Vfloat;
 	if(strcmp(name, "is_int") == 0) return Vint;
 	if(strcmp(name, "is_atom") == 0) return Vatom;
+	if(strcmp(name, "is_list") == 0) return Vlist;
 	if(strcmp(name, "is_tuple") == 0) return Vtuple;
 	if(strcmp(name, "is_pid") == 0) return Vpid;
 	if(strcmp(name, "is_ref") == 0) return Vref;
@@ -842,6 +843,10 @@ guardok(Fcomp *f, Expr *e)
 	switch(e->kind){
 	case Efloat: case Eint: case Eatom: case Evar:
 		return 0;
+	case Elist:
+		if(e->right != nil && guardok(f, e->right) < 0)
+			return -1;
+		/* fall through */
 	case Etuple:
 		for(x = e->list; x != nil; x = x->next)
 			if(guardok(f, x->expr) < 0)
@@ -1272,6 +1277,24 @@ compileexpr(Fcomp *f, Expr *e, int tail)
 	case Evar:
 		r = findbind(f, e->text);
 		return r >= 0 ? r : seterr(f, e, "unbound variable");
+	case Elist:
+		/* Evaluate heads and the explicit tail in source order, then prepend. */
+		if(compilelist(f, e->list, &first, &count, e) < 0) return -1;
+		d = newreg(f, e);
+		if(d < 0) return -1;
+		if(e->right != nil){
+			r = compileexpr(f, e->right, 0);
+			if(r < 0) return -1;
+		}else{
+			if(emit(f, Olistnil, d, 0, 0) < 0) return -1;
+			r = d;
+		}
+		while(count > 0){
+			count--;
+			if(emit(f, Ocons, d, first+count, r) < 0) return -1;
+			r = d;
+		}
+		return d;
 	case Etuple:
 		if(compilelist(f, e->list, &first, &count, e) < 0) return -1;
 		d = newreg(f, e);

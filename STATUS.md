@@ -2,7 +2,7 @@
 
 ## Current position
 
-M31 is the latest accepted numbered milestone. Limb and zombie passed the native suites for flat-grid storage and Foggy Forest. The subsequent Day 4 puzzle suite passed on limb. [M31 acceptance](milestones/31-grid-collections.md) · [Day 4 examples](examples/README.md#2026-day-4--perilous-pier)
+M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptance](milestones/32-lists.md) · [Using lists](docs/collections.md#lists)
 
 [Resume work](RESUME.md) · [Accepted technical baseline](docs/CURRENT-STATE.md) · [Historical checkpoints and journals](docs/history/README.md)
 
@@ -38,10 +38,11 @@ M31 is the latest accepted numbered milestone. Limb and zombie passed the native
 | 29 Build queue | complete | M28 | [Two-host build and regression results](milestones/29-build-queue.md) |
 | 30 Interactive shell | complete | M29 | [Persistent actors and prompt rollback on both hosts](milestones/30-repl.md) |
 | 31 Grid collections | complete | M30 | [Foggy Forest, flat grid reads and two-host validation](milestones/31-grid-collections.md) |
+| 32 Immutable proper lists | complete | M31 | [Source, bytecode, local actor and two-host validation](milestones/32-lists.md) |
 
 ## Task ledger
 
-The ledger records no assigned successor to M31. Current measurement questions and deferred language proposals have dedicated records. [Performance work](bench/README.md#current-performance-work) · [Open questions](docs/questions.md)
+The ledger records no assigned successor to M32. Current measurement questions and deferred language proposals have dedicated records. [Performance work](bench/README.md#current-performance-work) · [Open questions](docs/questions.md)
 
 T04q’s two proposed optimizations landed in later work. Arithmetic reuses the result checked during reservation, and function constants cache their resolved targets at module setup. The original optional assignment remains in the [checkpoint journal](docs/history/STATUS-journal.md#t04q-duplicate-interpreter-work-planned-optional-deferred-not-a-t04c-dependency). [Arithmetic measurements](bench/runs/arith-preflight/limb.txt) · [Call-target measurements](bench/runs/call-targets/limb.txt)
 

@@ -9,10 +9,11 @@ The implemented subset contains:
 - checked 64-bit integers and finite binary64 floats (D007, D061, D105);
 - interned atoms (D062);
 - exact tuples, written `${a, b}`;
+- immutable proper lists, written `[]`, `[a, b]` or `[head | tail]` (D106);
 - binaries, written `<<...>>` (milestone 09, D076-D079; see "Binaries" below);
 - opaque PIDs and Refs (D038).
 
-Lists, maps, closures, `@` whole-value binding, transparent forwarding of arbitrary PIDs, links, and catch semantics are deferred.
+Maps, closures, `@` whole-value binding, transparent forwarding of arbitrary PIDs, links, and catch semantics are deferred.
 
 Remote actors are reached through local proxies. Named nodes can share a connection, register services and monitor exported actors. [Distribution](distribution.md)
 
@@ -40,11 +41,11 @@ A function clause is one lexical scope. Nested blocks do not permit shadowing or
 
 ## Matching and clauses
 
-Tuple patterns match exact shapes, as list patterns will once lists exist; a list tail pattern will be the explicit way to accept a remainder (D001). Binary patterns consume the complete binary unless they contain a final remainder segment.
+Tuple and list patterns match exact shapes. A list pattern such as `[a, b | rest]` accepts and binds the remaining list after its prefix (D001, D106). Binary patterns consume the complete binary unless they contain a final remainder segment.
 
 Clauses are ordered. Exact arity makes clauses of different tuple arities disjoint, but patterns of the same arity may overlap and retain source-order behavior.
 
-A function, `match`, or `receive` clause may carry a guard: `fn f(x) when x > 0 { ... }`, `pattern when guard => body`. The guard is evaluated after the pattern has matched and bound its variables and before the clause is selected; the clause is selected only if the guard yields exactly `'true`. A guard that yields `'false` or any non-boolean, or that faults for any reason (`badarith` on a nonnumeric operand, `divide_by_zero`, `overflow`, ...), makes the clause fail like a pattern mismatch: the next clause is tried, and in a `receive` the candidate stays in the mailbox. A guard can never terminate the process. Guard expressions are restricted to literals, variables, tuple construction, the operators, and the type tests `is_float`, `is_int`, `is_atom`, `is_tuple`, `is_pid`, `is_ref`, `is_binary`. A guard may not contain calls, bindings, blocks, `match`, `receive`, `if`, binary aggregates, or any process or I/O form; each is a compile error (D060, D079). The type tests are also ordinary expressions usable anywhere. A negative numeric literal is a pattern.
+A function, `match`, or `receive` clause may carry a guard: `fn f(x) when x > 0 { ... }`, `pattern when guard => body`. The guard is evaluated after the pattern has matched and bound its variables and before the clause is selected; the clause is selected only if the guard yields exactly `'true`. A guard that yields `'false` or any non-boolean, or that faults for any reason (`badarith` on a nonnumeric operand, `divide_by_zero`, `overflow`, ...), makes the clause fail like a pattern mismatch: the next clause is tried, and in a `receive` the candidate stays in the mailbox. A guard can never terminate the process. Guard expressions are restricted to literals, variables, tuple and list construction, the operators, and the type tests `is_float`, `is_int`, `is_atom`, `is_tuple`, `is_list`, `is_pid`, `is_ref`, `is_binary`. A guard may not contain calls, bindings, blocks, `match`, `receive`, `if`, binary aggregates, or any process or I/O form; each is a compile error (D060, D079). The type tests are also ordinary expressions usable anywhere. A negative numeric literal is a pattern.
 
 A direct failed match exits the current process abnormally.
 

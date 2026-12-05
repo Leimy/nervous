@@ -15,7 +15,7 @@ The formatter never overwrites its input. Redirect output to a new file and insp
 
 ## Spacing in Nervous source
 
-Put one space after a comma in a parameter list, call, tuple, pattern, or binary segment list. Apply the same rule inside nested expressions. Put one space on each side of binary operators, including arithmetic, comparison, `and`, `or`, and send. Use the same spacing around binding `=` and clause arrows `=>`.
+Put one space after a comma in a parameter list, call, tuple, list literal, pattern, or binary segment list. Apply the same rule inside nested expressions. Write a list tail with one space on each side of the bar, as in `[x, y | rest]`. Put one space on each side of binary operators, including arithmetic, comparison, `and`, `or`, and send. Use the same spacing around binding `=` and clause arrows `=>`.
 
 ```nv
 ${'ok, count} = intmap.get(counts, id);

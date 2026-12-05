@@ -89,6 +89,7 @@ alarm 60 rc $testroot/io/counter-client.rc $root $tmp/counter-both both || exit 
 alarm 60 rc $testroot/io/counter-client.rc $root $tmp/counter-done done || exit counter-done
 alarm 90 rc $testroot/io/counter-restart.rc $root $tmp/counter-restart || exit counter-restart
 rc $testroot/io/fmt.rc $root $tmp/fmt || exit formatted-output
+rc $testroot/process/list_terms.rc $root $tmp/lists || exit lists
 rc $testroot/puzzles/run.rc $root $tmp/puzzles || exit puzzles
 rc $testroot/queue/run.rc $root $tmp/queue || exit build-queue
 rc $testroot/repl/run.rc $root $tmp/repl || exit repl

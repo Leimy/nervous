@@ -1,0 +1,5 @@
+// Return a new spine, sharing each element with the input.
+export fn reverse(xs) { reverse_into(xs, []) }
+
+fn reverse_into([], acc) { acc }
+fn reverse_into([head | tail], acc) { reverse_into(tail, [head | acc]) }

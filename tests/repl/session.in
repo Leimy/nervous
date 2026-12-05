@@ -16,4 +16,7 @@ receive { x => x; after 0 => 'empty }
 p ! ${'add, self, 5}; 'sent
 receive { ${'count, n} => n }
 p ! 'stop
+xs = [1, 2]
+[0 | xs]
+match xs { [h | t] => t }
 :quit

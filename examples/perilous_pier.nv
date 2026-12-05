@@ -1,5 +1,6 @@
 // Advent of Code 2026, Day 4. Each printer slot can hold one color.
 import lines;
+import lists;
 
 fn color($r) { 'true }
 fn color($o) { 'true }
@@ -55,20 +56,17 @@ fn main(input) {
 }
 
 // The printer keeps its place across line breaks in Part 2.
-fn forward('end, rows) { rows }
-fn forward(${row, rest}, rows) { forward(rest, ${row, rows}) }
-
 fn whole(cursor, rows, n) {
     match lines.next(cursor) {
         'eof => if n == 0 { ${'error, 'empty_barcode} }
-            else { shortest(binary_join(forward(rows, 'end)), n, 1) };
+            else { shortest(binary_join(lists.reverse(rows)), n, 1) };
         ${'ok, row, rest} => match length_checked(row, 0) {
             'invalid => ${'error, 'invalid_color};
             0 => whole(rest, rows, n);
-            size => whole(rest, ${row, rows}, n + size)
+            size => whole(rest, [row | rows], n + size)
         };
         err => err
     }
 }
 
-fn part2(input) { whole(lines.reader(input), 'end, 0) }
+fn part2(input) { whole(lines.reader(input), [], 0) }

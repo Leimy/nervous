@@ -1,0 +1,69 @@
+import lists;
+
+fn build(0, xs) { xs }
+fn build(n, xs) { build(n - 1, [n | xs]) }
+
+fn verify([], next) { next - 1 }
+fn verify([x | xs], next) when x == next { verify(xs, next + 1) }
+
+fn contender() { receive { peer => peer ! 'ran } }
+
+fn worker(parent, other) {
+    receive {
+        xs when is_list(xs) => {
+            other ! self;
+            n = verify(xs, 1);
+            receive { 'ran => parent ! n; after 0 => exit 'starved }
+        }
+    }
+}
+
+fn actors(n) {
+    other = spawn contender();
+    p = spawn worker(self, other);
+    p ! build(n, []);
+    receive { count => count }
+}
+
+fn shapes() {
+    tail = [3, 4];
+    xs = [1, 2 | tail];
+    [1, 2, 3, 4] = xs;
+    [] = lists.reverse([]);
+    [4, 3, 2, 1] = lists.reverse(xs);
+    [3, 4] = tail;
+    'false = is_tuple(xs);
+    'false = is_list(${1, 2});
+    'false = is_list("bytes");
+    'true = [[], [1, 2]] == [[], [1 | [2]]];
+    'false = [1] == [1.0];
+    'false = [] == 'end;
+    <<>> = binary_join([]);
+    "ab" = binary_join(["a", "", "b"]);
+    "ab" = binary_join(${"a", ${"b", 'end}});
+    match xs {
+        [x, x | _] => 'wrong;
+        [_, _] => 'wrong;
+        [1, 2 | tail] => 'ok
+    }
+}
+
+fn nested(0, x) { x }
+fn nested(n, x) { nested(n - 1, [x]) }
+fn too_deep() { nested(270, []) }
+fn work_limit() { build(300, []) }
+fn bad_tail() { [1 | 'end] }
+fn bad_join() { binary_join(["a", 42]) }
+fn join_limit() { binary_join(chunks(300, [])) }
+fn chunks(0, xs) { xs }
+fn chunks(n, xs) { chunks(n - 1, ["a" | xs]) }
+
+fn echo_copy(parent, xs) { parent ! xs }
+fn spawn_copy(n) {
+    xs = build(n, []);
+    spawn echo_copy(self, xs);
+    receive { received => xs == received }
+}
+
+fn print_limit() { print(build(300, [])) }
+fn equal_limit() { build(300, []) == build(300, []) }

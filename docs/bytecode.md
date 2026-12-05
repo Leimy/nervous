@@ -113,7 +113,7 @@ Binary allocation is subject to the same word budget (`maxheap`) as tuple alloca
 
 `recvdeadline` evaluates `duration` once and arms one absolute deadline (D048-D051); `'infinity` arms nothing. `recvwaitdeadline` blocks and resumes at `retry-target` like `recvwait` when no deadline is armed or it has not expired, but falls through to the next instruction, unlike `recvwait`, when the armed deadline has already expired; that fallthrough begins the receive's timeout body.
 
-`guard` enters guard mode (D060): until the matching `guardend`, any fault the executing instruction would raise instead transfers control to `fail-target` and leaves guard mode; `guardend` leaves it normally. Guard mode is one field of the execution state, not a stack, and a quantum boundary inside a guard preserves it. `istype` writes `'true` to `dst` if `src` holds a term of `kind` (an immediate: 0 integer, 1 atom, 2 tuple, 3 pid, 4 ref, 5 binary, 6 float, the `nvtermkind` numbering in `include/nvvm.h`) and `'false` otherwise; it never faults.
+`guard` enters guard mode (D060): until the matching `guardend`, any fault the executing instruction would raise instead transfers control to `fail-target` and leaves guard mode; `guardend` leaves it normally. Guard mode is one field of the execution state, not a stack, and a quantum boundary inside a guard preserves it. `istype` writes `'true` to `dst` if `src` holds a term of `kind` (an immediate: 0 integer, 1 atom, 2 tuple, 3 pid, 4 ref, 5 binary, 6 float, 7 list, the `nvtermkind` numbering in `include/nvvm.h`) and `'false` otherwise; it never faults.
 
 `print` and `eprint` write `value` to host stdout and stderr respectively, rendered by the same term formatting used elsewhere (D053-D057), and write the atom `'ok` to `dst` on success; a write failure faults the process with `io_error` rather than producing a result.
 
@@ -131,7 +131,7 @@ Reduction accounting (D030, amended by D080). Every dispatched instruction consu
 
 The verifier checks limits, opcode and operand kinds, register and constant ranges, constant types, control-flow targets, function-name constants, reachable fallthrough, and definite register initialization across control-flow joins.
 
-D071 additionally verifies guard regions before register-flow analysis, including unreachable instructions. `guard`/`guardend` pairs are lexical and non-nested. Only value operations (`loadk`, `move`, `tuple`, `getelem`), arithmetic and comparisons, pattern tests, `istype`, `nop`, jumps within the region, explicit `fail`, and the closing `guardend` are permitted inside. In particular, no call, tail call, return, process instruction, or I/O instruction may run with guard mode active; the binary opcodes are rejected inside a region as well (D079).
+D071 additionally verifies guard regions before register-flow analysis, including unreachable instructions. `guard`/`guardend` pairs are lexical and non-nested. Only value operations (`loadk`, `move`, `tuple`, `getelem`, `listnil`, `cons`, `listget`), arithmetic and comparisons, pattern tests, `istype`, `nop`, jumps within the region, explicit `fail`, and the closing `guardend` are permitted inside. In particular, no call, tail call, return, process instruction, or I/O instruction may run with guard mode active; the binary opcodes are rejected inside a region as well (D079).
 
 Every ordinary branch preserves the active guard identity. Only falling through `guard` enters its body, and only falling through `guardend` leaves it normally. Branches within a guard may target its own `guardend`; branches from outside may target the `guard` instruction or skip the entire region, but must not enter its body or close. A guard's exceptional failure target must be outside every active region; it may be another `guard` instruction. Loops entirely within a region are permitted in raw bytecode. These checks protect the execution-wide failure target from being carried into another frame and keep the failure edges used by register-flow analysis sound.
 
@@ -163,4 +163,15 @@ The executor batches complete iterations for nonnegative small-integer indices i
 
 ## Joining binary chunks
 
-`binary_join(parts)` compiles to `binjoin dst parts`. Pass a chain of `${binary, rest}` pairs ending in `'end`. The result concatenates the chunks in traversal order. The empty chain produces an empty binary. The VM validates the entire chain and reserves space for one result before copying bytes. A malformed chain faults with `bad_binary`. The usual binary size and heap limits apply.
+`binary_join(parts)` compiles to `binjoin dst parts`. Pass a proper list of binaries or a chain of `${binary, rest}` pairs ending in `'end`. The result concatenates the chunks in traversal order. The empty chain produces an empty binary. The VM validates the entire chain and reserves space for one result before copying bytes. A malformed chain faults with `bad_binary`. The usual binary size and heap limits apply.
+
+## List instructions
+
+| Instruction | Effect |
+|---|---|
+| `listnil dst` | Write the empty list. |
+| `cons dst head tail` | Prepend the value in `head` to the list in `tail`. A non-list tail faults with `bad_list`. |
+| `testlist src width fail-target` | Fall through for the requested list shape. Width 0 matches empty and 2 matches a head and tail. Otherwise branch to the target. |
+| `listget dst src index` | Read the head (0) or tail (1) of a nonempty list. An incompatible source faults with `bad_list`. |
+
+The verifier checks register initialization, indices, widths and branch destinations. Construction reserves heap space before changing the destination register. `binjoin` charges a visit for each cell of a list of chunks.

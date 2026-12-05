@@ -101,6 +101,9 @@ forward(Copy *c, NvTerm t, NvTerm *out)
 		return NvTermerror;
 	n = NvHdrlen(header);
 	switch(NvHdrkind(header)){
+	case Blist:
+		if(n != 0 && n != 2) return NvTermerror;
+		break;
 	case Btuple:
 		break;
 	case Bfloat:
@@ -157,10 +160,10 @@ copyroots(Copy *c, NvRoot *roots)
 				return rc;
 		}
 	}
-	/* Only tuples carry term pointers. Ref/int bodies are opaque bits. */
+	/* Tuple fields and list cells carry term pointers. */
 	for(scan = 0; scan < c->top; scan += 1+n){
 		n = NvHdrlen(c->word[scan]);
-		if(NvHdrkind(c->word[scan]) != Btuple)
+		if(NvHdrkind(c->word[scan]) != Btuple && NvHdrkind(c->word[scan]) != Blist)
 			continue;
 		for(i = 1; i <= n; i++){
 			rc = forward(c, c->word[scan+i], &c->word[scan+i]);

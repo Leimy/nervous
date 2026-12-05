@@ -1,0 +1,32 @@
+// The result includes the evaluation order, with no extra message allowed.
+fn mark(tag, value) { self ! tag; value }
+fn take() { receive { tag => tag; after 0 => 'empty } }
+fn ordered(a, b, c) {
+    if mark(1, a) and (mark(2, b) and mark(3, c)) { 'yes } else { 'no }
+}
+fn compare(a, b, c) { if a < b and b <= c and c != a { 1 } else { 0 } }
+fn mixed(a, b) { if a and (b or mark(4, 'true)) { 'yes } else { 'no } }
+fn scope() {
+    'true = if (a = 'true) and ((b = a) and b) { a } else { 'false };
+    a
+}
+fn main() {
+    'true = scope();
+    'no = ordered('false, 0, 0);
+    1 = take(); 'empty = take();
+    'no = ordered('true, 'false, 0);
+    1 = take(); 2 = take(); 'empty = take();
+    'yes = ordered('true, 'true, 'true);
+    1 = take(); 2 = take(); 3 = take(); 'empty = take();
+    'no = mixed('false, 0); 'empty = take();
+    'yes = mixed('true, 'false); 4 = take(); 'empty = take();
+    1 = compare(1, 2, 2);
+    0 = compare(3, 2, 2);
+    0 = if 1 == 2 and (1 / 0 == 0) { 1 } else { 0 };
+    'ok = if 'true and 'false { 1 };
+    'ok
+}
+fn bad_left() { if 0 and (1 / 0 == 0) { 1 } else { 0 } }
+fn bad_middle() { if 'true and 0 and (1 / 0 == 0) { 1 } else { 0 } }
+fn bad_right() { if 'true and 'true and 0 { 1 } else { 0 } }
+fn evaluated_fault() { if 'true and (1 / 0 == 0) { 1 } else { 0 } }

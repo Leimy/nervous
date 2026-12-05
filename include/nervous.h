@@ -21,6 +21,7 @@ enum {
 	Eatom,
 	Evar,
 	Ewild,
+	Elist, /* list holds ordered heads, right holds the optional tail */
 	Etuple,
 	Ecall,
 	Eblock,
@@ -182,6 +183,7 @@ enum {
 	Tcomment,
 	Tdot,
 	Tstring,
+	Tlbracket, Trbracket, Tbar,
 	Tfloat,
 };
 

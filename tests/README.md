@@ -1,5 +1,7 @@
 # Tests
 
+The focused list driver takes the absolute project path and a fresh results directory. The aggregate includes this fixture, malformed list bytecode, REPL bindings, and the list-based Day 4 solver. [M32 commands and host coverage](../milestones/32-lists.md)
+
 The puzzle suite runs both published Perilous Pier samples from source and saved bytecode. Both answers are 16. A second fixture returns 4 for independent lines and 2 for the joined barcode, so swapping the entry points fails the regression. [Day 4 example](../examples/README.md#2026-day-4--perilous-pier)
 
 The aggregate puzzle suite runs all published Foggy Forest samples for both parts from source and saved bytecode. Grid fixtures cover loaded and incremental grids, persistent updates, bounds and reader closure. [Puzzle runner](puzzles/run.rc) · [M31](../milestones/31-grid-collections.md)

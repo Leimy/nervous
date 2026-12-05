@@ -105,6 +105,7 @@ enum {
 	Obinjoin, /* a=dst b=chain of binary pairs terminated by end */
 	Ocallregs, /* dst, function constant, first argument register, count */
 	Obinskip, /* a=size register, b=mismatch target; advance without extracting */
+	Olistnil, Ocons, Otestlist, Olistget,
 	Nopcode,
 };
 

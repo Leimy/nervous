@@ -94,7 +94,7 @@ The source library gives each explicitly connected export a local proxy actor wi
 ## Not Yet Implemented
 
 - **Idle admission.** The prototype improves large-burst throughput but increases p95 wake latency. [Burst results](../bench/runs/idle-bursts/README.md)
-- **Lists, maps/records, `@` whole-value binding.** D020 reserves their delimiters (`[...]`, `#{...}`), but none of them has an implementation.
+- **Maps/records and `@` whole-value binding.** D020 reserves the map delimiter `#{...}`.
 - **Links and catch.** A fault ends its process. A registered local watcher receives a D092 notification.
 - **Hot code replacement and package versioning.** Source modules are resolved at compile time (D098).
 - **Bignums.** Out-of-range 64-bit arithmetic faults `overflow` (D007). Bignum promotion is kept compatible for later.

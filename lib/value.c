@@ -59,7 +59,7 @@ static ulong atommax = NvAtomDefaultlimit;
 static char *builtinname[] = {
 	"bad_argument", "bad_binary", "bad_constant", "bad_element",
 	"bad_function", "bad_opcode", "bad_pid", "bad_process_context",
-	"bad_scheduler", "bad_state", "bad_timeout", "bad_tuple", "badarith",
+	"bad_scheduler", "bad_state", "bad_timeout", "bad_tuple", "bad_list", "badarith",
 	"divide_by_zero", "explicit_fail", "host_error", "io_error",
 	"mailbox_full", "out_of_memory", "overflow", "reduction_limit",
 	"system_limit", "down", "normal", "fault", "exit", "noproc", "none", "exit_limited",
@@ -277,6 +277,27 @@ nvtuple(NvHeap *h, NvTerm *elem, int n)
 	return (NvTerm)(uintptr)w;
 }
 
+/* NvNil for both operands constructs the empty list. */
+NvTerm
+nvlist(NvHeap *h, NvTerm head, NvTerm tail)
+{
+	NvTerm *p;
+	int n;
+
+	n = head == NvNil ? 0 : 2;
+	if(h == nil || (n == 0 ? tail != NvNil : nvtermkind(tail) != Vlist))
+		return NvNil;
+	p = nvheapalloc(h, n+1);
+	if(p == nil)
+		return NvNil;
+	p[0] = NvHdr(Blist, n);
+	if(n != 0){
+		p[1] = head;
+		p[2] = tail;
+	}
+	return (NvTerm)(uintptr)p;
+}
+
 int
 nvtermkind(NvTerm t)
 {
@@ -291,6 +312,8 @@ nvtermkind(NvTerm t)
 		return Vpid;
 	}
 	switch(NvHdrkind(NvBoxptr(t)[0])){
+	case Blist:
+		return Vlist;
 	case Btuple:
 		return Vtuple;
 	case Bref:
@@ -547,6 +570,7 @@ termequal(NvTerm a, NvTerm b, ulong depth, NvWork *w, uvlong limit)
 {
 	int ka, kb, n, i, rc;
 
+next:
 	if(depth > NvMaxtermdepth)
 		return NvTermlimit;
 	if(VISIT(w, limit))
@@ -568,6 +592,14 @@ termequal(NvTerm a, NvTerm b, ulong depth, NvWork *w, uvlong limit)
 		/* D076/D028: byte-exact, no term depth (the bytes are not terms). */
 		return nvbinlen(a) == nvbinlen(b) &&
 			memcmp(nvbinbytes(a), nvbinbytes(b), nvbinlen(a)) == 0;
+	case Vlist:
+		if(nvtuplelen(a) != nvtuplelen(b)) return 0;
+		if(nvtuplelen(a) == 0) return 1;
+		rc = termequal(nvtupleelem(a, 0), nvtupleelem(b, 0), depth+1, w, limit);
+		if(rc != 1) return rc;
+		a = nvtupleelem(a, 1);
+		b = nvtupleelem(b, 1);
+		goto next;
 	case Vtuple:
 		n = nvtuplelen(a);
 		if(n != nvtuplelen(b))
@@ -648,6 +680,23 @@ termprint(Biobuf *b, NvTerm t, ulong depth, NvWork *w, uvlong limit)
 		Bprint(b, ">>");
 		return 0;
 	}
+	case Vlist:
+		Bputc(b, '[');
+		hit = 0;
+		while(nvtuplelen(t) != 0){
+			rc = termprint(b, nvtupleelem(t, 0), depth+1, w, limit);
+			if(rc < 0) hit = 1;
+			if(w != nil && w->count > limit) break;
+			t = nvtupleelem(t, 1);
+			if(VISIT(w, limit)){
+				Bprint(b, " | <limit>");
+				hit = 1;
+				break;
+			}
+			if(nvtuplelen(t) != 0) Bprint(b, ", ");
+		}
+		Bputc(b, ']');
+		return hit ? NvTermlimit : 0;
 	case Vtuple:
 		n = nvtuplelen(t);
 		Bprint(b, "${");
@@ -876,6 +925,25 @@ heapcopy(NvHeap *h, NvTerm src, NvTerm *out, ulong depth, NvWork *w, uvlong limi
 			return -1;
 		*out = t;
 		return 0;
+	case Blist: {
+		NvTerm root, *link, *cell;
+		link = &root;
+		for(;;){
+			n = nvtuplelen(src);
+			cell = nvheapalloc(h, n+1);
+			if(cell == nil) return -1;
+			cell[0] = NvHdr(Blist, n);
+			*link = (NvTerm)(uintptr)cell;
+			if(n == 0) break;
+			rc = heapcopy(h, nvtupleelem(src, 0), &cell[1], depth+1, w, limit);
+			if(rc != 0) return rc;
+			link = &cell[2];
+			src = nvtupleelem(src, 1);
+			if(VISIT(w, limit)) return NvTermlimit;
+		}
+		*out = root;
+		return 0;
+	}
 	case Btuple:
 		n = nvtuplelen(src);
 		if(n == 0){
@@ -975,6 +1043,17 @@ fragcount(NvTerm t, ulong depth, uvlong *count, uvlong maxwords, NvWork *w, uvlo
 		if(*count+1 > maxwords)
 			return NvTermlimit;
 		return 0;
+	case Blist:
+		for(;;){
+			n = nvtuplelen(t);
+			*count += n+1;
+			if(*count+1 > maxwords) return NvTermlimit;
+			if(n == 0) return 0;
+			rc = fragcount(nvtupleelem(t, 0), depth+1, count, maxwords, w, limit);
+			if(rc != 0) return rc;
+			t = nvtupleelem(t, 1);
+			if(VISIT(w, limit)) return NvTermlimit;
+		}
 	case Btuple:
 		n = nvtuplelen(t);
 		*count += 1+n;
@@ -1033,6 +1112,19 @@ fragbuild(NvTerm t, NvTerm *word, uvlong *top, NvTerm *out)
 			memmove(word+pos+2, nvbinbytes(t), nvbinlen(t));
 		*out = (NvTerm)(uintptr)&word[pos];
 		return 0;
+	case Blist:
+		for(;;){
+			n = nvtuplelen(t);
+			pos = *top;
+			*top += n+1;
+			word[pos] = NvHdr(Blist, n);
+			*out = (NvTerm)(uintptr)&word[pos];
+			if(n == 0) return 0;
+			rc = fragbuild(nvtupleelem(t, 0), word, top, &word[pos+1]);
+			if(rc != 0) return rc;
+			out = &word[pos+2];
+			t = nvtupleelem(t, 1);
+		}
 	case Btuple:
 		n = nvtuplelen(t);
 		pos = *top;

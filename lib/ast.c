@@ -191,6 +191,10 @@ printexpr(Biobuf *b, Expr *e)
 	case Eatom: Bprint(b, "(atom %s)", e->text); break;
 	case Evar: Bprint(b, "(var %s)", e->text); break;
 	case Ewild: Bprint(b, "wild"); break;
+	case Elist:
+		Bprint(b, "(list"); printlist(b, e->list);
+		if(e->right != nil){ Bprint(b, " | "); printexpr(b, e->right); }
+		Bprint(b, ")"); break;
 	case Etuple:
 		Bprint(b, "(tuple"); printlist(b, e->list); Bprint(b, ")"); break;
 	case Ecall:

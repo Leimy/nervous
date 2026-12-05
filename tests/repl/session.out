@@ -13,3 +13,6 @@ loaded examples/repl_counter.nv
 'sent
 17
 'stop
+[1, 2]
+[0, 1, 2]
+[2]

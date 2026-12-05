@@ -124,7 +124,7 @@ Run from the project root with the forest map on standard input.
 
 ### 2026 Day 4 · Perilous Pier
 
-`main` finds the shortest repeating printer program for each line and sums the lengths. `part2` joins the lines in input order and finds one program for the entire barcode. For a candidate length `k`, positions one or more multiples of `k` apart share a printer instruction. All known colors in that slot must agree. A `?` leaves the slot unconstrained, and the final repetition may end partway through.
+`main` finds the shortest repeating printer program for each line and sums the lengths. `part2` collects the lines in a list, reverses it once, joins the binaries in input order, and finds one program for the entire barcode. For a candidate length `k`, positions one or more multiples of `k` apart share a printer instruction. All known colors in that slot must agree. A `?` leaves the slot unconstrained, and the final repetition may end partway through.
 
 Run these from the project root. Each published sample returns `16`. Use `<input4` to run either entry on your own barcode.
 

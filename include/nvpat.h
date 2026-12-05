@@ -11,6 +11,7 @@ enum {
 	Pint,
 	Pfloat,
 	Patom,
+	Plist, /* elements, then optional tail pattern when opentail is set */
 	Ptuple,
 	Pbin,
 };
@@ -48,6 +49,7 @@ struct NvPattern {
 	char *name;
 	vlong ival;
 	int n;
+	int opentail;
 	NvPattern *elem;
 	NvBinseg *seg;	/* Pbin: the segment list; nil otherwise */
 	int nseg;		/* Pbin: number of segments */

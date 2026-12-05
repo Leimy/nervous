@@ -602,7 +602,8 @@ tinylimits(void)
 	{
 		NvRuntime r2;
 		NvLimits lim2;
-		NvTerm pid, leaf, depth2, depth3;
+		NvTerm pid, leaf, depth2, depth3, empty, xs;
+		int j;
 		char err2[128];
 
 		leaf = nvint(nil, 1);
@@ -628,6 +629,15 @@ tinylimits(void)
 			"tiny: sending a depth-2 value is accepted at maxtermdepth=2");
 		check(nvprocsend(&r2, pid, depth3, err2, sizeof err2) < 0 && strcmp(err2, "mailbox_full") == 0,
 			"tiny: sending a depth-3 value is rejected exactly at maxtermdepth=2");
+		empty = nvlist(&hostheap, NvNil, NvNil);
+		xs = empty;
+		for(j = 0; j < 300; j++)
+			xs = nvlist(&hostheap, leaf, xs);
+		check(nvprocsend(&r2, pid, xs, err2, sizeof err2) == 1,
+			"tiny: a long list of scalars fits send depth 2");
+		xs = nvlist(&hostheap, depth2, xs);
+		check(nvprocsend(&r2, pid, xs, err2, sizeof err2) < 0 && strcmp(err2, "mailbox_full") == 0,
+			"tiny: a tuple nested in a list exceeds send depth 2");
 		nvruntimefree(&r2);
 	}
 	print("ok - tiny: send-time term-depth ceiling (limits.maxtermdepth) is exact and distinct from the construction ceiling\n");

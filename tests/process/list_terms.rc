@@ -1,0 +1,32 @@
+#!/bin/rc
+rfork e
+root=$1
+tmp=$2
+cd $root && mkdir $tmp || exit setup
+src=tests/process/list_terms.nv
+bc=$tmp/list.nvb
+./nervous -L lib -c $src >$bc && ./nervous -b $bc >$tmp/dis && cmp $bc $tmp/dis || exit bytecode
+./nervous -f $src >$tmp/formatted.nv && ./nervous -f $tmp/formatted.nv >$tmp/twice && cmp $tmp/formatted.nv $tmp/twice || exit format
+for(mode in -r -X){
+    if(~ $mode -r) out=`{./nervous -L lib -r $tmp/formatted.nv shapes} || exit shapes-source
+    if not out=`{./nervous -X $bc shapes} || exit shapes-bytecode
+    if(! ~ $"out '''ok') exit shape-result
+}
+# One scheduler makes the competing actor's progress depend on preemption.
+out=`{./nervous -p 1 -X $bc actors 10000} || exit actors
+if(! ~ $"out 10000) exit order
+out=`{./nervous -X $bc spawn_copy 300} || exit spawn-copy
+if(! ~ $"out '''true') exit equality
+fn fault {
+    if(./nervous -w $3 -X $bc $1 >$tmp/out >[2]$tmp/err) exit unexpected-success
+    grep -s $2 $tmp/err || exit wrong-fault
+}
+fault bad_tail bad_list 0
+fault bad_join bad_binary 0
+fault too_deep system_limit 0
+fault work_limit system_limit 100
+fault join_limit system_limit 100
+fault print_limit system_limit 100
+fault equal_limit system_limit 100
+rm -r $tmp
+echo ok - list construction, patterns, GC, mailbox delivery, fairness and traversal limits

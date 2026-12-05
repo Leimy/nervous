@@ -262,6 +262,19 @@ compile(Builder *b, NvPattern *p, int src)
 		if(k < 0)
 			return -1;
 		return emit(b, Otestatom, src, k, b->failpc);
+	case Plist:
+		for(i = 0; i < p->n-p->opentail; i++){
+			if(emit(b, Otestlist, src, 2, b->failpc) < 0) return -1;
+			if(p->elem[i].kind != Pwild){
+				r = newreg(b);
+				if(r < 0 || emit(b, Olistget, r, src, 0) < 0 || compile(b, &p->elem[i], r) < 0)
+					return -1;
+			}
+			r = newreg(b);
+			if(r < 0 || emit(b, Olistget, r, src, 1) < 0) return -1;
+			src = r;
+		}
+		return p->opentail ? compile(b, &p->elem[i], src) : emit(b, Otestlist, src, 0, b->failpc);
 	case Ptuple:
 		if(emit(b, Otestarity, src, p->n, b->failpc) < 0)
 			return -1;

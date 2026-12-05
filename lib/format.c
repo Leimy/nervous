@@ -218,6 +218,15 @@ fmtexpr(Biobuf *b, Expr *e, int ind, int outer)
 	case Ewild:
 		Bputc(b, '_');
 		break;
+	case Elist:
+		Bputc(b, '[');
+		fmtitems(b, e->list, ind);
+		if(e->right != nil){
+			Bprint(b, " | ");
+			fmtexpr(b, e->right, ind, 0);
+		}
+		Bputc(b, ']');
+		break;
 	case Etuple:
 		Bprint(b, "${");
 		fmtitems(b, e->list, ind);

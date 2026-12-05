@@ -19,7 +19,8 @@
  *
  * A boxed header is NvHdr(kind, n): kind in the low 3 bits, one reserved
  * bit (the stage-3 collector's forwarding mark), body length in words
- * from bit 8. Body layouts: Btuple n element terms; Bref 2 words
+ * from bit 8. Blist has zero fields for [] or two fields for head and tail.
+ * Other body layouts: Btuple n element terms; Bref 2 words
  * (incarnation, counter); Bint 1 word (the vlong); Bbin 1 + ceil(nbytes/8)
  * words (a byte count, then the bytes, zero-padded to a whole word, D076).
  *
@@ -59,7 +60,7 @@ enum {
 #define NvMaxduration 1000000000000000000LL
 
 /*
- * Term kinds as reported by nvtermkind. The order Vint..Vbin is part of
+ * Term kinds as reported by nvtermkind. The order Vint..Vlist is part of
  * the bytecode contract: Oistype's immediate operand is one of these
  * values (D060). Vnil is reported for NvNil only.
  */
@@ -71,6 +72,7 @@ enum {
 	Vref,
 	Vbin,
 	Vfloat,
+	Vlist,
 	Vnil = -1,
 };
 
@@ -97,6 +99,7 @@ enum {
 	Bref = 2,
 	Bint = 3,
 	Bbin = 4,
+	Blist = 6, /* zero words for [], two for a head and proper list tail */
 	Bfloat = 5,
 };
 
@@ -193,6 +196,7 @@ ulong nvatomcount(void);
  * budget exhaustion; the caller decides between out_of_memory and
  * system_limit from the heap's state (nvheapexhausted).
  */
+NvTerm nvlist(NvHeap *, NvTerm head, NvTerm tail);
 NvTerm nvpid(ulong slot, ulong generation);
 NvTerm nvfloatbits(NvHeap *, vlong);
 double nvtermfloat(NvTerm);

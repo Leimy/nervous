@@ -751,7 +751,12 @@ toodeep(NvTerm t, int depth, int maxdepth)
 
 	if(depth > maxdepth)
 		return 1;
-	if(!NvBoxed(t) || nvtermkind(t) != Vtuple)
+	while(nvtermkind(t) == Vlist){
+		if(nvtuplelen(t) == 0) return 0;
+		if(toodeep(nvtupleelem(t, 0), depth+1, maxdepth)) return 1;
+		t = nvtupleelem(t, 1);
+	}
+	if(nvtermkind(t) != Vtuple)
 		return 0;
 	n = nvtuplelen(t);
 	for(i = 0; i < n; i++)

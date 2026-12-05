@@ -667,6 +667,16 @@ parseprimary(Parser *p)
 		return e;
 	case Tlbrace:
 		return parseblock(p);
+	case Tlbracket:
+		next(p);
+		e = exprnew(Elist, sp);
+		if(parseitems(p, &e->list, Trbracket, 0) < 0 ||
+		   (take(p, Tbar) && (e->right = parseexpr(p, Psend)) == nil) ||
+		   !expect(p, Trbracket)){
+			exprfree(e);
+			return nil;
+		}
+		return e;
 	case Ttupleopen:
 		next(p);
 		e = exprnew(Etuple, sp);
@@ -816,6 +826,10 @@ patternok(Parser *p, Expr *e)
 		if(strcmp(e->text, "-") == 0 && (e->left->kind == Eint || e->left->kind == Efloat))
 			return 1;
 		break;
+	case Elist:
+		if(e->right != nil && !patternok(p, e->right))
+			return 0;
+		/* fall through */
 	case Etuple:
 		for(x = e->list; x != nil; x = x->next)
 			if(!patternok(p, x->expr))

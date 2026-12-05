@@ -1,8 +1,10 @@
 # Resume work on Nervous
 
-The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M31 is the latest accepted numbered milestone. [Milestone and task ledger](STATUS.md)
+The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M32 is the latest accepted numbered milestone. [Milestone and task ledger](STATUS.md)
 
 ## Last acceptance
+
+- **M32, limb and zombie.** Each host verified a 10,000-element list sent to another local actor with forced collection. The regression covers order, scheduler progress, nesting and work limits. [M32 record and focused command](milestones/32-lists.md)
 
 - **Day 4, limb (arm64).** The puzzle suite passed. Perilous Pier returned 16 for each published sample from source and saved bytecode. A four-line fixture returned 4 for independent lines and 2 for the joined barcode. [Example and commands](examples/README.md#2026-day-4--perilous-pier) · [Puzzle driver](tests/puzzles/run.rc)
 - **M31, limb (arm64) and zombie (amd64).** Both native suites passed for the grid change and Foggy Forest. Both hosts ran the same traversal with flat and row-map storage. [Acceptance and benchmark evidence](milestones/31-grid-collections.md)
@@ -20,4 +22,4 @@ For the full ordinary suite run `mk tests && rc tests/run.rc`. For a runtime cha
 
 ## Open work
 
-The ledger has no assigned M32. Idle admission and sender assistance remain experiments. For distribution, authenticated node transport and forwarding arbitrary PIDs are open. Consult the measurement record or owning question before starting an implementation. [Tasks](STATUS.md#task-ledger) · [Performance work](bench/README.md#current-performance-work) · [Open questions](docs/questions.md)
+The ledger has no assigned M33. Idle admission and sender assistance remain experiments. For distribution, authenticated node transport and forwarding arbitrary PIDs are open. Consult the measurement record or owning question before starting an implementation. [Tasks](STATUS.md#task-ledger) · [Performance work](bench/README.md#current-performance-work) · [Open questions](docs/questions.md)
