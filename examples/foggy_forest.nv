@@ -3,8 +3,8 @@ import bytegrid;
 
 // Each earlier tree in this row defines one top edge ending at right.
 // The nearest tree comes first, so the required bottom row only gets deeper.
-fn corners(_, _, _, _, 'end, count) { count }
-fn corners(grid, y, height, right, ${left, rest}, count) {
+fn corners(_, _, _, _, [], count) { count }
+fn corners(grid, y, height, right, [left | rest], count) {
     bottom = y + right - left;
     if bottom >= height { count } else {
         added = if bytegrid.get(grid, left, bottom) == ${'ok, $#}
@@ -15,14 +15,14 @@ fn corners(grid, y, height, right, ${left, rest}, count) {
 
 fn scan(_, _, height, _, y, _, count) when y == height { count }
 fn scan(grid, width, height, x, y, _, count) when x == width {
-    scan(grid, width, height, 0, y + 1, 'end, count)
+    scan(grid, width, height, 0, y + 1, [], count)
 }
 fn scan(grid, width, height, x, y, earlier, count) {
     match bytegrid.get(grid, x, y) {
         ${'ok, $.} => scan(grid, width, height, x + 1, y, earlier, count);
         ${'ok, $#} => {
             next = corners(grid, y, height, x, earlier, count);
-            scan(grid, width, height, x + 1, y, ${x, earlier}, next)
+            scan(grid, width, height, x + 1, y, [x | earlier], next)
         };
         _ => ${'error, 'invalid_cell}
     }
@@ -30,7 +30,7 @@ fn scan(grid, width, height, x, y, earlier, count) {
 
 fn main(input) {
     match bytegrid.read(input) {
-        ${'ok, grid} => scan(grid, bytegrid.width(grid), bytegrid.height(grid), 0, 0, 'end, 0);
+        ${'ok, grid} => scan(grid, bytegrid.width(grid), bytegrid.height(grid), 0, 0, [], 0);
         err => err
     }
 }
@@ -38,8 +38,8 @@ fn main(input) {
 // With y increasing downward, the quarter-turn of (dx, dy) is (-dy, dx).
 // Only consider sides going right and level or downhill. Each square has
 // exactly one such side when its four sides are followed clockwise.
-fn tilted(_, _, _, 'end, count) { count }
-fn tilted(grid, bx, by, ${ax, ay, rest}, count) {
+fn tilted(_, _, _, [], count) { count }
+fn tilted(grid, bx, by, [${ax, ay} | rest], count) {
     dx = bx - ax;
     dy = by - ay;
     next = if dx > 0 and ax >= dy and by + dx < bytegrid.height(grid) {
@@ -60,7 +60,7 @@ fn forest(grid, width, height, x, y, earlier, count) {
         ${'ok, $.} => forest(grid, width, height, x + 1, y, earlier, count);
         ${'ok, $#} => {
             next = tilted(grid, x, y, earlier, count);
-            forest(grid, width, height, x + 1, y, ${x, y, earlier}, next)
+            forest(grid, width, height, x + 1, y, [${x, y} | earlier], next)
         };
         _ => ${'error, 'invalid_cell}
     }
@@ -68,7 +68,7 @@ fn forest(grid, width, height, x, y, earlier, count) {
 
 fn part2(input) {
     match bytegrid.read(input) {
-        ${'ok, grid} => forest(grid, bytegrid.width(grid), bytegrid.height(grid), 0, 0, 'end, 0);
+        ${'ok, grid} => forest(grid, bytegrid.width(grid), bytegrid.height(grid), 0, 0, [], 0);
         err => err
     }
 }

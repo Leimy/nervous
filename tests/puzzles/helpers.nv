@@ -8,24 +8,24 @@ import lines;
 // Each read returns one prescribed chunk, independently of stdin buffering.
 fn device(chunks) {
     receive { ${'read,caller,ref,_} => match chunks {
-        ${chunk,tail} => { caller ! ${ref,${'ok,chunk}}; device(tail) };
-        'end => { caller ! ${ref,'eof}; 'ok };
-        'broken => { caller ! ${ref,${'error,'broken}}; 'ok }
+        [chunk | tail] when is_binary(chunk) => { caller ! ${ref,${'ok,chunk}}; device(tail) };
+        [] => { caller ! ${ref,'eof}; 'ok };
+        ['broken] => { caller ! ${ref,${'error,'broken}}; 'ok }
     } }
 }
 // Exercise cursor threading directly alongside the actor-reader fixtures.
 fn cursor_tests() {
-    d=spawn device(${"one\r",${"\n\npar",${"t",${" two\rthree\nfour",'end}}}});
+    d=spawn device(["one\r", "\n\npar", "t", " two\rthree\nfour"]);
     ${'ok,"one",r1}=lines.next(lines.reader(d));
     ${'ok,"",r2}=lines.next(r1);
     ${'ok,"part two",r3}=lines.next(r2);
     ${'ok,"three",r4}=lines.next(r3);
     ${'ok,"four",r5}=lines.next(r4);
     'eof=lines.next(r5);
-    e=spawn device('end); 'eof=lines.next(lines.reader(e));
-    t=spawn device(${"x\n",'end});
+    e=spawn device([]); 'eof=lines.next(lines.reader(e));
+    t=spawn device(["x\n"]);
     ${'ok,"x",r6}=lines.next(lines.reader(t)); 'eof=lines.next(r6);
-    bad=spawn device(${"partial",'broken});
+    bad=spawn device(["partial", 'broken]);
     ${'error,'broken}=lines.next(lines.reader(bad));
     'ok
 }
@@ -102,7 +102,7 @@ fn shape_device(test, bytes) {
     } }
 }
 fn loaded_grid() {
-    ${'ok, loaded} = bytegrid.read(spawn device(${<<0:8, 255:8, 10:8>>, ${"ab", 'end}}));
+    ${'ok, loaded} = bytegrid.read(spawn device([<<0:8, 255:8, 10:8>>, "ab"]));
     ${'ok, 0} = bytegrid.get(loaded, 0);
     ${'ok, 255} = bytegrid.get(loaded, 1, 0);
     ${'ok, 98} = bytegrid.get(loaded, 3);
@@ -146,8 +146,8 @@ fn grids() {
     device_pid = spawn shape_device(self, "ab\nc\nunread\n");
     ${'error, 'ragged_row} = bytegrid.read(device_pid);
     receive { ${device_pid, 'reader_closed} => 'ok };
-    ${'error, 'empty_grid} = bytegrid.read(spawn device('end));
-    ${'error, 'broken} = bytegrid.read(spawn device('broken));
+    ${'error, 'empty_grid} = bytegrid.read(spawn device([]));
+    ${'error, 'broken} = bytegrid.read(spawn device(['broken]));
     'ok
 }
 fn byte_parsers() {

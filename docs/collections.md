@@ -50,7 +50,7 @@ fn bump(counts, id) {
 }
 ```
 
-For a visited set of integer IDs, store `'true` at each ID and test for `${'ok, 'true}`. To visit every key in ascending order, pass the cursor returned by each `next` to the next call. The traversal takes O(n) time and O(log n) cursor space. To retain insertion order, record distinct IDs as they arrive. Dusty Shed keeps a second map from index to ID and walks those indices after EOF. This uses only the public map operations. [Implementation](../lib/intmap.nv) · [Dusty Shed](../examples/dusty_shed.nv) · [Collection regression](../tests/puzzles/helpers.nv)
+For a visited set of integer IDs, store `'true` at each ID and test for `${'ok, 'true}`. To visit every key in ascending order, pass the cursor returned by each `next` to the next call. The traversal takes O(n) time and O(log n) cursor space. Dusty Shed prepends each newly seen ID to a list and keeps its frequency in the map. At EOF it walks the IDs in reverse order of first appearance, so equal counts keep the same tie order. [Implementation](../lib/intmap.nv) · [Dusty Shed](../examples/dusty_shed.nv) · [Collection regression](../tests/puzzles/helpers.nv)
 
 ## Feeding a collection from input
 

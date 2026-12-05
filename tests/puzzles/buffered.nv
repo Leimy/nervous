@@ -8,12 +8,12 @@ fn device(chunks, reads) {
             device(chunks, reads)
         };
         ${'read, caller, ref, 256} => match chunks {
-            ${data, rest} => {
+            [data | rest] when is_binary(data) => {
                 caller ! ${ref, ${'ok, data}};
                 device(rest, reads + 1)
             };
-            'end => { caller ! ${ref, 'eof}; device('end, reads + 1) };
-            'broken => { caller ! ${ref, ${'error, 'broken}}; device('broken, reads + 1) }
+            [] => { caller ! ${ref, 'eof}; device([], reads + 1) };
+            ['broken] => { caller ! ${ref, ${'error, 'broken}}; device(chunks, reads + 1) }
         };
         'stop => 'ok
     }
@@ -35,7 +35,7 @@ fn owner(input, parent) {
 fn waiting(reader) { ${'error, 'closed} = lines.readline(reader); 'ok }
 
 fn main() {
-    d = spawn device(${"one\r", ${"\n\npar", ${"t\nsecond\ntail", 'end}}}, 0);
+    d = spawn device(["one\r", "\n\npar", "t\nsecond\ntail"], 0);
     r = lines.open(d);
     0 = count(d);
     ${'ok, "one"} = lines.readline(r);
@@ -54,7 +54,7 @@ fn main() {
     4 = count(d);
     d ! 'stop;
 
-    bad = spawn device(${"partial", 'broken}, 0);
+    bad = spawn device(["partial", 'broken], 0);
     b = lines.open(bad);
     ${'error, 'broken} = lines.readline(b);
     ${'error, 'broken} = lines.readline(b);

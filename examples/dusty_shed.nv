@@ -5,26 +5,28 @@ import intmap;
 import fmt;
 
 // Keep the first three entries by descending score. Equal scores retain ranking traversal order.
-fn best(0, _, _, _) { 'end }
-fn best(_, score, id, 'end) { ${score, id, 'end} }
-fn best(n, score, id, ${s, k, rest}) {
-    if score > s { ${score, id, best(n - 1, s, k, rest)} }
-    else { ${s, k, best(n - 1, score, id, rest)} }
+fn best(0, _, _, _) { [] }
+fn best(_, score, id, []) { [${score, id}] }
+fn best(n, score, id, [${s, k} | rest]) {
+    if score > s { [${score, id} | best(n - 1, s, k, rest)] }
+    else { [${s, k} | best(n - 1, score, id, rest)] }
 }
-fn product(${_, a, ${_, b, ${_, c, 'end}}}) { a * b * c }
-fn rank(0, _, _, high, low) { ${product(high), product(low)} }
-fn rank(n, ids, counts, high, low) {
-    ${'ok, id} = intmap.get(ids, n);
+fn product([${_, a}, ${_, b}, ${_, c}]) { a * b * c }
+fn rank([], _, high, low) { ${product(high), product(low)} }
+fn rank([id | rest], counts, high, low) {
     ${'ok, count} = intmap.get(counts, id);
-    rank(n - 1, ids, counts, best(3, count, id, high), best(3, 0 - count, id, low))
+    rank(rest, counts, best(3, count, id, high), best(3, 0 - count, id, low))
 }
-fn read(reader, counts, ids, n) {
+fn read(reader, counts, ids) {
     match lines.readline(reader) {
-        'eof => if n < 3 { ${'error, 'too_few_ids} } else { rank(n, ids, counts, 'end, 'end) };
+        'eof => match ids {
+            [_, _, _ | _] => rank(ids, counts, [], []);
+            _ => ${'error, 'too_few_ids}
+        };
         ${'ok, line} => match decimal.parse(line) {
             ${'ok, id} => match intmap.get(counts, id) {
-                'none => read(reader, intmap.put(counts, id, 1), intmap.put(ids, n + 1, id), n + 1);
-                ${'ok, count} => read(reader, intmap.put(counts, id, count + 1), ids, n)
+                'none => read(reader, intmap.put(counts, id, 1), [id | ids]);
+                ${'ok, count} => read(reader, intmap.put(counts, id, count + 1), ids)
             };
             err => err
         };
@@ -33,7 +35,7 @@ fn read(reader, counts, ids, n) {
 }
 fn main(input) {
     reader = lines.open(input);
-    result = read(reader, intmap.new(), intmap.new(), 0);
+    result = read(reader, intmap.new(), []);
     lines.close(reader);
     result
 }
