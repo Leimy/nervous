@@ -2,7 +2,7 @@
 
 ## Current position
 
-M33 is testing authenticated node sessions between limb and zombie. One client VM on limb recovered from a TCP hangup by opening a new pinned SSH session and looking up both counters again. The LAN regression covers key rollover, retired-key rejection and reconnect to the same persistent listener on zombie. [M33 results](milestones/33-authenticated-streams.md)
+M33 is complete. The full native regression suite passed on limb (arm64) and zombie (amd64). One client VM on limb recovered from a TCP hangup by opening a new pinned SSH session and looking up both counters again. The LAN regression covers key rollover, retired-key rejection and reconnect to the same persistent listener on zombie. [M33 results](milestones/33-authenticated-streams.md)
 
 M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptance](milestones/32-lists.md) · [Using lists](docs/collections.md#lists)
 
@@ -41,11 +41,11 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 | 30 Interactive shell | complete | M29 | [Persistent actors and prompt rollback on both hosts](milestones/30-repl.md) |
 | 31 Grid collections | complete | M30 | [Foggy Forest, flat grid reads and two-host validation](milestones/31-grid-collections.md) |
 | 32 Immutable proper lists | complete | M31 | [Source, bytecode, local actor and two-host validation](milestones/32-lists.md) |
-| 33 Authenticated node streams | experimental | M25, M27 | [Hybrid SSH, peer identity and persistent listener deployment](milestones/33-authenticated-streams.md) |
+| 33 Authenticated node streams | complete | M25, M27 | [Hybrid SSH, peer identity and persistent listener deployment](milestones/33-authenticated-streams.md) |
 
 ## Task ledger
 
-M33 owns authenticated distribution. Current measurement questions and deferred language proposals have dedicated records. [Performance work](bench/README.md#current-performance-work) · [Open questions](docs/questions.md)
+Current measurement questions and deferred language proposals have dedicated records. [Performance work](bench/README.md#current-performance-work) · [Open questions](docs/questions.md)
 
 T04q’s two proposed optimizations landed in later work. Arithmetic reuses the result checked during reservation, and function constants cache their resolved targets at module setup. The original optional assignment remains in the [checkpoint journal](docs/history/STATUS-journal.md#t04q-duplicate-interpreter-work-planned-optional-deferred-not-a-t04c-dependency). [Arithmetic measurements](bench/runs/arith-preflight/limb.txt) · [Call-target measurements](bench/runs/call-targets/limb.txt)
 

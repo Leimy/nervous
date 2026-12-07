@@ -1,0 +1,26 @@
+#!/bin/rc
+# Build a private client against the installed 9front libraries.
+# Refuse a changed upstream source shape so edits cannot silently do nothing.
+if(! ~ $#* 1 || ! ~ $1 /*) exit 'usage: build-client.rc fresh-absolute-directory'
+mkdir $1 && cd $1 || exit build-directory
+awk '
+/static char kexalgs\[\] = / {
+    print "\tstatic char kexalgs[] = \"mlkem768x25519-sha256\";"
+    offer++; next
+}
+/noneauth\(\) < 0 && pubkeyauth\(\) < 0 && passauth/ {
+    print "\tif(noneauth() == 0 || pubkeyauth() < 0)"
+    auth++; next
+}
+{print}
+/^\t\tdohybrid = 1;$/ {
+    print "\tif(!dohybrid) sysfatal(\"hybrid key exchange required\");"
+    require++
+}
+END{if(offer!=1 || require!=1 || auth!=1)exit 1}' /sys/src/cmd/ssh.c >nvssh.c || exit unsupported-ssh-source
+switch($objtype){
+case arm64; cc=7c; ld=7l; suffix=7
+case amd64; cc=6c; ld=6l; suffix=6
+case *; exit unsupported-architecture
+}
+$cc nvssh.c && $ld -o nvssh nvssh.$suffix

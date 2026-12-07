@@ -18,6 +18,16 @@ M27 adds atomic lookup and monitoring of a remote actor. A watch survives an ind
 
 Tests are organized by the milestone and semantic contract they exercise.
 
+## Authenticated node streams
+
+`mk tests && rc tests/run.rc` exercises two services on an inherited stream, monitor delivery on disconnect, and rejection of the wrong peer name. It runs the stream fixture from source and saved bytecode.
+
+For the two-host SSH regression, build the amd64 receiver with the pinned Go version, copy it to limb, and run the following from the project root on limb. Supply zombie's numeric address and the absolute receiver path. This separately exercises key rollover, a forced TCP drop, and reconnect to one persistent listener. [Build and setup](../milestones/33-authenticated-streams.md#reproduce)
+
+```rc
+rc tests/io/hybrid-peer/lan.rc 192.168.1.6 /tmp/nervous/nvssh-accept
+```
+
 ## Frame re-entry
 
 From the project root run `mk tests` and `rc tests/run.rc`. The process executor test compares fast and traced execution at yields and GC requests for quanta 1 through 32. It checks frames, registers, reductions, result and fault across stack growth, boxed arithmetic and moving GC. The frontend fixture runs from source and saved bytecode. One actor signals a peer during a register-call loop and requires its reply with a zero-timeout receive on one scheduler. The peer must have received CPU time before the loop finishes. [Fixture](frontend/register-calls.nv) · [Two-host acceptance](../bench/runs/register-calls/reentry/default-validation.txt)

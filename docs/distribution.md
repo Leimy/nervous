@@ -1,5 +1,9 @@
 # Distribution in Nervous
 
+M33 carries a named-node session over an authenticated byte stream. The supported 9front endpoint uses a persistent `aux/listen1` on zombie, a pinned host key on limb and pinned client keys on zombie. SSH requires hybrid ML-KEM768/X25519 key exchange and uses classical RSA for identity. Configure the expected node name at each end. Direct TCP node sessions still assume trusted peers. [Connect two nodes](../milestones/33-authenticated-streams.md#connect-an-actor-service) · [Deploy the listener](../man/1/nvssh-accept)
+
+A lost stream sends `noconnection` to monitors of the old proxies. The same client actor can open a new stream and look up each service again. Each incoming connection launches its own backend VM. Applications that need state across connections must provide it. [Reconnect regression](../milestones/33-authenticated-streams.md#deploy-a-persistent-endpoint-on-zombie)
+
 M27 adds atomic lookup and monitoring of a remote actor. A watch survives an individual channel failure and stays bound to the original actor across service replacement. [Process monitor API and regression](../milestones/27-process-monitors.md)
 
 M25 and M26 share one bidirectional connection between a pair of named nodes. A per-host mapper locates the node, and its registry resolves service names to monitored actor proxies. [Node sessions](../milestones/25-node-sessions.md) · [Starting and using the mapper](../milestones/26-node-mapper.md)
@@ -12,4 +16,4 @@ The earlier prime example uses an application-specific protocol. The prime pool 
 
 With one scheduler per VM and chunks of 1,000 candidates, counting through 250,000 took a median 1.999 seconds with one worker and 1.541 seconds with two on the measured arm64/amd64 LAN. In the separate M23 recovery run, an arm64 worker completed the interrupted amd64 worker's assignment and the coordinator returned the correct total. [M22 timings](../bench/runs/m22-persistent-connections/lan-summary.md) · [M23 LAN journals](../bench/runs/m23-configurable-pool/lan-proof.txt)
 
-Open design questions include authenticated node transport, forwarding arbitrary PIDs and network process migration. [Open questions](questions.md#later) · [Original distribution proposal](history/distribution.md)
+Open design questions include forwarding arbitrary PIDs and network process migration. [Open questions](questions.md#later) · [Original distribution proposal](history/distribution.md)

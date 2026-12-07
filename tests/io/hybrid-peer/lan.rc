@@ -1,0 +1,158 @@
+#!/bin/rc
+# From the project root on limb: rc tests/io/hybrid-peer/lan.rc numeric-zombie-ip /absolute/path/to/nvssh-accept
+rfork e
+if(! ~ $#* 2 || ! ~ $2 /*) exit usage
+root=`{pwd}
+host=$1
+bin=$2
+tag=$pid
+work=/tmp/nervous/m33-lan-$tag
+mkdir -p /tmp/nervous && mkdir $work && chmod 700 $work || exit work
+cd $work || exit directory
+cp $bin endpoint && cp $root/tests/io/hybrid-peer/peer.rc peer.rc || exit inputs
+@{cd $root && tar czf $work/native.tgz mkfile include/*.h cmd/nervous/*.c cmd/nervous/*.h lib/*.c} &&
+    $root/nervous -L $root/lib -c $root/tests/io/node-stream.nv >stream.nvb &&
+    rc $root/tests/io/hybrid-peer/build-client.rc $work/strict || exit build
+for(k in client next){
+    auth/rsagen -b 2048 -t 'service=ssh' >$k.key && chmod 600 $k.key &&
+        auth/rsa2ssh $k.key >$k.pub || {rm -f client.key next.key; exit client-key}
+}
+if(cmp -s client.pub next.pub){rm -f client.key next.key; exit duplicate-keys}
+fn remote {
+    @{cd / && rcpu -h $host -c rc /mnt/term^$work/peer.rc $1 $work $host $tag $2} </dev/null
+}
+fn trial { rc $root/tests/io/hybrid-peer/trial.rc $work $host $1 $2 $tag $3.key $root $4 }
+fn audit {
+    test -s $1.exit || exit missing-exit-status
+    remote audit $1 >$1.workers >[2=1]
+    result=$status
+    cat $1.workers
+    ~ $result '' || exit leftover-workers
+    if(grep -s 'suicide:|floating point in note handler' $1.server) exit receiver-fault
+    exit ''
+}
+fn denied {
+    trial $1 host.pin $2 $3
+    result=$status
+    @{audit $1} || exit $1^-shutdown
+    if(~ $result '' || grep -s '^ok$' $1.exit) exit $1^-accepted
+    grep -s 'rejected offered key=SHA256:' $1.server || exit $1^-missing-denial
+    if(grep -s 'peer=client@limb' $1.server || grep -s both_replies $1.client) exit $1^-delivery
+    exit ''
+}
+fn accepted {
+    trial $1 host.pin $2 $3 || exit $1^-trial
+    @{audit $1} || exit $1^-shutdown
+    grep -s '^ok$' $1.exit && grep -s '^''ok$' $1.server &&
+        grep -s 'kex=mlkem768x25519-sha256' $1.server &&
+        grep -s both_replies $1.client && grep -s both_down $1.client &&
+        grep -s '^''ok$' $1.client || exit $1^-delivery
+}
+fn fingerprint {
+    awk '/key=SHA256:/{print $NF}' $1.server | sort | uniq
+}
+fn host_denied {
+    trial $1 $2 $3 $4
+    result=$status
+    @{audit $1} || exit $1^-shutdown
+    if(~ $result '' || grep -s '^ok$' $1.exit) exit $1^-accepted
+    grep -s 'checking hostkey failed' $1.ssh || exit $1^-missing-host-denial
+    if(grep -s '^userauth ' $1.ssh || grep -s 'peer=|rejected offered key=' $1.server) exit $1^-authentication
+    exit ''
+}
+fn observed_host {
+    awk '$1=="host" && $2=="fingerprint:" && length($3)==43 {print $3}' $1.ssh
+}
+fn sessions {
+    for(t in cut reconnect){
+        if(~ $t reconnect){
+            n=50
+            while(! grep -s old_proxies_down persistent.client && ! ~ $n 0){
+                n=`{echo $n - 1 | hoc}
+                sleep 0.1
+            }
+            grep -s old_proxies_down persistent.client || exit old-monitors
+        }
+        if(~ $t cut) trial $t host.pin client host
+        if not trial $t host.pin next hostnext
+        trialstatus=$status
+        @{audit $t} || exit $t^-shutdown
+        ~ $trialstatus '' || exit $t^-trial
+        grep -s 'kex=mlkem768x25519-sha256' $t.server || exit $t
+        if(~ $t reconnect){
+            grep -s '^ok$' $t.exit && grep -s '^''ok$' $t.server || exit normal-receiver-status
+        }
+    }
+    # Retire the original pin between dials. Offer the same client key in both controls.
+    cp hostnext.pin host.pin || exit retire-host
+    @{host_denied oldhost host.pin next host} || exit retired-host
+    trial newhost host.pin next hostnext || exit new-host
+    @{audit newhost} || exit new-host-shutdown
+    grep -s '^ok$' newhost.exit && grep -s '^''ok$' newhost.server &&
+        grep -s 'kex=mlkem768x25519-sha256' newhost.server || exit new-host-delivery
+    exit ''
+}
+fn check {
+    for(k in host hostnext){
+        awk '{print "-----BEGIN KEY-----"; print $2; print "-----END KEY-----"}' $k.pub |
+            auth/pemdecode KEY | sha1sum -2 256 | awk '{print "ssh sha256=" $1}' >$k.pin
+    }
+    cp host.pin original.pin || exit host-pin
+    if(cmp -s original.pin hostnext.pin) exit duplicate-host-keys
+    echo 'ssh sha256=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' >wrong.pin
+    @{host_denied wrongpin wrong.pin client host} || exit wrong-pin
+    @{accepted current client host} || exit current
+    @{host_denied unlistedhost host.pin client hostnext} || exit unlisted-host
+    @{denied premature next host} || exit premature
+    remote overlap || exit enroll
+    cat original.pin hostnext.pin >host.pin || exit enroll-host
+    # Drop the pipe bindings when this check subprocess exits.
+    rfork n
+    for(p in cut.pipe reconnect.pipe reconnect.gate oldhost.pipe oldhost.gate newhost.pipe newhost.gate){
+        mkdir $p && bind '#|' $p || exit pipe
+    }
+    @{alarm 90 $root/nervous -O -D -X stream.nvb reconnect_client >[2]persistent.client
+      echo $status >persistent.exit} &
+    manager=$apid
+    @{sessions}
+    result=$status
+    wait $manager
+    ~ $result '' || exit $result
+    echo >success
+    cmp success persistent.exit && grep -s old_proxies_down persistent.client &&
+        grep -s fresh_counters persistent.client && grep -s old_host_disconnected persistent.client && grep -s '^''ok$' persistent.client || exit persistent-client
+    cat persistent.client
+    remote retire || exit retire
+    @{denied retired client hostnext} || exit retired
+    @{accepted replacement next hostnext} || exit replacement
+    old=`{fingerprint current}
+    new=`{fingerprint replacement}
+    ~ $#old 1 && ~ $#new 1 && ! ~ $old $new &&
+        ~ `{fingerprint cut} $old && ~ `{fingerprint retired} $old &&
+        ~ `{fingerprint premature} $new && ~ `{fingerprint reconnect} $new || exit fingerprints
+    # These reference handshakes each used a single, independently provisioned pin.
+    original=`{observed_host current}
+    replacement=`{observed_host newhost}
+    ~ $#original 1 && ~ $#replacement 1 && ! ~ $original $replacement &&
+        ~ `{observed_host cut} $original && ~ `{observed_host oldhost} $original &&
+        ~ `{observed_host reconnect} $replacement && ~ `{observed_host unlistedhost} $replacement || exit host-fingerprints
+    echo 'ok - host key rollover: overlap reconnect, old key refused, replacement accepted in one VM'
+    echo 'ok - client key rollover: current only, overlap across reconnect, replacement only'
+    exit ''
+}
+if(! remote setup) {
+    remote clean >[2]/dev/null
+    rm -f client.key next.key
+    echo remote setup failed in $work >[1=2]
+    exit setup
+}
+@{check} && rc $root/tests/io/hybrid-peer/listener.rc $root $work $host $tag
+result=$status
+rm -f client.key next.key
+remote clean || exit remote-clean
+if(! ~ $result ''){
+    rm -rf native.tgz endpoint strict stream.nvb peer.rc client.pub next.pub host.pub hostnext.pub *.pin *.addr *.launch
+    echo $result in $work >[1=2]
+    exit $result
+}
+cd / && rm -r $work

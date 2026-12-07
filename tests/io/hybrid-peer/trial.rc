@@ -1,0 +1,83 @@
+#!/bin/rc
+rfork en
+work=$1
+host=$2
+trial=$3
+pin=$4
+tag=$5
+key=$6
+root=$7
+signer=$8
+cd $work || exit directory
+# rcpu is used only for fixture startup and log collection.
+fn remote {
+    @{cd / && rcpu -h $host -c rc /mnt/term^$work/peer.rc serve $work $host $tag $trial $signer} </dev/null
+}
+if(~ $signer listener){
+    endpoint=`{cat listener.addr}
+}
+if not {
+    remote >$trial.launch >[2=1] &
+    launcher=$apid
+    n=80
+    while(! test -s $trial.addr && ! ~ $n 0){
+        n=`{echo $n - 1 | hoc}
+        sleep 0.1
+    }
+    test -s $trial.addr || exit server-start
+    endpoint=`{sed 's/:/!/' $trial.addr}
+}
+address=tcp!^$endpoint
+fn endpoints {
+    # Only the SSH endpoint uses the disposable key. The observer uses rcpu.
+    rfork n
+    auth/factotum -n || exit factotum
+    cat $key >/mnt/factotum/ctl || exit test-key
+    if(~ $trial cut reconnect oldhost newhost){
+        alarm 25 ./strict/nvssh -d -R -T 0 -t $pin -u client@limb $address nervous <$trial.pipe/data1 >$trial.pipe/data1 >[2]$trial.ssh
+    }
+    if not @{alarm 25 $root/nervous -O -D -X stream.nvb client <[0=3] >[1=3] >[3=] >[2]$trial.client} |[3=3] alarm 25 ./strict/nvssh -d -R -T 0 -t $pin -u client@limb $address nervous <[0=3] >[1=3] >[3=] >[2]$trial.ssh
+}
+if(~ $trial cut){
+    endpoints &
+    client=$apid
+    n=100
+    while(! grep -s both_replies persistent.client >[2]/dev/null && ! ~ $n 0){
+        n=`{echo $n - 1 | hoc}
+        sleep 0.1
+    }
+    grep -s both_replies persistent.client || exit no-replies
+    links=()
+    for(f in /net/tcp/*/remote)
+        if(~ `{cat $f} $endpoint && grep -s Established `{basename -d $f}^/status)
+            links=($links `{basename -d $f})
+    ~ $#links 1 || exit connection-count
+    if(! ~ $signer listener) @{cd / && alarm 3 rcpu -h $host -c rc /mnt/term^$work/peer.rc live $work $host $tag} </dev/null || exit live-workers
+    echo -n hangup >$links(1)^/ctl || exit cut
+    wait $client
+}
+if not {
+    if(~ $trial reconnect oldhost newhost){
+        n=80
+        while(! grep -s ready_^$trial persistent.client && ! ~ $n 0){
+            n=`{echo $n - 1 | hoc}
+            sleep 0.1
+        }
+        grep -s ready_^$trial persistent.client && echo -n R >$trial.gate/data1 || exit resume
+        if(~ $trial oldhost){
+            # Wait for the NVS1 hello to be queued before SSH can reject and close the pipe.
+            n=50
+            while(! test -s $trial.pipe/data1 && ! ~ $n 0){
+                n=`{echo $n - 1 | hoc}
+                sleep 0.1
+            }
+            test -s $trial.pipe/data1 || exit missing-stream
+        }
+    }
+    endpoints
+    sshstatus=$status
+    if(! ~ $signer listener) wait $launcher
+    exit $sshstatus
+}
+if(! ~ $signer listener) wait $launcher
+if not exit ''

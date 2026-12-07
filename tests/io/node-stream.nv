@@ -1,0 +1,100 @@
+import node;
+import io;
+
+fn counter(n) {
+    receive {
+        ${'remote, p, ${"add", k}} => { p ! n + k; counter(n + k) };
+        'stop => 'ok
+    }
+}
+
+fn server(_, files) {
+    a = spawn counter(0);
+    b = spawn counter(100);
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "jobs@zombie", "client@limb",
+        [${"counter", a}, ${"second", b}]);
+    w = monitor(s);
+    receive { ${'down, w, s, _, _} => { a ! 'stop; b ! 'stop; 'ok } }
+}
+
+fn now(clock) { ${'ok, <<t:64>>} = io.ioread(clock, 8); t }
+fn trips(_, 0) { 'ok }
+fn trips(p, n) {
+    p ! ${"add", 0};
+    receive { ${'remote, p, 37} => trips(p, n - 1); after 5000000000 => exit 'timeout }
+}
+fn client(_, files) {
+    ${s, a, aw, b, bw} = exchange(files, "/fd/0", "/fd/1");
+    node.disconnect(s);
+    finish(a, aw, b, bw)
+}
+fn wrong_server(_, files) {
+    ${'error, 'wrong_node} = node.stream(files, "/fd/0", "/fd/1", "jobs@zombie", "client@limb", []);
+    'ok
+}
+fn wrong_client(_, files) {
+    ${'error, 'wrong_node} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "other@zombie", []);
+    'ok
+}
+fn exchange(files, input, output) {
+    ${'ok, clock} = io.ioopen(files, "/dev/bintime", 'read);
+    t0 = now(clock);
+    ${'ok, s} = node.stream(files, input, output, "client@limb", "jobs@zombie", []);
+    eprint(${'setup_ns, now(clock) - t0});
+    ${'ok, a, aw} = node.lookup(s, "counter", self);
+    ${'ok, b, bw} = node.lookup(s, "second", self);
+    a ! ${"add", 37}; b ! ${"add", 1};
+    receive { ${'remote, a, 37} => 'ok; after 5000000000 => exit 'counter_timeout };
+    receive { ${'remote, b, 101} => 'ok; after 5000000000 => exit 'second_timeout };
+    start = now(clock); trips(a, 50);
+    eprint(${'rtt50_ns, now(clock) - start});
+    eprint('both_replies);
+    io.ioclose(clock);
+    ${s, a, aw, b, bw}
+}
+
+fn finish(a, aw, b, bw) {
+    receive { ${'down, aw, a, 'exit, 'noconnection} => 'ok; after 5000000000 => exit 'lost_monitor };
+    receive { ${'down, bw, b, 'exit, 'noconnection} => 'ok; after 5000000000 => exit 'lost_monitor };
+    eprint('both_down)
+}
+
+// Announce readiness after opening the gate so rc cannot lose a wakeup.
+fn await_transport(files, gate_path, ready) {
+    ${'ok, gate} = io.ioopen(files, gate_path, 'read);
+    eprint(ready);
+    ${'ok, "R"} = io.ioread(gate, 1);
+    io.ioclose(gate)
+}
+
+// This actor owns every session and also observes the refused stream.
+fn listener_client(_, files) {
+    ${old, a, aw, b, bw} = exchange(files, "cut.pipe/data", "cut.pipe/data");
+    finish(a, aw, b, bw);
+    eprint('old_proxies_down);
+
+    await_transport(files, "reconnect.gate/data", 'ready_reconnect);
+    ${fresh, x, xw, y, yw} = exchange(files, "reconnect.pipe/data", "reconnect.pipe/data");
+    if fresh == old or x == a or x == b or y == a or y == b or x == y {
+        exit 'reused_proxy
+    } else { 'ok };
+    x ! ${"add", 5}; y ! ${"add", 8};
+    receive { ${'remote, x, 42} => 'ok; after 5000000000 => exit 'counter_timeout };
+    receive { ${'remote, y, 109} => 'ok; after 5000000000 => exit 'second_timeout };
+    eprint(${'fresh_counters, 42, 109});
+    node.disconnect(fresh);
+    finish(x, xw, y, yw)
+}
+
+fn reconnect_client(_, files) {
+    listener_client('none, files);
+    await_transport(files, "oldhost.gate/data", 'ready_oldhost);
+    ${'error, 'noconnection} = node.stream(files, "oldhost.pipe/data", "oldhost.pipe/data",
+        "client@limb", "jobs@zombie", []);
+    eprint('old_host_disconnected);
+
+    await_transport(files, "newhost.gate/data", 'ready_newhost);
+    ${last, p, pw, q, qw} = exchange(files, "newhost.pipe/data", "newhost.pipe/data");
+    node.disconnect(last);
+    finish(p, pw, q, qw)
+}

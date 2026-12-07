@@ -1,0 +1,55 @@
+.TH NVSSH-ACCEPT 1
+.SH NAME
+nvssh-accept \- serve a pinned Nervous node over SSH
+.SH SYNOPSIS
+.B nvssh-accept -i
+.I host-key peer-keys peer-user executable
+[
+.I arg ...
+]
+.PP
+.B nvssh-accept
+.I address host-key peer-keys peer-user ready-file executable
+[
+.I arg ...
+]
+.SH DESCRIPTION
+The
+.B -i
+form runs as a per-connection command under
+.IR listen (8).
+It uses the accepted full-duplex TCP data file on standard input.
+The listener keeps its announced address across calls.
+Each connection gets a new SSH receiver, which reads the host private key
+and the authorized peer public keys at startup.
+Each authenticated session can execute the single SSH command
+.BR nervous .
+The receiver starts the executable and arguments specified locally,
+connects the child's input and output to the SSH channel, and waits for its exit.
+Diagnostics and the Nervous root result belong on standard error.
+.PP
+Both endpoints must negotiate mlkem768x25519-sha256.
+The receiver checks the SSH user and public key against the configured identity.
+Keep a separate client-side host thumbprint file for each peer.
+The Nervous program also checks the expected node name in its stream handshake.
+.PP
+The second form listens for one connection, writes its selected address to
+.I ready-file
+and exits after that connection.
+.SH EXAMPLE
+Run the following as the service user on zombie, in the directory containing
+the receiver binary, RSA host key, peer pin file, Nervous binary and service bytecode.
+The example uses the test service entry named server and an operator-selected port.
+For a 9front RSA PKCS#1 export, set the Go compatibility option shown here.
+.EX
+GODEBUG='x509rsacrt=0' aux/listen1 -t -p 2 tcp!192.168.1.6!17034 ./nvssh-accept -i host.pem client.pins client@limb ./nervous -O -D -X stream.nvb server
+.EE
+.PP
+The -t option runs handlers as the launching user, who needs read access
+to the private host key. The -p option bounds concurrent connection handlers.
+Stopping the listener ends admission. Connected sessions have their own
+processes and can finish independently. Local actor state belongs to the
+per-session service VM.
+.SH SEE ALSO
+.IR nervous (1),
+.IR listen (8)

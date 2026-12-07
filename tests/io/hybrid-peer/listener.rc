@@ -1,0 +1,58 @@
+#!/bin/rc
+# Start listen1 once, then run the entire client sequence without rcpu.
+rfork en
+root=$1
+work=$2
+host=$3
+tag=$4
+fn remote {
+    @{cd / && rcpu -h $host -c rc /mnt/term^$work/peer.rc $1 $work $host $tag persistent} </dev/null
+}
+cd $work && mkdir listener && cd listener || exit directory
+mkdir strict && bind $work/strict strict || exit client
+for(p in cut.pipe reconnect.pipe reconnect.gate){
+    mkdir $p && bind '#|' $p || exit pipe
+}
+fn trial {
+    rc $root/tests/io/hybrid-peer/trial.rc `{pwd} $host $1 $work/host.pin $tag $work/next.key $root listener
+}
+fn connect {
+    trial cut || exit cut
+    # Refuse a host pin between the two successful sessions on the same port.
+    if(alarm 20 ./strict/nvssh -d -R -T 0 -t $work/wrong.pin -u client@limb tcp!^`{cat listener.addr} nervous </dev/null >/dev/null >[2]denied.ssh) exit bad-pin-accepted
+    grep -s 'checking hostkey failed' denied.ssh || exit pin-check
+    trial reconnect || exit reconnect
+}
+fn check {
+    endpoint=`{cat started}
+    ~ $#endpoint 2 || exit listener-address
+    echo $endpoint(2) >listener.addr
+    @{alarm 60 $root/nervous -O -D -X $work/stream.nvb listener_client >[2]persistent.client
+      echo $status >persistent.exit} &
+    manager=$apid
+    @{connect}
+    result=$status
+    wait $manager
+    ~ $result '' || exit $result
+    echo >success
+    cmp success persistent.exit && grep -s old_proxies_down persistent.client &&
+        grep -s fresh_counters persistent.client && grep -s '^''ok$' persistent.client || exit client
+    exit ''
+}
+remote listen >started
+result=$status
+if(~ $result ''){ @{check}; result=$status }
+remote inspect >finished
+inspection=$status
+remote audit
+drain=$status
+remote stop || exit stop
+remote audit || exit worker-shutdown
+~ $result '' || exit $result
+~ $drain '' || exit session-workers
+~ $inspection '' && cmp started finished || exit listener-changed
+awk '/incoming call for /{calls++} /peer=client@limb kex=mlkem768x25519-sha256/{sessions++}
+     /suicide:|floating point in note handler/{fault++}
+     END{if(calls!=3 || sessions!=2 || fault)exit 1}' server.log || exit server-log
+cat persistent.client
+echo 'ok - same listen1 PID and endpoint' `{cat started} 'across TCP cut, pin rejection and reconnect'

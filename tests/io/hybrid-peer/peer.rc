@@ -1,0 +1,123 @@
+#!/bin/rc
+rfork e
+action=$1
+work=$2
+host=$3
+tag=$4
+shared=/mnt/term^$work
+exe=pqsrv^$tag
+vm=pqnvm^$tag
+lsn=pqlsn^$tag
+fn workers {
+    ps >all.workers &&
+        awk -v 'rx='^$exe -v 'vm='^$vm '$7==rx || $7==vm {print $2, $6, $7}' all.workers >active.workers
+}
+# The announce fd keeps its clone pathname; match its qid to its TCP ctl file.
+fn listenerctl {
+    qid=`{awk '$NF=="/net/tcp/clone" {print $5}' /proc/$1/fd}
+    if(~ $#qid 1) ls -q /net/tcp/*/ctl | awk -v 'q='^$qid '$1==q {print $NF}'
+}
+fn listenerpid {
+    p=`{cat listener.pid}
+    ~ $#p 1 && test -r /proc/$p/status && ~ `{awk '{print $1}' /proc/$p/status} $lsn
+}
+switch($action){
+case setup
+    mkdir $work && chmod 700 $work && cd $work || exit directory
+    echo $tag >run.tag || exit tag
+    cp $shared/endpoint $exe && chmod 700 $exe && cp $shared/client.pub client.pins &&
+        cp $shared/stream.nvb . && cp $shared/native.tgz . && tar xzf native.tgz &&
+        mk nervous >build.log >[2=1] && mv nervous $vm || exit build
+    for(k in host hostnext){
+        auth/rsagen -b 2048 >$k.key && chmod 600 $k.key || exit host-key
+        auth/rsa2asn1 -a $k.key | auth/pemencode 'RSA PRIVATE KEY' >$k.pem
+        test -s $k.pem && chmod 600 $k.pem && auth/rsa2ssh $k.key >$shared/^$k.pub || exit host-pem
+    }
+case overlap retire
+    cd $work && test -f run.tag && ~ `{cat run.tag} $tag || exit directory
+    # Only change policy between one-shot receivers; each snapshots it at startup.
+    if(~ $action overlap) cat $shared/client.pub $shared/next.pub >client.pins
+    if not cp $shared/next.pub client.pins
+case serve
+    cd $work || exit directory
+    ~ $6 host hostnext || exit host-key
+    # Go recomputes the CRT fields of 9front's PKCS#1 export and validates the key.
+    GODEBUG='x509rsacrt=0' alarm 45 ./$exe $host^:0 $6.pem client.pins client@limb $shared/^$5^.addr ./$vm -O -D -X stream.nvb server >$5.out >[2]$shared/^$5^.server
+    result=$status
+    if(~ $result '') echo ok >$shared/^$5^.exit
+    if not echo $result >$shared/^$5^.exit
+case listen
+    cd $work && test -f run.tag && ~ `{cat run.tag} $tag || exit directory
+    cp /bin/aux/listen1 $lsn || exit listen1
+    # Drop CPU-session descriptors, notes and exported namespace before listening.
+    {rfork sF; GODEBUG='x509rsacrt=0' exec auth/newns $work/$lsn -t -p 2 tcp!^$host^!0 $work/$exe -i $work/hostnext.pem $work/client.pins client@limb $work/$vm -O -D -X $work/stream.nvb server </dev/null >listener.out >[2]listener.log} &
+    p=$apid
+    echo $p >listener.pid
+    n=50
+    while(! ~ $n 0){
+        ctl=`{listenerctl $p}
+        if(~ $#ctl 1){
+            dir=`{basename -d $ctl}
+            if(grep -s '^Listen ' $dir/status){
+                cat $dir/local >listener.addr
+                echo $p `{cat listener.addr}
+                exit ''
+            }
+        }
+        sleep 0.1
+        n=`{echo $n - 1 | hoc}
+    }
+    exit listener-start
+case inspect
+    cd $work && listenerpid || exit listener-gone
+    ctl=`{listenerctl $p}
+    ~ $#ctl 1 || exit listener-fd
+    dir=`{basename -d $ctl}
+    grep -s '^Listen ' $dir/status && cmp -s $dir/local listener.addr || exit listener-address
+    # Save diagnostics on limb before removing the disposable zombie directory.
+    cat listener.log >$shared/listener/server.log || exit listener-log
+    echo $p `{cat $dir/local}
+case stop
+    cd $work && test -f run.tag && ~ `{cat run.tag} $tag || exit directory
+    if(listenerpid){
+        echo -n kill >/proc/$p/ctl || exit listener-stop
+        n=30
+        while(listenerpid && ! ~ $n 0){sleep 0.1; n=`{echo $n - 1 | hoc}}
+        if(listenerpid) exit listener-survived
+    }
+    exit ''
+case live audit
+    cd $work && test -f run.tag && ~ `{cat run.tag} $tag || exit directory
+    if(~ $action live){
+        workers || exit ps
+        awk -v 'rx='^$exe -v 'vm='^$vm '
+            $3==rx {r++}
+            $3==vm {v++}
+            $2=="Broken" {broken++}
+            END {print "before hangup: receiver=" r+0, "backend=" v+0, "Broken=" broken+0
+                 if(!r || !v || broken) exit 1}' active.workers || exit missing-workers
+        exit ''
+    }
+    # Catch Broken immediately; allow workers already exiting up to two seconds.
+    n=20
+    while(){
+        workers || exit ps
+        if(! test -s active.workers){
+            echo $5 'receiver=0 backend=0 Broken=0'
+            exit ''
+        }
+        if(grep -s Broken active.workers || ~ $n 0) break
+        sleep 0.1
+        n=`{echo $n - 1 | hoc}
+    }
+    cat active.workers >[1=2]
+    exit leftover-workers
+case clean
+    cd $work && test -f run.tag && ~ `{cat run.tag} $tag || exit directory
+    for(p in `{ps | awk -v 'name='^$exe '$6=="Broken" && $7==name{print $2}'}){
+        if(cmp -s /proc/$p/text $exe) echo -n kill >/proc/$p/ctl
+    }
+    cd / && rm -r $work
+case *
+    exit usage
+}

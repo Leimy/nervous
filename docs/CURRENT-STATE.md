@@ -12,6 +12,8 @@ A process has one owner. Local scheduling and receive use owner shards. A cross-
 
 Actor monitors, static source modules, message-based file and TCP I/O, and supervised external drivers support local services. Named nodes share TCP sessions and expose registered actors through monitored proxies. The build queue uses these facilities to dispatch isolated jobs. [Distribution](distribution.md) · [9P services](ninep.md) · [Queue acceptance](../milestones/29-build-queue.md)
 
+Named peers can also use `node.stream` over pinned SSH. On zombie, one persistent `aux/listen1` starts a receiver for each incoming connection. The receiver starts a Nervous backend after authentication. A disconnect invalidates proxies from that session. The client can stay running, open a fresh stream and look up the services again. [M33 acceptance](../milestones/33-authenticated-streams.md) · [Receiver manual](../man/1/nvssh-accept)
+
 ## Collections and examples
 
 M32 implements proper lists and list patterns in the language, REPL and symbolic bytecode. M31 introduced flat byte grids. [List acceptance](../milestones/32-lists.md) Loaded byte grids use one immutable row-major binary. Incrementally built grids share rows through an integer map. The API and traversal results agree across representations. The native suites passed on limb (arm64) and zombie (amd64). [Collection contracts](collections.md) · [M31 acceptance](../milestones/31-grid-collections.md)

@@ -1,8 +1,10 @@
 # Resume work on Nervous
 
-The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M32 is the latest accepted numbered milestone. [Milestone and task ledger](STATUS.md)
+The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M33 is the latest accepted numbered milestone. [Milestone and task ledger](STATUS.md)
 
 ## Last acceptance
+
+- **M33, limb (arm64) and zombie (amd64).** Both native regression suites passed. The LAN regression verified reconnect from one running actor, rejection of retired keys, and shutdown of the per-connection workers behind a persistent listener. [Acceptance and reproduction](milestones/33-authenticated-streams.md) · [Listener manual](man/1/nvssh-accept)
 
 - **M32, limb and zombie.** Each host verified a 10,000-element list sent to another local actor with forced collection. The regression covers order, scheduler progress, nesting and work limits. [M32 record and focused command](milestones/32-lists.md)
 
@@ -22,4 +24,4 @@ For the full ordinary suite run `mk tests && rc tests/run.rc`. For a runtime cha
 
 ## Open work
 
-M33 has established a pinned hybrid SSH node session between limb and zombie. The two-host regression now verifies receiver and backend exit on amd64 after a normal disconnect and a TCP hangup. One client actor now reconnects and looks up both counters again after receiving both proxy-down messages. Client-key rollover is covered from enrollment through retirement. Limb also rotates the server host pin across a same-VM reconnect and rejects the retired host before user authentication. Zombie can now keep a native SSH listener on one address across connections. See the [deployment command](man/1/nvssh-accept). Direct TCP distribution still assumes trusted peers. Forwarding arbitrary PIDs, idle admission, and sender assistance remain open. [M33 measurements and reproduction](milestones/33-authenticated-streams.md) · [Tasks](STATUS.md#task-ledger) · [Performance work](bench/README.md#current-performance-work)
+Direct TCP node sessions assume trusted peers. Use the M33 SSH endpoint for authenticated connections. Forwarding arbitrary PIDs, idle admission and sender assistance remain open. [Distribution](docs/distribution.md) · [Tasks](STATUS.md#task-ledger) · [Performance work](bench/README.md#current-performance-work)
