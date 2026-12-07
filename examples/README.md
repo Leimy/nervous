@@ -81,7 +81,7 @@ The result is `${7, 5}`. The first count compares consecutive depths. The second
 ### Byte parsing
 
 - `byteparse.split_once(bytes, separator)` returns `${'ok, left, right}` at the first complete delimiter, `'none` if absent, and `${'error, 'empty_separator}` for an empty delimiter. Either side can be empty.
-- `byteparse.fields(bytes)` splits on ASCII space and bytes 9 through 13. It skips empty fields and returns the nonempty binaries in order as a pair chain ending in `'end`.
+- `byteparse.fields_list(bytes)` splits on ASCII space and bytes 9 through 13. It returns nonempty binaries in input order, or `[]` when there are no fields. The original `byteparse.fields(bytes)` returns the same fields as a pair chain ending in `'end`.
 - `decimal.prefix("-12,y")` returns `${'ok, -12, ",y"}`. Parsing starts at byte zero, accepts an optional sign and at least one ASCII digit, and preserves the suffix verbatim. Invalid input and signed 64-bit overflow use the same error tuples as `decimal.parse`. Use `parse` when the entire input must be numeric.
 
 ### 2020 Day 2 · Password Philosophy
@@ -151,6 +151,35 @@ Part 2 allows any number of presses on a four-digit display. A button that would
 ```
 
 [Solution](rhythmic_factory.nv) · [Puzzle](https://adventofcode.com/2026/day/5)
+
+### 2026 Day 6 · Obscured Airfield
+
+Part 1 finds the center of an odd square from its wire connections. Start at every light with fewer than four neighbors and follow wires one layer at a time. The center is the last light reached. The public sample returns `6`.
+
+Part 2 uses the known coordinates of lights 1, 2 and 3 to orient the grid. Distances from two of the corners give the sum and difference of the target's coordinate offsets from light 1. The sample uses its own anchors and asks for light 7, giving `${12, 22}`. The `part2` entry uses the puzzle anchors and finds light 2026.
+
+```rc
+./nervous -I -L lib -r examples/obscured_airfield.nv main <tests/puzzles/airfield.in
+./nervous -I -O -L lib -r examples/obscured_airfield.nv part2_sample <tests/puzzles/airfield.in
+./nervous -I -O -L lib -r examples/obscured_airfield.nv part2 <input6
+```
+
+With `-O`, Part 2 writes one line in the puzzle's `x,y` format to stdout. The launcher reports the return value `'ok` on stderr. Omit `-O` to get the coordinate tuple.
+
+[Solution](obscured_airfield.nv) · [Puzzle](https://adventofcode.com/2026/day/6)
+
+### 2026 Day 7 · Backup shovel
+
+Start at `SHOVEL` and follow its references. Each resolved location is cached for other branches. The sample includes an unrelated reference to an undefined location and prints `10185,13797`.
+
+```rc
+./nervous -I -O -L lib -r examples/backup_shovel.nv main <input7
+```
+
+
+Part 2 treats every instruction as an equation and eliminates other names before `X`. This also works when two instructions give the same midpoint but its coordinates are unknown. Run `./nervous -I -O -L lib -r examples/backup_shovel.nv part2 <input7` for the barrel coordinates. The [Part 2 regression](../tests/puzzles/barrel.in) is a constructed example with an undetermined midpoint.
+
+[Solution](backup_shovel.nv) · [Sample](../tests/puzzles/shovel.in)
 
 ### 2022 Day 12 · Hill Climbing Algorithm
 

@@ -43,7 +43,7 @@ fn main(input) {
 fn main(input, output) {
     match main(input) {
         ${part1, part2} when is_int(part1) =>
-            fmt.write(output, "Part 1: %d\nPart 2: %d\n", ${part1, ${part2, 'end}});
+            fmt.write(output, "Part 1: %d\nPart 2: %d\n", [part1, part2]);
         err => err
     }
 }

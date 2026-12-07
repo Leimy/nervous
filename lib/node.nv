@@ -219,3 +219,62 @@ export fn open_monitored(watch,target){
     }
 }
 export fn unwatch(watch){watch ! ${'unwatch,self}; 'ok}
+
+// The launcher has already authenticated this stream. The expected peer name
+// comes from local policy. Do not derive it from the mapper or the stream.
+export fn stream(files, input, output, local, expected, exports) {
+    if valid(local) and valid(expected) and local != expected {
+        ref = mkref;
+        ${owner, watch} = spawn_monitor stream_owner(files, input, output, local, expected, exports, self, ref);
+        receive {
+            ${ref, session} => { demonitor(watch); ${'ok, session} };
+            ${'down, watch, owner, _, why} => ${'error, why}
+        }
+    } else { ${'error, 'bad_name} }
+}
+
+fn stream_services([], dir) { 'ok }
+fn stream_services([${name, pid} | rest], dir) {
+    match request(dir, ${'publish, name, pid}) {
+        'ok => stream_services(rest, dir);
+        err => err
+    }
+}
+
+fn stream_services(_, _) { ${'error, 'bad_export} }
+
+fn stream_owner(files, input, output, local, expected, exports, caller, ref) {
+    callerwatch = monitor(caller);
+    ${wire, ww} = spawn_monitor dist.stream(files, input, output, self);
+    wire ! ${"NVS1", local, expected};
+    receive {
+        ${'remote, wire, ${"NVS1", expected, local}} => 'ok;
+        ${'remote, wire, _} => exit 'wrong_node;
+        ${'down, ww, wire, _, _} => exit 'noconnection;
+        ${'down, callerwatch, caller, _, _} => exit 'noconnection;
+        after 10000000000 => exit 'handshake_timeout
+    };
+    dir = spawn directory('none);
+    match stream_services(exports, dir) {
+        'ok => 'ok;
+        ${'error, why} => { dir ! 'shutdown; exit why }
+    };
+    key = mkref;
+    first = if compare(local, expected) < 0 { 1 } else { 2 };
+    ${s, sw} = spawn_monitor node_session.run(wire, dir, self, key, first);
+    caller ! ${ref, s};
+    stream_loop(s, sw, wire, ww, key, caller, callerwatch);
+    dir ! 'shutdown;
+    dist.disconnect(wire)
+}
+
+fn stream_loop(s, sw, wire, ww, key, caller, cw) {
+    receive {
+        ${'remote, wire, msg} => {
+            s ! ${key, msg}; stream_loop(s, sw, wire, ww, key, caller, cw)
+        };
+        ${'down, ww, wire, _, _} => 'ok;
+        ${'down, sw, s, _, _} => 'ok;
+        ${'down, cw, caller, _, _} => 'ok
+    }
+}

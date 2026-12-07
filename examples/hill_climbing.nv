@@ -7,8 +7,8 @@ fn elevation(83) { 97 }   // S has the height of a.
 fn elevation(69) { 122 }  // E has the height of z.
 fn elevation(byte) { byte }
 
-fn explore('end, _, _, _, queue, seen) { ${queue, seen} }
-fn explore(${cell, rest}, grid, level, distance, queue, seen) {
+fn explore([], _, _, _, queue, seen) { ${queue, seen} }
+fn explore([cell | rest], grid, level, distance, queue, seen) {
     ${'ok, byte} = bytegrid.get(grid, cell);
     // In the forward direction, this neighbor must be able to climb to us.
     if elevation(byte) >= level - 1 and intmap.get(seen, cell) == 'none {
@@ -26,7 +26,7 @@ fn search(grid, start, queue, seen, nearest_low) {
             low = if level == 97 and nearest_low == 'unreachable { distance } else { nearest_low };
             if cell == start { ${distance, low} }
             else {
-                ${next, visited} = explore(bytegrid.neighbors(grid, cell), grid, level, distance + 1, rest, seen);
+                ${next, visited} = explore(bytegrid.neighbors_list(grid, cell), grid, level, distance + 1, rest, seen);
                 search(grid, start, next, visited, low)
             }
         }

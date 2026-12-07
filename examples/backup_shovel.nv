@@ -1,0 +1,140 @@
+// Advent of Code 2026, Day 7. Follow the emergency backup shovel instructions.
+import byteparse;
+import decimal;
+import fmt;
+import lines;
+
+fn point(bytes) {
+    ${'ok, x, <<$,:8, tail/binary>>} = decimal.prefix(bytes);
+    ${'ok, y} = decimal.parse(tail);
+    ${x, y}
+}
+
+fn instruction([name, "is", "at", xy]) { ${name, ${'at, point(xy)}} }
+fn instruction([name, "is", delta, "from", base]) { ${name, ${'from, base, point(delta)}} }
+fn instruction([name, "is", "between", a, "and", b]) { ${name, ${'between, a, b}} }
+
+fn read(cursor, rules) {
+    match lines.next(cursor) {
+        'eof => rules;
+        ${'ok, line, next} => read(next, [instruction(byteparse.fields_list(line)) | rules]);
+        ${'error, reason} => exit reason
+    }
+}
+
+fn lookup(name, [${name, rule} | _]) { rule }
+fn lookup(name, [_ | rest]) { lookup(name, rest) }
+fn lookup(name, []) { exit ${'unknown_location, name} }
+
+// All required midpoints in the puzzle input are integral.
+fn halfway(a, b) {
+    sum = a + b;
+    if sum % 2 == 0 { sum / 2 } else { exit 'fractional_coordinate }
+}
+
+// Prepend the resolved point so other branches can reuse the answer.
+fn resolve(name, rules) {
+    match lookup(name, rules) {
+        ${'at, xy} => ${xy, rules};
+        'visiting => exit ${'cyclic_location, name};
+        ${'from, base, ${dx, dy}} => {
+            ${${x, y}, known} = resolve(base, [${name, 'visiting} | rules]);
+            xy = ${x + dx, y + dy};
+            ${xy, [${name, ${'at, xy}} | known]}
+        };
+        ${'between, a, b} => {
+            ${${ax, ay}, first} = resolve(a, [${name, 'visiting} | rules]);
+            ${${bx, by}, known} = resolve(b, first);
+            xy = ${halfway(ax, bx), halfway(ay, by)};
+            ${xy, [${name, ${'at, xy}} | known]}
+        }
+    }
+}
+
+fn main(input) {
+    ${xy, _} = resolve("SHOVEL", read(lines.reader(input), []));
+    xy
+}
+
+fn main(input, output) {
+    ${x, y} = main(input);
+    fmt.write(output, "%d,%d\n", [x, y])
+}
+
+// Part 2 treats each instruction as a linear equation. Both coordinates share
+// the same coefficients. Keep terms sorted, with X last so it can be isolated.
+fn before(a, b) {
+    if a == "X" { 'false } else if b == "X" { 'true } else { lex_before(a, b) }
+}
+
+fn scale([], _) { [] }
+fn scale([${n, c} | rest], k) { [${n, c * k} | scale(rest, k)] }
+
+// Merge two scaled term lists, dropping any coefficient that cancels.
+fn combine([], _, right, k) { scale(right, k) }
+fn combine(left, k, [], _) { scale(left, k) }
+fn combine([${a, ca} | left], m, [${b, cb} | right], k) {
+    if a == b {
+        c = m * ca + k * cb;
+        rest = combine(left, m, right, k);
+        if c == 0 { rest } else { [${a, c} | rest] }
+    } else if before(a, b) {
+        [${a, m * ca} | combine(left, m, [${b, cb} | right], k)]
+    } else {
+        [${b, k * cb} | combine([${a, ca} | left], m, right, k)]
+    }
+}
+
+fn equation(${n, ${'at, ${x, y}}}) { ${[${n, 1}], x, y} }
+fn equation(${n, ${'from, base, ${dx, dy}}}) {
+    ${combine([${n, 1}], 1, [${base, 1}], -1), dx, dy}
+}
+fn equation(${n, ${'between, a, b}}) {
+    ends = combine([${a, 1}], 1, [${b, 1}], 1);
+    ${combine([${n, 2}], 1, ends, -1), 0, 0}
+}
+
+fn pivot(_, []) { 'none }
+fn pivot(n, [${n, row} | _]) { row }
+fn pivot(n, [_ | rest]) { pivot(n, rest) }
+
+fn gcd(a, 0) { a }
+fn gcd(a, b) { gcd(b, a % b) }
+
+// Each basis row records its leading coefficient, remaining terms and RHS.
+fn insert(${[], 0, 0}, basis) { basis }
+fn insert(${[], _, _}, _) { exit 'inconsistent_instructions }
+fn insert(${[${n, c} | tail], x, y}, basis) {
+    match pivot(n, basis) {
+        'none => [${n, ${c, tail, x, y}} | basis];
+        ${p, rest, u, v} => {
+            g = gcd(c, p);
+            m = p / g;
+            k = (0 - c) / g;
+            insert(${combine(tail, m, rest, k), m * x + k * u, m * y + k * v}, basis)
+        }
+    }
+}
+
+fn eliminate([], basis) { basis }
+fn eliminate([rule | rest], basis) { eliminate(rest, insert(equation(rule), basis)) }
+
+fn part2(input) {
+    basis = eliminate(read(lines.reader(input), []), []);
+    match pivot("X", basis) {
+        ${c, [], x, y} => {
+            if x % c == 0 and y % c == 0 { ${x / c, y / c} }
+            else { exit 'fractional_coordinate }
+        };
+        'none => exit 'undetermined_location
+    }
+}
+fn part2(input, output) {
+    ${x, y} = part2(input);
+    fmt.write(output, "%d,%d\n", [x, y])
+}
+
+fn lex_before(_, <<>>) { 'false }
+fn lex_before(<<>>, _) { 'true }
+fn lex_before(<<c:8, a/binary>>, <<c:8, b/binary>>) { lex_before(a, b) }
+fn lex_before(<<a:8, _/binary>>, <<b:8, _/binary>>) { a < b }

@@ -106,6 +106,7 @@ fn loaded_grid() {
     ${'ok, 0} = bytegrid.get(loaded, 0);
     ${'ok, 255} = bytegrid.get(loaded, 1, 0);
     ${'ok, 98} = bytegrid.get(loaded, 3);
+    [1, 2] = bytegrid.neighbors_list(loaded, 0);
     'none = bytegrid.get(loaded, 'bad);
     'none = bytegrid.get(loaded, 2, 0);
     'none = bytegrid.get(loaded, 0, 2);
@@ -139,7 +140,14 @@ fn grids() {
     'end = bytegrid.neighbors(both, 6);
     ${1, ${5, 'end}} = bytegrid.neighbors(both, 2);
     ${4, ${0, 'end}} = bytegrid.neighbors(both, 3);
+    ${'ok, square} = bytegrid.add_row(both, "xyz");
+    [3, 5, 1, 7] = bytegrid.neighbors_list(square, 4);
+    [1, 5] = bytegrid.neighbors_list(both, 2);
+    [] = bytegrid.neighbors_list(g, 0);
+    [] = bytegrid.neighbors_list(both, 6);
+    [] = bytegrid.neighbors_list(both, 'bad);
     ${'ok, single} = bytegrid.add_row(g, "a");
+    [] = bytegrid.neighbors_list(single, 0);
     'end = bytegrid.neighbors(single, 0);
     ${'ok, column} = bytegrid.add_row(single, "b");
     ${0, 'end} = bytegrid.neighbors(column, 1);
@@ -148,6 +156,14 @@ fn grids() {
     receive { ${device_pid, 'reader_closed} => 'ok };
     ${'error, 'empty_grid} = bytegrid.read(spawn device([]));
     ${'error, 'broken} = bytegrid.read(spawn device(['broken]));
+    'ok
+}
+fn list_fields() {
+    [] = byteparse.fields_list("");
+    [] = byteparse.fields_list(<<32:8, 9:8, 10:8, 11:8, 12:8, 13:8>>);
+    ["a", "bb"] = byteparse.fields_list(" a  bb ");
+    ["x", "y", <<0:8, 160:8>>] =
+        byteparse.fields_list(<<9:8, 120:8, 10:8, 11:8, 121:8, 12:8, 0:8, 160:8>>);
     'ok
 }
 fn byte_parsers() {
@@ -181,5 +197,6 @@ fn main() {
     'ok = queues();
     'ok = grids();
     'ok = loaded_grid();
+    'ok = list_fields();
     byte_parsers()
 }

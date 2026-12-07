@@ -8,13 +8,13 @@ Import `fmt` and compile with `-L lib`. Use `fmt.bytes(template, args)` to build
 import fmt;
 
 fn main(output) {
-    fmt.write(output, "Part 1: %d\nPart 2: %d\n", ${186276, ${193050, 'end}})
+    fmt.write(output, "Part 1: %d\nPart 2: %d\n", [186276, 193050])
 }
 ```
 
 Run this entry with `./nervous -O -L lib -r answers.nv main`. The `-O` flag supplies the stdout device as `output`. Append `>answers.txt` to send the two lines to a file. The CLI prints the return value on stderr. An entry that also reads stdin takes `main(input, output)` and runs with `-I -O`. [Standard input and output](../examples/README.md#standard-input-and-output)
 
-Arguments are consumed left to right from a chain of `${value, rest}` pairs terminated by `'end`. For example, `fmt.bytes("%x%%", ${255, 'end})` returns `${'ok, "ff%"}`.
+Arguments are consumed left to right. Pass a proper list, using `[]` for zero arguments. Both functions also accept legacy `${value, rest}` pairs terminated by `'end`. For example, `fmt.bytes("%x%%", [255])` returns `${'ok, "ff%"}`.
 
 | Conversion | Argument | Bytes emitted |
 |---|---|---|

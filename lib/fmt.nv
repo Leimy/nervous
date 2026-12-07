@@ -1,9 +1,10 @@
 // Format into a binary, or write that binary to a Nervous output device.
-// Arguments form a chain of ${value, rest} pairs ending in 'end.
+// Accept proper lists and legacy pair chains ending in 'end.
 import io;
 
 export fn bytes(template, args) when is_binary(template) {
-	render(template, args, "")
+	end = if is_list(args) { [] } else { 'end };
+	render(template, args, end, "")
 }
 
 fn bytes(_, _) {
@@ -17,26 +18,24 @@ export fn write(dev, template, args) {
 	}
 }
 
-fn render(<<>>, 'end, out) {
+fn render(<<>>, end, end, out) {
 	${'ok, out}
 }
 
-fn render(<<>>, _, _) {
+fn render(<<>>, _, _, _) {
 	${'error, 'extra_args}
 }
 
-fn render(<<37:8, 37:8, rest/binary>>, args, out) {
-	render(rest, args, <<out/binary, 37:8>>)
+fn render(<<37:8, 37:8, rest/binary>>, args, end, out) {
+	render(rest, args, end, <<out/binary, 37:8>>)
 }
 
-fn render(<<37:8, verb:8, rest/binary>>, args, out) {
+fn render(<<37:8, verb:8, rest/binary>>, args, end, out) {
 	if verb == 100 or verb == 120 or verb == 99 or verb == 115 {
 		match args {
-			${value, tail} => match field(verb, value) {
-				${'ok, data} => render(rest, tail, <<out/binary, data/binary>>);
-				err => err;
-			}
-			'end => ${'error, 'missing_arg};
+			${value, tail} => render_field(verb, value, rest, tail, end, out);
+			[value | tail] when is_list(end) => render_field(verb, value, rest, tail, end, out);
+			end => ${'error, 'missing_arg};
 			_ => ${'error, 'bad_args};
 		}
 	} else {
@@ -44,12 +43,19 @@ fn render(<<37:8, verb:8, rest/binary>>, args, out) {
 	}
 }
 
-fn render(<<37:8>>, _, _) {
+fn render(<<37:8>>, _, _, _) {
 	${'error, 'bad_format}
 }
 
-fn render(<<c:8, rest/binary>>, args, out) {
-	render(rest, args, <<out/binary, c:8>>)
+fn render(<<c:8, rest/binary>>, args, end, out) {
+	render(rest, args, end, <<out/binary, c:8>>)
+}
+
+fn render_field(verb, value, rest, tail, end, out) {
+	match field(verb, value) {
+		${'ok, data} => render(rest, tail, end, <<out/binary, data/binary>>);
+		err => err;
+	}
 }
 
 fn field(100, n) when is_int(n) {

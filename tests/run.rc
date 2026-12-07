@@ -124,6 +124,7 @@ rc $testroot/port/services.rc $root $tmp || {
 }
 
 @{cd $root && rc tests/io/node-pair.rc $tmp/node-pair} || exit node-pair
+@{cd $root && rc tests/io/node-stream.rc $root $tmp/node-stream} || exit node-stream
 @{cd $root && rc tests/io/supervision.rc $tmp/supervision} || exit supervision
 @{cd $root && rc tests/io/node-race.rc $tmp/node-race} || exit node-race
 @{cd $root && rc tests/io/node-map.rc $tmp/node-map} || exit node-map

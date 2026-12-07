@@ -134,4 +134,51 @@ check_sample rhythmic_factory $tmp/factory.nvb $root/tests/puzzles/factory.in 35
 echo '[9999] [10000] [*2]' >$tmp/factory-limit.in
 check_sample rhythmic_factory $tmp/factory.nvb $tmp/factory-limit.in 9999 part2 || exit $status
 echo ok - Rhythmic Factory parts 1 and 2 from source and saved bytecode
+$bin -L $root/lib -c $root/examples/obscured_airfield.nv >$tmp/airfield.nvb || exit airfield-compile
+check_sample obscured_airfield $tmp/airfield.nvb $root/tests/puzzles/airfield.in 6 main || exit $status
+# A second interior layer and one wire listed again in the opposite direction.
+awk 'BEGIN{
+    for(i=0;i<25;i++){
+        id=100+i
+        if(i%5<4) print id "-" id+1
+        if(i<20) print id "-" id+5
+    }
+    print "101-100"
+}' >$tmp/airfield5.in
+check_sample obscured_airfield $tmp/airfield.nvb $tmp/airfield5.in 112 main || exit $status
+check_sample obscured_airfield $tmp/airfield.nvb $root/tests/puzzles/airfield.in '${12, 22}' part2_sample || exit $status
+# Lay out a fresh grid with the real anchors and a known target location.
+awk 'function light(x,y){
+    if(x==47 && y==30) return 1
+    if(x==29 && y==59) return 2
+    if(x==56 && y==35) return 3
+    if(x==30 && y==31) return 2026
+    return 3000+(x-28)*31+(y-29)
+}
+BEGIN{
+    for(x=28;x<=58;x++) for(y=29;y<=59;y++){
+        if(x<58) print light(x,y) "-" light(x+1,y)
+        if(y<59) print light(x,y) "-" light(x,y+1)
+    }
+}' >$tmp/airfield-oriented.in
+check_sample obscured_airfield $tmp/airfield.nvb $tmp/airfield-oriented.in '${30, 31}' part2 || exit $status
+echo '30,31' >$tmp/want
+echo '''ok' >$tmp/status
+$bin -I -O -L $root/lib -r $root/examples/obscured_airfield.nv part2 <$tmp/airfield-oriented.in >$tmp/out >[2]$tmp/result &&
+    cmp $tmp/want $tmp/out && cmp $tmp/status $tmp/result || exit airfield-output-source
+$bin -I -O -X $tmp/airfield.nvb part2 <$tmp/airfield-oriented.in >$tmp/out >[2]$tmp/result &&
+    cmp $tmp/want $tmp/out && cmp $tmp/status $tmp/result || exit airfield-output-bytecode
+echo ok - Obscured Airfield parts 1 and 2 from source and saved bytecode
+$bin -L $root/lib -c $root/examples/backup_shovel.nv >$tmp/shovel.nvb || exit shovel-compile
+check_sample backup_shovel $tmp/shovel.nvb $root/tests/puzzles/shovel.in '${10185, 13797}' main || exit $status
+echo '10185,13797' >$tmp/want
+for(mode in source bytecode){
+    if(~ $mode source) args=(-L $root/lib -r $root/examples/backup_shovel.nv)
+    if not args=(-X $tmp/shovel.nvb)
+    $bin -I -O $args main <$root/tests/puzzles/shovel.in >$tmp/out >[2]$tmp/result &&
+        cmp $tmp/want $tmp/out && cmp $tmp/status $tmp/result || exit shovel-output-$mode
+}
+echo ok - backup shovel sample and formatted coordinates from source and saved bytecode
+check_sample backup_shovel $tmp/shovel.nvb $root/tests/puzzles/barrel.in '${4, 10}' part2 || exit $status
+echo ok - barrel coordinates from shared midpoint constraints, source and saved bytecode
 exit ''

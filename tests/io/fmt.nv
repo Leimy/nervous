@@ -13,11 +13,24 @@ fn main() {
 	${'error, 'missing_arg} = fmt.bytes("%d", 'end);
 	${'error, 'extra_args} = fmt.bytes("", ${1, 'end});
 	${'error, 'bad_args} = fmt.bytes("%s", 'oops);
+	list_args()
+}
+
+fn list_args() {
+	${'ok, "%"} = fmt.bytes("%%", []);
+	${'ok, "4 2a ! yes"} = fmt.bytes("%d %x %c %s", [4, 42, 33, "yes"]);
+	${'error, 'missing_arg} = fmt.bytes("%d%s", [1]);
+	${'error, 'extra_args} = fmt.bytes("%%", [1]);
+	${'error, 'bad_arg} = fmt.bytes("%c", [256]);
+	${'error, 'bad_format} = fmt.bytes("%q", []);
+	// A pair chain still needs its original terminator.
+	${'error, 'extra_args} = fmt.bytes("%d", ${1, []});
+	${'error, 'bad_args} = fmt.bytes("%d%d", ${1, [2]});
 	'ok
 }
 
 fn output(dev) {
 	${'error, 'bad_arg} = fmt.write(dev, "discard %c", ${-1, 'end});
-	'ok = fmt.write(dev, "Day %d: %d, %d\n", ${1, ${186276, ${193050, 'end}}});
+	'ok = fmt.write(dev, "Day %d: %d, %d\n", [1, 186276, 193050]);
 	fmt.write(dev, "%c%s", ${0, ${<<255:8>>, 'end}})
 }

@@ -69,11 +69,17 @@ export fn get(grid, cell) {
     else { 'none }
 }
 
-export fn neighbors(${w, h, _}, cell) when is_int(cell) and cell >= 0 and cell < w * h {
+export fn neighbors(grid, cell) { adjacent(grid, cell, 'end) }
+export fn neighbors_list(grid, cell) { adjacent(grid, cell, []) }
+
+fn prepend(cell, tail) when is_list(tail) { [cell | tail] }
+fn prepend(cell, tail) { ${cell, tail} }
+
+fn adjacent(${w, h, _}, cell, end) when is_int(cell) and cell >= 0 and cell < w * h {
     x = cell % w;
-    down = if cell + w < w * h { ${cell + w, 'end} } else { 'end };
-    up = if cell >= w { ${cell - w, down} } else { down };
-    right = if x + 1 < w { ${cell + 1, up} } else { up };
-    if x > 0 { ${cell - 1, right} } else { right }
+    down = if cell + w < w * h { prepend(cell + w, end) } else { end };
+    up = if cell >= w { prepend(cell - w, down) } else { down };
+    right = if x + 1 < w { prepend(cell + 1, up) } else { up };
+    if x > 0 { prepend(cell - 1, right) } else { right }
 }
-export fn neighbors(_, _) { 'end }
+fn adjacent(_, _, end) { end }

@@ -75,9 +75,9 @@ fn reader(input,target,proxy) {
 fn run(input,output,target) {
     seen=monitor(recipient(target));
     ${rx,r}=spawn_monitor reader(input,target,self);
-    sender(output,recipient(target),seen,rx,r)
+    sender(output,recipient(target),seen,rx,r,'tcp)
 }
-fn sender(output,target,seen,rx,r) {
+fn sender(output,target,seen,rx,r,mode) {
     receive {
         ${'down,r,rx,'exit,reason} => exit reason;
         ${'down,r,rx,_,_} => exit 'noconnection;
@@ -86,11 +86,14 @@ fn sender(output,target,seen,rx,r) {
             send(output,<<2:8,code:8>>);
             'closed
         };
-        ${token,'disconnect} when is_ref(token) => exit 'noconnection;
+        ${token,'disconnect} when is_ref(token) => {
+            if mode=='stream {send(output,<<2:8,0:8>>)} else {'ok};
+            exit 'noconnection
+        };
         msg => {
             b=dist_wire.encode(msg);
             send(output,<<1:8,b/binary>>);
-            sender(output,target,seen,rx,r)
+            sender(output,target,seen,rx,r,mode)
         }
     }
 }
@@ -190,4 +193,14 @@ export fn connect(files,address,wanted,target) {
 export fn disconnect(peer) {
     peer ! ${mkref,'disconnect};
     'ok
+}
+
+// Open independent handles in the wire actor. Its exit retires both handles
+// and cancels the reader even if the peer keeps its descriptor open.
+export fn stream(files, input, output, owner) {
+    ${'ok, rx} = io.ioopen(files, input, 'read);
+    ${'ok, tx} = io.ioopen(files, output, 'write);
+    seen = monitor(owner);
+    ${reader_pid, w} = spawn_monitor reader(rx, owner, self);
+    sender(tx, owner, seen, reader_pid, w, 'stream)
 }

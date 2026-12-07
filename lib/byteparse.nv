@@ -1,3 +1,5 @@
+import lists;
+
 // Split at the first complete occurrence of a nonempty byte delimiter.
 export fn split_once(_, <<>>) { ${'error, 'empty_separator} }
 export fn split_once(bytes, separator) when is_binary(bytes) and is_binary(separator) {
@@ -17,17 +19,19 @@ fn find(whole, bytes, separator, width, offset) {
 }
 
 // ASCII whitespace is space and bytes 9 through 13. Return fields in order.
-export fn fields(bytes) when is_binary(bytes) { skip(bytes, 'end) }
-fn reverse('end, out) { out }
-fn reverse(${field, rest}, out) { reverse(rest, ${field, out}) }
-fn skip(<<>>, found) { reverse(found, 'end) }
+export fn fields(bytes) when is_binary(bytes) { pairs(skip(bytes, []), 'end) }
+export fn fields_list(bytes) when is_binary(bytes) { lists.reverse(skip(bytes, [])) }
+
+fn pairs([], out) { out }
+fn pairs([word | rest], out) { pairs(rest, ${word, out}) }
+fn skip(<<>>, found) { found }
 fn skip(<<c:8, rest/binary>>, found) when c == 32 or (c >= 9 and c <= 13) {
     skip(rest, found)
 }
 fn skip(bytes, found) { field(bytes, bytes, 0, found) }
-fn field(start, <<>>, _, found) { reverse(${start, found}, 'end) }
+fn field(start, <<>>, _, found) { [start | found] }
 fn field(start, <<c:8, rest/binary>>, n, found) when c == 32 or (c >= 9 and c <= 13) {
     <<word:n/binary, _/binary>> = start;
-    skip(rest, ${word, found})
+    skip(rest, [word | found])
 }
 fn field(start, <<_:8, rest/binary>>, n, found) { field(start, rest, n + 1, found) }

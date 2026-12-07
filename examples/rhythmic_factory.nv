@@ -18,7 +18,7 @@ fn number(bytes, 'open) {
 }
 
 fn display(n) {
-    ${'ok, bytes} = fmt.bytes("%d", ${n, 'end});
+    ${'ok, bytes} = fmt.bytes("%d", [n]);
     bytes
 }
 
@@ -36,8 +36,8 @@ fn button(<<91:8, rest/binary>>, mode) {
     }
 }
 
-fn buttons('end, _) { [] }
-fn buttons(${word, rest}, mode) { [button(word, mode) | buttons(rest, mode)] }
+fn buttons([], _) { [] }
+fn buttons([word | rest], mode) { [button(word, mode) | buttons(rest, mode)] }
 
 fn replace(bytes, from, to) {
     match byteparse.split_once(bytes, from) {
@@ -97,7 +97,7 @@ fn search(depth, frontier, keys, mode, seen, total) {
 fn solve(input, depth, mode) {
     match lines.next(lines.reader(input)) {
         ${'ok, row, _} => {
-            keys = buttons(byteparse.fields(row), mode);
+            keys = buttons(byteparse.fields_list(row), mode);
             search(depth, [0], keys, mode, intmap.put(intmap.new(), 0, 'true), 0)
         };
         'eof => ${'error, 'missing_buttons};
