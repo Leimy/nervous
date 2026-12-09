@@ -1,0 +1,23 @@
+One scheduler, one warmup per arm and workload per series; all work and answers matched.
+Series 1
+  forest: stock 243.5 ms (241..246), native 37 ms (37..38), median paired 6.568x (timer truncation bounds 6.395..6.595x), native wins 12/12
+    stock: 36,254,659 reductions, 2,053 GCs, 0 native batches, 0 native iterations
+    native: 36,254,659 reductions, 1,893 GCs, 35,400 native batches, 831,892 native iterations
+  sonar: stock 123 ms (122..124), native 8 ms (8..8), median paired 15.375x (timer truncation bounds 13.667..15.500x), native wins 12/12
+    stock: 21,460,514 reductions, 1,233 GCs, 0 native batches, 0 native iterations
+    native: 21,460,514 reductions, 59 GCs, 22,406 native batches, 500,079 native iterations
+Series 2
+  forest: stock 245 ms (244..246), native 37 ms (37..37), median paired 6.622x (timer truncation bounds 6.447..6.649x), native wins 12/12
+    stock: 36,254,659 reductions, 2,053 GCs, 0 native batches, 0 native iterations
+    native: 36,254,659 reductions, 1,893 GCs, 35,400 native batches, 831,892 native iterations
+  sonar: stock 124 ms (123..124), native 8 ms (8..9), median paired 15.500x (timer truncation bounds 13.778..15.625x), native wins 12/12
+    stock: 21,460,514 reductions, 1,233 GCs, 0 native batches, 0 native iterations
+    native: 21,460,514 reductions, 59 GCs, 22,406 native batches, 500,079 native iterations
+Pooled
+  forest: stock 244 ms (241..246), native 37 ms (37..38), median paired 6.595x (timer truncation bounds 6.421..6.622x), native wins 24/24
+    stock: 36,254,659 reductions, 2,053 GCs, 0 native batches, 0 native iterations
+    native: 36,254,659 reductions, 1,893 GCs, 35,400 native batches, 831,892 native iterations
+  sonar: stock 123.5 ms (122..124), native 8 ms (8..9), median paired 15.375x (timer truncation bounds 13.667..15.500x), native wins 24/24
+    stock: 21,460,514 reductions, 1,233 GCs, 0 native batches, 0 native iterations
+    native: 21,460,514 reductions, 59 GCs, 22,406 native batches, 500,079 native iterations
+Each range in ms is the min/max of measured trials. Truncation bounds reflect only timer precision.

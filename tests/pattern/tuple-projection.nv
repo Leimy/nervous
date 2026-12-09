@@ -1,0 +1,54 @@
+fn middle(${_, value, _}) { value }
+
+fn choose(${${a, a}, _, a}) { ${'equal, a} }
+fn choose(${${a, b}, _, c}) { ${'fallback, c, b, a} }
+fn choose(_) { 'other }
+
+fn pinned(key, item) {
+    match item {
+        ${value, key, value} => ${'hit, value, key};
+        ${value, marker, _} => ${'miss, marker, value, key};
+        _ => 'other
+    }
+}
+
+fn add_cells(0, xs) { xs }
+fn add_cells(n, xs) { add_cells(n - 1, [n | xs]) }
+
+fn live_capture() {
+    ${first, ${second, _}} = ${${'keep, 12}, ${${'also, 34}, 0}};
+    cells = add_cells(64, []);
+    [1 | _] = cells;
+    ${second, first}
+}
+
+fn mailbox() {
+    key = 'wanted;
+    self ! ${'tag, 'other, ${100, 100}};
+    self ! ${'tag, key, ${20, 21}};
+    self ! ${'tag, key, ${30, 30}};
+    self ! ${'tag, key, ${40, 40}};
+    value = receive {
+        ${'tag, key, ${n, n}} => n;
+        after 0 => exit 'missing
+    };
+    30 = value;
+    // The two skipped messages are still ahead of the later match.
+    ${'tag, 'other, ${100, 100}} = receive { first => first };
+    ${'tag, 'wanted, ${20, 21}} = receive { second => second };
+    ${'tag, 'wanted, ${40, 40}} = receive { third => third };
+    receive { extra => exit extra; after 0 => 'ok }
+}
+
+fn main() {
+    6 = middle(${5, 6, 7});
+    ${'equal, 8} = choose(${${8, 8}, 0, 8});
+    ${'fallback, 9, 8, 7} = choose(${${7, 8}, 0, 9});
+    ${'fallback, 9, 7, 7} = choose(${${7, 7}, 0, 9});
+    'other = choose(${'wrongshape, 0, 9});
+    ${'hit, 5, 4} = pinned(4, ${5, 4, 5});
+    ${'miss, 7, 5, 4} = pinned(4, ${5, 7, 5});
+    ${'miss, 4, 5, 4} = pinned(4, ${5, 4, 6});
+    ${${'also, 34}, ${'keep, 12}} = live_capture();
+    mailbox()
+}

@@ -68,6 +68,7 @@ fn fault {
 	echo ok - $name fault
 }
 
+value ../bytecode/valid/binbyteat '${35, 255, 255, 7}'
 value return 42
 value call 42
 value tuple '''ok'

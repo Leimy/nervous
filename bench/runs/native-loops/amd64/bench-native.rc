@@ -1,0 +1,61 @@
+#!/bin/rc
+# Run in the built checkout. Round zero warms each executable on each workload.
+rfork e
+if(! ~ $#* 5 || ! ~ $1 1 2){
+    echo 'usage: rc bench-native.rc SERIES OUTDIR FOREST-INPUT FOREST.nvb SONAR.nvb' >[1=2]
+    exit usage
+}
+series=$1
+out=$2
+forestinput=$3
+forestmodule=$4
+sonarmodule=$5
+test -d $out || exit output-directory
+hash=`{sha1sum $forestinput}
+~ $#hash 2 && ~ $hash(1) 175c67530eaec99dc01a07505d768d4e6a7bfb01 || exit forest-input
+file=$out/series^$series^.trials
+if(test -e $file){echo refusing-existing-trials $file >[1=2]; exit existing-output}
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+fn trial {
+    round=$1; job=$2; arm=$3
+    bin=./nervous
+    if(~ $arm native) bin=./nervous-native
+    input=/dev/null; flags=(); entry=main; module=$sonarmodule; expected='${262144, 264192}'
+    if(~ $job forest){
+        input=$forestinput; flags=(-I); entry=part2; module=$forestmodule; expected=1242
+    }
+    echo $series $round $job $arm >$out/current
+    $bin -p 1 -s $flags -X $module $entry <$input >$out/answer >[2]$out/stats || exit run
+    echo $expected >$out/expected
+    cmp $out/expected $out/answer || exit result
+    row=`{awk -v 'arm='^$arm '
+        /^stats: wall / {
+            t=$3
+            if(t !~ /^[0-9]+\.[0-9][0-9][0-9]s$/) bad=1
+            sub(/s$/, "", t); split(t, parts, "[.]")
+            # 9front awk accepts octal when converting a leading-zero string.
+            ms=1000*parts[1]+(("1" parts[2])-1000); nt++
+        }
+        /^stats: dispatches / {d=$3;sub(/,$/,"",d); r=$5; nr++}
+        /^stats: GC / {g=$3; failed=$5; ng++}
+        /^stats: native loops / {b=$4; i=$6; nn++}
+        END {
+            if(nt==1 && nr==1 && ng==1 && failed==0 && ms>0 && d+0>0 && r+0>0 && !bad &&
+               ((arm=="stock" && nn==0) || (arm=="native" && nn==1 && b+0>0 && i+0>=b+0)))
+                print ms,d,r,g,b+0,i+0
+        }' $out/stats}
+    ~ $#row 6 || exit stats
+    echo $series $round $job $arm $row $expected >>$file || exit write
+}
+for(round in 0 1 2 3 4 5 6 7 8 9 10 11 12){
+    jobs=(forest sonar); arms=(stock native)
+    if(~ $round 3 4 7 8 11 12) jobs=(sonar forest)
+    if(~ $round 2 4 6 8 10 12) arms=(native stock)
+    if(~ $series 2){jobs=($jobs(2) $jobs(1)); arms=($arms(2) $arms(1))}
+    for(job in $jobs) for(arm in $arms) trial $round $job $arm || exit trial
+}
+rm -f $out/current $out/answer $out/expected $out/stats || exit cleanup
+echo passed series $series
+exit ''

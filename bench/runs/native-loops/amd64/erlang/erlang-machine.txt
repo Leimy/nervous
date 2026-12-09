@@ -1,0 +1,8 @@
+Erlang/OTP 29 [erts-17.1.1] [source] [64-bit] [smp:1:1] [ds:1:1:10] [async-threads:1] [jit] [dtrace]
+OS architecture "aarch64-apple-darwin27.0.0", schedulers 1, online 1, emu jit
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+      Model Name: MacBook Air
+      Chip: Apple M5
+      Total Number of Cores: 10 (4 Super and 6 Efficiency)

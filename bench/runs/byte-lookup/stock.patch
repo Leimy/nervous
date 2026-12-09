@@ -1,0 +1,215 @@
+--- include/nvbc.h
++++ include/nvbc.h
+@@ -107,7 +107,6 @@
+ 	Obinskip, /* a=size register, b=mismatch target; advance without extracting */
+ 	Olistnil, Ocons, Otestlist, Olistget,
+ 	Oeqpair, /* replace a with a == {atom constant b, small integer constant c} */
+-	Obinbyteat, /* a=dst b=binary c=byte offset d=mismatch target */
+ 	Nopcode,
+ };
+ 
+--- lib/bcread.c
++++ lib/bcread.c
+@@ -213,7 +213,7 @@
+ 	case Olt: case Ole: case Ogt: case Oge:
+ 	case Osend: case Ospawn: case Ospawnmonitor: case Oistype:
+ 	case Obinappend: case Obinintget: case Obinbinget: return 3;
+-	case Obinbyteat: case Ocallregs: case Obinappint: case Obinappbin: return 4;
++	case Ocallregs: case Obinappint: case Obinappbin: return 4;
+ 	}
+ 	return -1;
+ }
+--- lib/bytecode.c
++++ lib/bytecode.c
+@@ -16,7 +16,7 @@
+ 	"binalloc", "binappint", "binappbin", "binappend",
+ 	"bintestbinary", "binintget", "binbinget", "binremget", "binend", "monitor", "spawn_monitor", "demonitor", "recur", "testfloat", "floatbits", "bitsfloat",
+ 	"testlt", "testle", "testgt", "testge", "binjoin", "callregs", "binskip",
+-	"listnil", "cons", "testlist", "listget", "eqpair", "binbyteat",
++	"listnil", "cons", "testlist", "listget", "eqpair",
+ };
+ 
+ int
+@@ -76,7 +76,7 @@
+ 	case Obinjoin: case Ofloatbits: case Obitsfloat: case Orecur: case Otailcall: case Orecvbegin: case Orecvnext: case Odemonitor: case Omonitor: case Oprint: case Oeprint:
+ 		Bprint(b, " %d %d", i->a, i->b);
+ 		break;
+-	case Obinbyteat: case Ocallregs: case Obinappint: case Obinappbin:
++	case Ocallregs: case Obinappint: case Obinappbin:
+ 		Bprint(b, " %d %d %d %d", i->a, i->b, i->c, i->d);
+ 		break;
+ 	case Obinappend: case Obinintget: case Obinbinget:
+--- lib/compile.c
++++ lib/compile.c
+@@ -56,8 +56,6 @@
+ };
+ 
+ static int compileexpr(Fcomp *, Expr *, int);
+-static int compilecond(Fcomp *, Expr *, int *, int *);
+-static void patchcond(Fcomp *, int, int);
+ static int compileguard(Fcomp *, Expr *, int *, int *);
+ static void patchguard(Fcomp *, int, int, int);
+ 
+@@ -250,9 +248,6 @@
+ 		/* D077: the binary matching ops keep their fail target elsewhere. */
+ 		case Obintestbinary: case Obinskip: case Obinintget:
+ 			i->b = target;
+-			break;
+-		case Obinbyteat:
+-			i->d = target;
+ 			break;
+ 		case Obinend:
+ 			i->a = target;
+@@ -898,36 +893,34 @@
+ 	return seterr(f, e, "expression not allowed in a guard");
+ }
+ 
+-/* A guard selects its clause only for 'true. A conjunct that yields 'false,
+- * a nonboolean, or a fault therefore takes the same failure edge. Keep the
+- * conditional branches and their shared fail inside the verified guard
+- * region. fault() clears guard mode before entering the next clause. */
++/*
++ * Emit a clause guard after its pattern:
++ *
++ *	guard FAIL
++ *	<guard expression> -> r
++ *	guardend
++ *	testatom r 'true -> FAIL
++ *
++ * FAIL is the clause's failure target, unknown until the body has been
++ * compiled; *guardpc and *testpc receive the two instructions whose
++ * target (.a and .c respectively) the caller patches once it is known.
++ * Any fault in the expression transfers to FAIL with guard mode off
++ * (exec.c fault()); the not-'true path passes guardend first, so guard
++ * mode is off on every path out. Bindings cannot occur in a guard, so
++ * there is no environment to trim.
++ */
+ static int
+ compileguard(Fcomp *f, Expr *g, int *guardpc, int *testpc)
+ {
+-	int miss, reason, r, ktrue;
++	int r, ktrue;
+ 
+ 	if(guardok(f, g) < 0)
++		return -1;
++	ktrue = constant(f->compiler, Katom, 0, "true");
++	if(ktrue < 0)
+ 		return -1;
+ 	*guardpc = emit(f, Oguard, 0, 0, 0);
+ 	if(*guardpc < 0)
+-		return -1;
+-	if(g->kind == Ebinary && strcmp(g->text, "and") == 0){
+-		miss = -1;
+-		if(compilecond(f, g, &miss, &miss) < 0)
+-			return -1;
+-		/* True skips the fail instruction and executes guardend. */
+-		if(emit(f, Ojump, f->func->ninsn + 2, 0, 0) < 0)
+-			return -1;
+-		patchcond(f, miss, f->func->ninsn);
+-		reason = constant(f->compiler, Katom, 0, "match_fail");
+-		if(reason < 0 || emit(f, Ofail, reason, 0, 0) < 0)
+-			return -1;
+-		*testpc = -1;
+-		return emit(f, Oguardend, 0, 0, 0) < 0 ? -1 : 0;
+-	}
+-	ktrue = constant(f->compiler, Katom, 0, "true");
+-	if(ktrue < 0)
+ 		return -1;
+ 	r = compileexpr(f, g, 0);
+ 	if(r < 0 || emit(f, Oguardend, 0, 0, 0) < 0)
+--- lib/exec.c
++++ lib/exec.c
+@@ -1376,18 +1376,6 @@
+ 			v = nvbinapp(&e->heap, regs[insn->b], nvbinbytes(regs[insn->c]), nvbinlen(regs[insn->c]));
+ 			if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
+ 			regs[insn->a] = v; setpc(e, pc+1); break;
+-		case Obinbyteat:
+-			bsubj = regs[insn->b];
+-			arg = regs[insn->c];
+-			if(nvtermkind(bsubj) != Vbin || nvtermkind(arg) != Vint ||
+-			   (uvlong)(bsizev = nvtermint(arg)) >= nvbinlen(bsubj)){
+-				setpc(e, insn->d);
+-				break;
+-			}
+-			bbytes = nvbinbytes(bsubj);
+-			regs[insn->a] = nvint(nil, bbytes[bsizev]);
+-			setpc(e, pc+1);
+-			break;
+ 		case Obintestbinary:
+ 			/* D077: begin a binary pattern match; a non-binary subject is a
+ 			 * clause failure, not a fault. */
+--- lib/patbc.c
++++ lib/patbc.c
+@@ -172,20 +172,6 @@
+ 	NvPatReg *size;
+ 	int i, r, sr, k, literal;
+ 
+-	/* A complete single-byte lookup can match without starting a cursor. */
+-	s = p->seg;
+-	if(p->nseg == 3 && s[0].kind == Bsegsized && s[0].name == nil && s[0].sizename != nil &&
+-	   s[1].kind == Bsegint && s[1].width == 1 && s[1].flags == 0 && s[1].name != nil &&
+-	   s[2].kind == Bsegrest && s[2].name == nil && findbind(b->code, s[1].name) == nil){
+-		size = findbind(b->code, s[0].sizename);
+-		if(size != nil){
+-			r = newreg(b);
+-			if(r < 0 || emit(b, Obinbyteat, r, src, size->reg) < 0)
+-				return -1;
+-			b->code->insn[b->code->ninsn-1].d = b->failpc;
+-			return addbind(b, s[1].name, r);
+-		}
+-	}
+ 	literal = -1;
+ 	if(emit(b, Obintestbinary, src, b->failpc, 0) < 0)
+ 		return -1;
+--- lib/verify.c
++++ lib/verify.c
+@@ -186,10 +186,6 @@
+ 		break;
+ 	case Obintestbinary:
+ 		if(!regok(f,i->a) || !targetok(f,i->b)) return bad(err,nerr,f,pc,"bad bintestbinary operand");
+-		break;
+-	case Obinbyteat:
+-		if(!regok(f,i->a) || !regok(f,i->b) || !regok(f,i->c) || !targetok(f,i->d))
+-			return bad(err,nerr,f,pc,"bad binbyteat operand");
+ 		break;
+ 	case Obinskip:
+ 		if(!regok(f,i->a) || !targetok(f,i->b)) return bad(err,nerr,f,pc,"bad binskip operand");
+@@ -316,10 +312,6 @@
+ 		case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestlist: case Otestarity:
+ 		case Obinbinget:
+ 			if(guardedge(f, pc, i->c, out, region, err, nerr) < 0)
+-				goto fail;
+-			break;
+-		case Obinbyteat:
+-			if(guardedge(f, pc, i->d, out, region, err, nerr) < 0)
+ 				goto fail;
+ 			break;
+ 		case Obintestbinary: case Obinskip: case Obinintget:
+@@ -418,7 +410,7 @@
+ 		return readreg(f, pc, s, i->a, err, nerr);
+ 	case Obinbinget:
+ 		return readreg(f, pc, s, i->b, err, nerr);
+-	case Obinbyteat: case Obinappint: case Obinappend:
++	case Obinappint: case Obinappend:
+ 		if(readreg(f, pc, s, i->b, err, nerr) < 0)
+ 			return -1;
+ 		return readreg(f, pc, s, i->c, err, nerr);
+@@ -448,7 +440,7 @@
+ 	case Odemonitor: case Omonitor: case Oself: case Omakeref: case Osend: case Ospawn: case Ospawnmonitor: case Oprint: case Oeprint:
+ 	case Oistype: case Obinjoin:
+ 	case Olistnil: case Obinalloc: case Obinappint: case Obinappbin: case Obinappend:
+-	case Obinbyteat: case Obinintget: case Obinbinget: case Obinremget:
++	case Obinintget: case Obinbinget: case Obinremget:
+ 		setreg(s, i->a);
+ 		break;
+ 	case Orecvbegin: case Orecvnext:
+@@ -551,9 +543,6 @@
+ 			break;
+ 		case Obinintget:
+ 			edge(f, i->b, in+pc*Nword, in, seen, queued, queue, &qt, &nq);
+-			break;
+-		case Obinbyteat:
+-			edge(f, i->d, in+pc*Nword, in, seen, queued, queue, &qt, &nq);
+ 			break;
+ 		case Obinbinget:
+ 			edge(f, i->c, in+pc*Nword, in, seen, queued, queue, &qt, &nq);

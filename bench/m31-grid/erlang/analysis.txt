@@ -1,0 +1,22 @@
+stage  limb-ms  otp-ms  ratio  gap-ms
+pairs 63.431 2.166 29.29 61.265
+bounds 207.622 4.793 43.32 202.829
+first 317.849 7.026 45.24 310.823
+full 336.810 7.120 47.30 329.690
+adjacent stages  limb-ms  otp-ms (median within-block difference)
+pairs bounds 144.223 2.641
+bounds first 109.689 2.188
+first full 18.477 0.072
+full ratio medians by execution order 47.07 47.24
+limb prime and parity ms 29.619 10.397
+otp prime and parity ms 28.927 1.573
+probe full 334.035
+probe bounds 207.078
+probe height 185.827
+probe tagged 330.646
+probe predicate 313.36
+bounds to height 21.316 ms saved; 10.29 %; wins 10 /10
+tagged to predicate 17.423 ms saved; 5.27 %; wins 10 /10
+full to predicate 20.796 ms saved; 6.22 %; wins 10 /10
+bounds to nested if 212.462 -> 151.999 ms; 28.33 % saved; wins 8 /8
+full to nested if 343.062 -> 287.74 ms; 16.0 % saved; wins 8 /8

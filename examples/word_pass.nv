@@ -1,0 +1,75 @@
+// Advent of Code 2026, Day 8: Word Pass.
+import byteparse;
+import decimal;
+import fmt;
+import lines;
+
+fn fields(cursor) {
+    ${'ok, line, next} = lines.next(cursor);
+    ${byteparse.fields_list(line), next}
+}
+
+fn width(<<>>, n) { n }
+fn width(<<_:8, rest/binary>>, n) { width(rest, n + 1) }
+
+// Number of letters appended before step n: 1 + ... + (n - 1).
+fn before_step(n) {
+    if n % 2 == 0 { (n / 2) * (n - 1) } else { n * ((n - 1) / 2) }
+}
+
+// t is one-based after the seed. Subtract before comparing: the end
+// of the last block can exceed the largest signed 64-bit position.
+fn past_step(t, n) { t - before_step(n) > n }
+
+fn find_step(t, lo, hi) {
+    if past_step(t, hi) { find_step(t, hi, hi * 2) }
+    else { bisect(t, lo, hi) }
+}
+
+fn bisect(t, lo, hi) {
+    if hi - lo == 1 { hi } else {
+        mid = lo + (hi - lo) / 2;
+        if past_step(t, mid) { bisect(t, mid, hi) }
+        else { bisect(t, lo, mid) }
+    }
+}
+
+fn letter(seed, size, pos) {
+    if pos <= size {
+        offset = pos - 1;
+        <<_:offset/binary, ch:8, _/binary>> = seed;
+        <<ch:8>>
+    } else {
+        t = pos - size;
+        n = find_step(t, 0, 1);
+        within = t - before_step(n);
+        // Step n copied positions 2*n-1 down to n, in that order.
+        letter(seed, size, 2 * n - within)
+    }
+}
+
+// Walk backwards so that prepending the pieces puts them in output order.
+fn collect(_, _, _, 0, pieces) { binary_join(pieces) }
+fn collect(seed, size, pos, left, pieces) {
+    collect(seed, size, pos - 1, left - 1, ${letter(seed, size, pos), pieces})
+}
+
+fn password(input, shift) {
+    ${["Seed:", seed], cursor} = fields(lines.reader(input));
+    ${["Password", "start:", start_text], next} = fields(cursor);
+    ${["Password", "length:", length_text], _} = fields(next);
+    ${'ok, start} = decimal.parse(start_text);
+    ${'ok, length} = decimal.parse(length_text);
+    size = width(seed, 0);
+    if start < 1 or length < 0 { exit 'invalid_range } else {
+        last = (start - 1) + length + shift;
+        if size < 2 and last > 2 { exit 'seed_too_short }
+        else { collect(seed, size, last, length, 'end) }
+    }
+}
+
+fn main(input) { password(input, 0) }
+fn main(input, output) { fmt.write(output, "%s\n", [main(input)]) }
+
+fn part2(input) { password(input, 100000000000000) }
+fn part2(input, output) { fmt.write(output, "%s\n", [part2(input)]) }

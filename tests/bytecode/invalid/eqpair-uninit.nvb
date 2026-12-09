@@ -1,0 +1,7 @@
+module
+const atom ok
+const int 35
+func main 2
+0: eqpair 1 0 1
+1: return 0
+end

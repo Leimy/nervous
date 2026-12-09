@@ -1,0 +1,15 @@
+#!/bin/rc
+# Emit the canonical, verified image used for offline loop selection.
+rfork e
+if(! ~ $#* 1){ echo 'usage: rc tools/native/bytecode.rc module.nv[b]' >[1=2]; exit usage }
+switch($1){
+case *.nvb
+    ./nervous -b $1 || exit verify
+case *.nv
+    # nvcompile verifies the linked module before -c disassembles it.
+    ./nervous -L lib -c $1 || exit compile
+case *
+    echo 'expected a .nv source or a .nvb saved module:' $1 >[1=2]
+    exit input
+}
+exit ''

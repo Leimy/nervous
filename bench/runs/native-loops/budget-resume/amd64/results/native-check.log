@@ -1,0 +1,27 @@
+6l $LDFLAGS -o nervous cmd/nervous/repl.6 cmd/nervous/modules.6 cmd/nervous/main.6 lib/alloc.6 lib/ast.6 lib/bcread.6 lib/bytecode.6 lib/compile.6 lib/exec.6 lib/format.6 lib/gc.6 lib/lex.6 lib/parse.6 lib/patbc.6 lib/patcompile.6 lib/pattern.6 lib/process.6 lib/port.6 lib/sched.6 lib/value.6 lib/verify.6 lib/vm.6
+6c -FTVw -DNVNATIVE -o cmd/nervous/native-main.6 cmd/nervous/main.c
+6c -FTVw -DNVNATIVE -o lib/native-exec.6 lib/exec.c
+6c -FTVw -DNVNATIVE -o lib/native-verify.6 lib/verify.c
+6c -FTVw -o lib/native.6 lib/native.c
+6l -o nervous cmd/nervous/repl.6 cmd/nervous/modules.6 cmd/nervous/main.6 lib/alloc.6 lib/ast.6 lib/bcread.6 lib/bytecode.6 lib/compile.6 lib/exec.6 lib/format.6 lib/gc.6 lib/lex.6 lib/parse.6 lib/patbc.6 lib/patcompile.6 lib/pattern.6 lib/process.6 lib/port.6 lib/sched.6 lib/value.6 lib/verify.6 lib/vm.6
+6c -FTVw -DNVNATIVE -o lib/native-exec.6 lib/exec.c
+6c -FTVw -DNVNATIVE -o cmd/nervous/native-main.6 cmd/nervous/main.c
+6c -FTVw -DNVNATIVE -o lib/native-verify.6 lib/verify.c
+6c -FTVw -o lib/native.6 lib/native.c
+warning: lib/exec.c:824 used and not set: divisor 
+warning: lib/exec.c:1596 32-bit unsigned complement zero-extended to 64 bits
+rc tools/native/build.rc check
+6c -FTVw -Iinclude -o .native-build-2691368/loops.6 /tmp/nervous-budget-amd64-2691008/checks.c
+6l -o .nervous-native-2691368 cmd/nervous/repl.6 cmd/nervous/modules.6 cmd/nervous/native-main.6 lib/alloc.6 lib/ast.6 lib/bcread.6 lib/bytecode.6 lib/compile.6 lib/native-exec.6 lib/format.6 lib/gc.6 lib/lex.6 lib/parse.6 lib/patbc.6 lib/patcompile.6 lib/pattern.6 lib/process.6 lib/port.6 lib/sched.6 lib/value.6 lib/native-verify.6 lib/vm.6 lib/native.6 .native-build-2691368/loops.6
+ok - forest from source and saved bytecode
+ok - sonar-sample from source and saved bytecode
+ok - sonar-repeat from source and saved bytecode
+ok - changed-helper from source and saved bytecode
+ok - sonar-G from source and saved bytecode
+ok - sonar-H from source and saved bytecode
+ok - sonar-w from source and saved bytecode
+ok - competing-actor from source and saved bytecode
+6c -FTVw -Iinclude -o /tmp/nervous-native-oracle-2691545/loops.6 /tmp/nervous-budget-amd64-2691008/checks.c
+6c -FTVw -Iinclude -o /tmp/nervous-native-oracle-2691545/check.6 tests/native/oracle.c
+6l -o /tmp/nervous-native-oracle-2691545/check /tmp/nervous-native-oracle-2691545/check.6 /tmp/nervous-native-oracle-2691545/loops.6 lib/bcread.6 lib/bytecode.6 lib/gc.6 lib/value.6 lib/native.6 lib/native-exec.6 lib/native-verify.6
+ok - native loop: 24 budget boundaries, 8 budget resumes across GC, zero-commit retry, tiny-grant progress, 49 forced GC requests

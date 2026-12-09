@@ -56,6 +56,8 @@ enum {
 };
 
 static int compileexpr(Fcomp *, Expr *, int);
+static int compilecond(Fcomp *, Expr *, int *, int *);
+static void patchcond(Fcomp *, int, int);
 static int compileguard(Fcomp *, Expr *, int *, int *);
 static void patchguard(Fcomp *, int, int, int);
 
@@ -248,6 +250,9 @@ patchtests(NvFunc *f, int start, int end, int target)
 		/* D077: the binary matching ops keep their fail target elsewhere. */
 		case Obintestbinary: case Obinskip: case Obinintget:
 			i->b = target;
+			break;
+		case Obinbyteat:
+			i->d = target;
 			break;
 		case Obinend:
 			i->a = target;
@@ -536,6 +541,24 @@ orderop(char *op)
 	return -1;
 }
 
+/* A direct call produces a fresh result register. Only a pair of immediate
+ * literals can be compared there without evaluating or allocating the RHS. */
+static int
+literalpaircall(Expr *e)
+{
+	Exprs *xs;
+	Expr *value;
+
+	if(e->kind != Ebinary || strcmp(e->text, "==") != 0 ||
+	   e->left->kind != Ecall || nvreserved(e->left->text) || e->right->kind != Etuple)
+		return 0;
+	xs = e->right->list;
+	if(xs == nil || xs->expr->kind != Eatom || xs->next == nil || xs->next->next != nil)
+		return 0;
+	value = xs->next->expr;
+	return value->kind == Eint && value->ival >= NvMinsmall && value->ival <= NvMaxsmall;
+}
+
 static int
 compilebinary(Fcomp *f, Expr *e)
 {
@@ -544,6 +567,12 @@ compilebinary(Fcomp *f, Expr *e)
 	l = compileexpr(f, e->left, 0);
 	if(l < 0)
 		return -1;
+	if(literalpaircall(e)){
+		r = constant(f->compiler, Katom, 0, e->right->list->expr->text);
+		d = constant(f->compiler, Kint, e->right->list->next->expr->ival, nil);
+		if(r < 0 || d < 0 || emit(f, Oeqpair, l, r, d) < 0) return -1;
+		return l;
+	}
 	if(strcmp(e->text, "and") == 0 || strcmp(e->text, "or") == 0){
 		d = newreg(f, e);
 		if(d < 0)
@@ -869,34 +898,36 @@ guardok(Fcomp *f, Expr *e)
 	return seterr(f, e, "expression not allowed in a guard");
 }
 
-/*
- * Emit a clause guard after its pattern:
- *
- *	guard FAIL
- *	<guard expression> -> r
- *	guardend
- *	testatom r 'true -> FAIL
- *
- * FAIL is the clause's failure target, unknown until the body has been
- * compiled; *guardpc and *testpc receive the two instructions whose
- * target (.a and .c respectively) the caller patches once it is known.
- * Any fault in the expression transfers to FAIL with guard mode off
- * (exec.c fault()); the not-'true path passes guardend first, so guard
- * mode is off on every path out. Bindings cannot occur in a guard, so
- * there is no environment to trim.
- */
+/* A guard selects its clause only for 'true. A conjunct that yields 'false,
+ * a nonboolean, or a fault therefore takes the same failure edge. Keep the
+ * conditional branches and their shared fail inside the verified guard
+ * region. fault() clears guard mode before entering the next clause. */
 static int
 compileguard(Fcomp *f, Expr *g, int *guardpc, int *testpc)
 {
-	int r, ktrue;
+	int miss, reason, r, ktrue;
 
 	if(guardok(f, g) < 0)
 		return -1;
-	ktrue = constant(f->compiler, Katom, 0, "true");
-	if(ktrue < 0)
-		return -1;
 	*guardpc = emit(f, Oguard, 0, 0, 0);
 	if(*guardpc < 0)
+		return -1;
+	if(g->kind == Ebinary && strcmp(g->text, "and") == 0){
+		miss = -1;
+		if(compilecond(f, g, &miss, &miss) < 0)
+			return -1;
+		/* True skips the fail instruction and executes guardend. */
+		if(emit(f, Ojump, f->func->ninsn + 2, 0, 0) < 0)
+			return -1;
+		patchcond(f, miss, f->func->ninsn);
+		reason = constant(f->compiler, Katom, 0, "match_fail");
+		if(reason < 0 || emit(f, Ofail, reason, 0, 0) < 0)
+			return -1;
+		*testpc = -1;
+		return emit(f, Oguardend, 0, 0, 0) < 0 ? -1 : 0;
+	}
+	ktrue = constant(f->compiler, Katom, 0, "true");
+	if(ktrue < 0)
 		return -1;
 	r = compileexpr(f, g, 0);
 	if(r < 0 || emit(f, Oguardend, 0, 0, 0) < 0)
@@ -970,6 +1001,13 @@ compilecond(Fcomp *f, Expr *e, int *onfalse, int *onatom)
 			return -1;
 		trimenv(f, env);
 		return 0;
+	}
+	if(literalpaircall(e)){
+		src = compilebinary(f, e);
+		ktrue = constant(f->compiler, Katom, 0, "true");
+		if(src < 0 || ktrue < 0) return -1;
+		*onfalse = emit(f, Otestatom, src, ktrue, *onfalse);
+		return *onfalse < 0 ? -1 : 0;
 	}
 	op = e->kind == Ebinary ? orderop(e->text) : -1;
 	if(op >= 0)

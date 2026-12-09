@@ -1,0 +1,32 @@
+#!/bin/rc
+# Compare ordinary and compiled execution at specific reduction budgets.
+# Pass the same generated C file used by mk native (with bench/sonar-list.nv).
+rfork e
+if(! ~ $#* 1){echo 'usage: rc tests/native/oracle.rc loops.c' >[1=2]; exit usage}
+switch($objtype){
+case arm64; O=7
+case amd64; O=6
+case *; exit architecture
+}
+work=/tmp/nervous-native-oracle-$pid
+mkdir $work || exit scratch
+fn run {
+    $O^c -FTVw -Iinclude -o $work/loops.$O $1 &&
+        $O^c -FTVw -Iinclude -o $work/check.$O tests/native/oracle.c || exit compile
+    objs=()
+    for(f in bcread bytecode gc value native native-exec native-verify)
+        objs=($objs lib/$f^.$O)
+    $O^l -o $work/check $work/check.$O $work/loops.$O $objs || exit link
+    ./nervous -c bench/sonar-list.nv >$work/sonar.nvb || exit bytecode
+    $work/check $work/sonar.nvb || exit differential
+    exit ''
+}
+@{run $1} >$work/check.log >[2=1]
+outcome=$status
+cat $work/check.log
+if(! ~ $outcome ''){
+    for(f in loops.$O check.$O) if(test -f $work/$f) rm -f $work/$f
+    echo 'native oracle artifacts:' $work >[1=2]
+    exit $outcome
+}
+rm -r $work

@@ -1,0 +1,53 @@
+elapsed 34297132 823125
+native_checks single 9459001 paired 0 advanced_pairs 0
+diag_batch 192347 9356617 66666073 1169754 7
+diag_stops budget 68081 858
+diag_stops square 21882 155
+diag_stops factor 102384 41872
+diag_pc prime 0 testarity 0 0 0 0
+diag_pc prime 1 getelem 0 0 0 0
+diag_pc prime 2 getelem 0 0 0 0
+diag_pc prime 3 loadk 249999 0 255 0
+diag_pc prime 4 loadk 249999 0 264 0
+diag_pc prime 5 mul 440911 0 9326 0
+diag_pc prime 6 testgt 431356 9555 10356 0
+diag_pc prime 7 move 22031 13 31 13
+diag_pc prime 8 jump 22031 13 29 0
+diag_pc prime 9 rem 409325 9542 19713 9542
+diag_pc prime 10 testeq 409325 9542 9673 0
+diag_pc prime 11 move 227749 206 246 0
+diag_pc prime 12 jump 227749 206 251 0
+diag_pc prime 13 add 181576 9336 10882 0
+diag_pc prime 14 recur 181576 9336 9265 0
+diag_pc prime 15 move 227749 206 244 0
+diag_pc prime 16 return 0 249999 264 0
+diag_pc prime 17 fail 0 0 0 0
+diag_pc prime 18 fail 0 0 0 0
+diag_pc count 0 testarity 0 1 1 0
+diag_pc count 1 getelem 0 1 0 0
+diag_pc count 2 getelem 0 1 0 0
+diag_pc count 3 getelem 0 1 0 0
+diag_pc count 4 loadk 0 1 0 0
+diag_pc count 5 testgt 249515 485 231 0
+diag_pc count 6 move 1 0 0 0
+diag_pc count 7 jump 1 0 0 0
+diag_pc count 8 add 249271 728 496 253
+diag_pc count 9 loadk 249012 987 259 0
+diag_pc count 10 move 248788 1211 224 0
+diag_pc count 11 move 248550 1449 238 0
+diag_pc count 12 callregs 0 249999 247 0
+diag_pc count 13 add 249760 239 239 0
+diag_pc count 14 move 249492 507 268 0
+diag_pc count 15 recur 249256 743 236 0
+diag_pc count 16 return 0 1 0 0
+diag_pc count 17 fail 0 0 0 0
+diag_pc count 18 fail 0 0 0 0
+stats: wall 0.034s
+stats: processes 1 spawned, 1 peak live, 1 completed, 0 faulted, 0 exited
+stats: dispatches 73238, reductions 73238495 (1000 per dispatch), timer wakes 0
+stats: messages 0 sent, 0 dropped to dead pids
+stats: host allocation 106600 bytes high-water, 106600 per peak live process
+stats: GC 0 collections, 0 failed; per-process live heap 0 words last, 0 words largest collected
+stats: atoms 43 interned
+stats: sched 0: dispatches 73238, reductions 73238495, enqueues 73238 own, 0 remote, steals 0 taken, 0 given, wakes 0 sent, 0 received, sleeps 0 (0 ns), deadline fires 0, lock 0 acquisitions (0 ns waited), GC 0 collections, 0 failed, live heap 0 words last
+stats: locks 0: 0 local, 0 global acquisitions; 0 local, 0 global ns waited

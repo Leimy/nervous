@@ -1,0 +1,29 @@
+fn choose(v, ready) when is_int(v) and ready and v != 8 and 24 / v >= 3 { 'yes }
+fn choose(_, _) { 'no }
+
+fn main() {
+    'yes = choose(4, 'true);
+    'no = choose(8, 'true);
+    'no = choose('bad, 'true);
+    'no = choose(4, 'not_boolean);
+    'no = choose(0, 'false);
+    'no = choose(0, 'true);
+    'no = choose(9, 'true);
+    'ok = match 4 {
+        n when (n == 1 or n == 4) and 2 < n => 'ok;
+        _ => 'wrong
+    };
+    self ! ${'work, 0};
+    self ! ${'work, 3};
+    3 = receive { ${'work, n} when is_int(n) and 12 / n > 3 => n };
+    0 = receive { ${'work, n} => n };
+    'ok
+}
+
+// A successful guard must leave its handler before executing the clause body.
+fn body_fault() {
+    match 3 {
+        n when n > 0 and is_int(n) => 1 / 0;
+        _ => 'unexpected
+    }
+}

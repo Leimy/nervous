@@ -6,6 +6,14 @@ With zero hoisted, the divisor search accounted for about 127 ms of a 156 ms pri
 
 ## Current performance work
 
+On limb, compiling chained guards as branches and matching an indexed byte in one instruction reduced Foggy Forest elapsed time by 10–11% and Hill Climbing by 4%. [Matched controls and replay instructions](runs/byte-lookup/README.md)
+
+A verified divisor search can test two consecutive indices with one remainder operation. Counting primes through one million took 124 ms on limb and 322 ms on zombie, down from 136 ms and 417 ms in the matched series. [Divisor batches, application controls and Erlang comparison](runs/divisor-pairs/README.md)
+
+The executor resumes verified counted-loop functions in fast dispatch after a scheduler yield. On limb the two equal-work arithmetic layouts took 61.806 and 61.608 ms in the first series. Direct prime-count through 250,000 took 27.372 ms, down from 29.401 ms. [Two-host comparison and raw trials](runs/quantum-reentry/README.md)
+
+The compiler binds a fresh tuple-pattern name in the field extraction register. Recompiling Hill Climbing removed 1,988,866 reductions and cut elapsed time by about 12% on both limb and zombie with the stock runtime. [Matched compiler measurements](runs/tuple-projection/README.md)
+
 M31 compares read time, grid lookup time and total runtime on Foggy Forest and Hill Climbing on limb and zombie. [Grid comparison](m31-grid/README.md)
 
 Hoisting equality-test constants reduced direct prime counting from 185 to 169 ms on limb and from 410 to 370 ms on zombie. [Current compiler comparison and native Erlang reference](runs/prime-counted-loops/condition-constants/README.md)

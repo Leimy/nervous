@@ -1,0 +1,23 @@
+#!/bin/rc
+# From fresh scratch: rc setup.rc /absolute/baseline /absolute/candidate /absolute/input
+rfork e
+if(! ~ $#* 3) exit usage
+old=$1
+new=$2
+input=$3
+hash=`{sha1sum $input}
+~ $hash(1) 175c67530eaec99dc01a07505d768d4e6a7bfb01 || exit wrong-grid
+cmp -s $old/examples/foggy_forest.nv $new/examples/foggy_forest.nv &&
+    cmp -s $old/lib/bytegrid.nv $new/lib/bytegrid.nv || exit sources-differ
+cp $input grid.in && tr -d '\012\015' <grid.in >forest.bin || exit grid
+cp $new/examples/foggy_forest.nv prepared.nv || exit source
+echo 'fn prepared(grid) { forest(grid, 141, 141, 0, 0, [], 0) }' >>prepared.nv
+awk '/^for\(s in pairs/{exit} {print}' $new/bench/m31-grid/erlang/setup.rc >timer-base.rc
+fn build {
+    root=$1
+    arm=$2
+    rc timer-base.rc $root && cp timer timer-$arm || exit timer
+    $root/nervous -L $root/lib -c prepared.nv >$arm.nvb || exit module
+}
+build $old old || exit baseline
+build $new src || exit candidate

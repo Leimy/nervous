@@ -43,14 +43,15 @@ main(void)
 	p.kind = Ptuple;
 	p.n = 3;
 	p.elem = e;
-	check(nvpatterncode(&p, nil, 0, 0, 1, 0, 8, &code, err, sizeof err) == 0, err);
-	check(code.ninsn == 7, "unexpected lowering length");
+	check(nvpatterncode(&p, nil, 0, 0, 1, 0, 7, &code, err, sizeof err) == 0, err);
+	check(code.ninsn == 6, "unexpected lowering length");
 	check(code.nconst == 1 && code.konst[0].kind == Katom && strcmp(code.konst[0].text, "ok") == 0, "atom constant lowering");
-	check(code.nbind == 1 && strcmp(code.bind[0].name, "x") == 0 && code.bind[0].reg == 3, "variable binding metadata");
-	check(code.insn[0].op == Otestarity && code.insn[0].a == 0 && code.insn[0].b == 3 && code.insn[0].c == 8, "arity lowering");
+	check(code.nbind == 1 && strcmp(code.bind[0].name, "x") == 0 && code.bind[0].reg == 2, "variable binding metadata");
+	check(code.insn[0].op == Otestarity && code.insn[0].a == 0 && code.insn[0].b == 3 && code.insn[0].c == 7, "arity lowering");
 	check(code.insn[1].op == Ogetelem && code.insn[2].op == Otestatom, "atom lowering");
-	check(code.insn[3].op == Ogetelem && code.insn[4].op == Omove, "first variable lowering");
-	check(code.insn[5].op == Ogetelem && code.insn[6].op == Otesteq, "repeated variable lowering");
+	check(code.insn[3].op == Ogetelem && code.insn[3].a == code.bind[0].reg && code.insn[3].c == 1, "first variable lowering");
+	check(code.insn[4].op == Ogetelem && code.insn[4].c == 2 && code.insn[5].op == Otesteq &&
+		code.insn[5].a == code.bind[0].reg && code.insn[5].b == code.insn[4].a, "repeated variable lowering");
 	print("ok - primitive pattern lowering\n");
 
 	n = code.ninsn+2;
@@ -59,10 +60,10 @@ main(void)
 		fail("instruction allocation");
 	for(i = 0; i < code.ninsn; i++)
 		insn[i] = code.insn[i];
-	insn[7].op = Oreturn;
-	insn[7].a = code.bind[0].reg;
-	insn[8].op = Ofail;
-	insn[8].a = 1;
+	insn[code.ninsn].op = Oreturn;
+	insn[code.ninsn].a = code.bind[0].reg;
+	insn[code.ninsn+1].op = Ofail;
+	insn[code.ninsn+1].a = 1;
 	memset(konst, 0, sizeof konst);
 	konst[0] = code.konst[0];
 	konst[1].kind = Katom;

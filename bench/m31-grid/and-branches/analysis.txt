@@ -1,0 +1,7 @@
+prepared before 334.4323235 50639993.0 384.0
+prepared after 266.6602625 41274730.0 384.0
+paired 20.32 % 12 /12 order medians 20.38 15.46
+native ms 7.101 ratios 47.09 37.55 fraction of elapsed gap closed 20.7 %
+input before 341.46702300000004 51247069.0 2239.0
+input after 273.5322855 41881806.0 2239.0
+paired 19.89 % 12 /12 order medians 20.11 15.23

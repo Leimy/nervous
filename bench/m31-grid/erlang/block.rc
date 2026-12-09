@@ -1,0 +1,36 @@
+#!/bin/rc
+rfork e
+b=$1
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+fn sample {
+    name=$1
+    caseargs=(forest @forest 141 141 0 0 '''end' 0)
+    switch($name){
+    case pairs; want=865270
+    case bounds; want=184875
+    case first; want=13425
+    case full; want=1242
+    case prime; want=22044; caseargs=(count 2 250000 0)
+    case parity; want=124999; caseargs=(count 2 250000 0)
+    }
+    ./timer -p 1 -s -X $name.nvb $caseargs >result >[2]stats &&
+        ~ `{cat result} $want || exit incorrect
+    data=`{awk '/^elapsed /{ns=$2} /^stats: dispatches /{r=$5} /^stats: GC /{gc=$3;f=$5}
+        END{if(ns>0 && r>0 && gc!="" && f==0)print ns,r,gc}' stats}
+    ~ $#data 3 || exit counters
+    echo $b $name $data $want
+}
+switch(`{echo $b % 4 | bc}){
+case 0; stages=(pairs bounds full first)
+case 1; stages=(bounds first pairs full)
+case 2; stages=(first full bounds pairs)
+case 3; stages=(full pairs first bounds)
+}
+if(~ $2 controls){
+    stages=(prime parity)
+    if(~ `{echo $b % 2 | bc} 1) stages=(parity prime)
+}
+for(s in $stages){sample $s || exit trial}
+exit ''

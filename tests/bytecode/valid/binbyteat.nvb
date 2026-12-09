@@ -1,0 +1,30 @@
+module
+const int 35
+const int 255
+const int 0
+const int 1
+const int 7
+const atom failed
+func main 10
+0: loadk 1 0
+1: loadk 2 1
+2: binalloc 3
+3: binappint 3 3 1 4
+4: binappint 3 3 2 4
+5: loadk 4 3
+6: loadk 5 2
+7: bintestbinary 3 20
+8: binskip 4 20
+9: move 6 3
+10: binbyteat 6 6 5 20
+11: move 7 4
+12: binbyteat 7 3 7 20
+13: loadk 9 4
+14: binbyteat 9 3 9 16
+15: fail 5
+16: binintget 8 20 4
+17: binend 20
+18: tuple 0 6 4
+19: return 0
+20: fail 5
+end

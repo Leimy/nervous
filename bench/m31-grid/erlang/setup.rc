@@ -1,0 +1,31 @@
+#!/bin/rc
+rfork e
+root=$1
+awk -f $root/bench/runs/hill-climbing/timer.awk $root/cmd/nervous/main.c >timed.c || exit timer
+awk '/}else if\(parseint\(argv\[i\],/{
+    print "\t\t}else if(strcmp(argv[i], \"@forest\")==0){"
+    print "\t\t\tstatic uchar data[141*141+1];"
+    print "\t\t\tint fd = open(\"forest.bin\", OREAD);"
+    print "\t\t\tNvTerm fields[3];"
+    print "\t\t\tif(fd<0 || readn(fd,data,sizeof data)!=sizeof data-1) sysfatal(\"forest fixture\");"
+    print "\t\t\tclose(fd); fields[0]=nvint(h,141); fields[1]=nvint(h,141);"
+    print "\t\t\tfields[2]=nvbin(h,data,sizeof data-1);"
+    print "\t\t\tif(fields[2]==NvNil || (av[i]=nvtuple(h,fields,3))==NvNil) sysfatal(\"grid allocation\");"
+    n++
+} {print} END{if(n!=1)exit 1}' timed.c >timer.c || exit grid-loader
+7c -FTVw -I$root/cmd/nervous -o timer.7 timer.c || exit compile
+objs=()
+for(i in alloc ast bcread bytecode compile format gc lex parse patbc patcompile pattern process port sched value verify vm)
+    objs=($objs $root/lib/$i.7)
+7l -o timer timer.7 $root/cmd/nervous/repl.7 $root/cmd/nervous/modules.7 $root/lib/exec.7 $objs || exit link
+for(s in pairs bounds first full){
+    $root/nervous -L $root/lib -c $s.nv >$s.nvb || exit module
+}
+sha1sum forest.bin pairs.nvb bounds.nvb first.nvb full.nvb prime.nvb parity.nvb >hashes || exit hash
+fn check {
+    digest=`{sha1sum $1}
+    ~ $digest(1) $2 || exit wrong-module
+}
+check full.nvb 10ffb651b94f1999096d2b4e9b1f0b4d369023d4 || exit forest
+check prime.nvb fcecc8e7da91b5ce39b10d14c24086d847e03cb7 || exit prime
+check parity.nvb 9379c0c9804e4597d8eb38e943009bf41754f204 || exit parity

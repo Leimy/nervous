@@ -1,0 +1,21 @@
+// Both Sonar Sweep answers on a prepared list. The previous three readings
+// are enough to compare the entering and leaving ends of adjacent windows.
+fn gain(x, old) { if x > old { 1 } else { 0 } }
+fn scan([], _, _, _, singles, windows) { ${singles, windows} }
+fn scan([x | rest], a, b, c, singles, windows) {
+    scan(rest, x, a, b, singles + gain(x, a), windows + gain(x, c))
+}
+
+fn score([a, b, c | rest]) { scan(rest, c, b, a, gain(b, a) + gain(c, b), 0) }
+fn score([a, b]) { ${gain(b, a), 0} }
+fn score(_) { ${0, 0} }
+
+fn readings(0, _, acc) { acc }
+fn readings(n, x, acc) { readings(n - 1, (x * 73 + 19) % 1009, [x | acc]) }
+fn repeat(0, _, singles, windows) { ${singles, windows} }
+fn repeat(n, samples, singles, windows) {
+    ${s, w} = score(samples);
+    repeat(n - 1, samples, singles + s, windows + w)
+}
+fn sample() { score([199, 200, 208, 210, 200, 207, 240, 269, 260, 263]) }
+fn main() { repeat(1024, readings(512, 17, []), 0, 0) }

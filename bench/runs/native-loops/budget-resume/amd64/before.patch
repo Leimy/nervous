@@ -1,0 +1,147 @@
+--- a/lib/exec.c
++++ b/lib/exec.c
+@@ -1008,7 +1008,7 @@
+ }
+ 
+ static int
+-run(NvExec *e, uvlong quantum, uvlong used)
++run(NvExec *e, uvlong quantum)
+ {
+ 	NvFunc *func, *target;
+ 	NvTerm *frame, *regs, *r;
+@@ -1018,7 +1018,7 @@
+ 	NvFrag *frag;
+ 	char hosterr[128];
+ 	char scratch[8];
+-	uvlong blen;
++	uvlong used, blen;
+ 	vlong ir, bval, bsizev;
+ 	uchar *bbytes;
+ 	ulong pc, callerfp, newsp;
+@@ -1028,8 +1028,9 @@
+ 
+ 	if(e->state != NvYield) return e->state;
+ 	if(e->gcpending) return NvCollect;
+-	used += e->branchpending;
+-	e->reductions += e->branchpending;
++	if(quantum == 0) return NvYield;
++	used = e->branchpending;
++	e->reductions += used;
+ 	e->branchpending = 0;
+ 	while(used < quantum){
+ 		/* A call may grow the stack. Reload the active frame every iteration. */
+@@ -1080,17 +1081,10 @@
+ 		case Otestlist:
+ #ifdef NVNATIVE
+ 			if(e->countedloops && func->loop.kind == LoopNative && pc == func->loop.pc){
+-				uvlong charged, nextcost;
+-
+-				charged = nvnativerun(e, func, regs, quantum - used + 1, &nextcost);
+-				if(nextcost != 0 && nextcost <= quantum){
+-					/* The next iteration fits a fresh slice. Leave its header
+-					 * untouched and replace the speculative header charge with
+-					 * just the cost of iterations that actually committed. */
+-					e->reductions--;
+-					e->reductions += charged;
+-					return NvYield;
+-				}
++				uvlong charged;
++
++				/* This header has already spent its first reduction. */
++				charged = nvnativerun(e, func, regs, quantum - used + 1);
+ 				if(charged != 0){
+ 					used += charged - 1;
+ 					e->reductions += charged - 1;
+@@ -1541,7 +1535,7 @@
+ 				if(used >= quantum) return e->state;
+ 			}
+ 		}
+-		state = run(e, quantum, used);
++		state = run(e, quantum - used);
+ 		if(state != NvGuardfault)
+ 			return state;
+ 	}
+--- a/lib/native.c
++++ b/lib/native.c
+@@ -51,13 +51,12 @@
+ /* The leaf allocates nothing and commits only complete recur iterations.
+  * A side exit leaves the next iteration at the same bytecode header. */
+ uvlong
+-nvnativerun(NvExec *e, NvFunc *f, NvTerm *regs, uvlong budget, uvlong *nextcost)
++nvnativerun(NvExec *e, NvFunc *f, NvTerm *regs, uvlong budget)
+ {
+ 	DerivedEntry *entry;
+ 	NvSched *sc;
+ 	uvlong visits, iterations, used;
+ 
+-	*nextcost = 0;
+ 	if(e->traceon || e->gcstress || e->gcpending || e->gcretry || e->guardfail >= 0 ||
+ 	   e->heap.maxwords != 0 || e->work.max != 0 || e->work.count >= NvWorkunit)
+ 		return 0;
+@@ -66,7 +65,7 @@
+ 		return 0;
+ 	visits = e->work.count;
+ 	iterations = 0;
+-	used = entry->execute(e->module, regs+1, budget, &visits, &iterations, nextcost);
++	used = entry->execute(e->module, regs+1, budget, &visits, &iterations);
+ 	if(used != 0){
+ 		regs[0] = NvNil;
+ 		memset(regs + entry->arity + 1, 0, (f->nreg - entry->arity - 1) * sizeof(NvTerm));
+--- a/include/nvnative.h
++++ b/include/nvnative.h
+@@ -1,9 +1,8 @@
+ /* Interface between the offline loop compiler and the opt-in executor.
+  * Include nvbc.h and nvvm.h first. Generated tables are read-only. */
+-#define NV_NATIVE_ABI 2
++#define NV_NATIVE_ABI 1
+ 
+-/* A budget exit also reports the exact cost of the first uncommitted iteration. */
+-typedef uvlong DerivedFn(NvModule*, NvTerm*, uvlong, uvlong*, uvlong*, uvlong*);
++typedef uvlong DerivedFn(NvModule*, NvTerm*, uvlong, uvlong*, uvlong*);
+ typedef struct DerivedEntry DerivedEntry;
+ typedef struct DerivedConst DerivedConst;
+ typedef struct DerivedFunc DerivedFunc;
+@@ -38,4 +37,4 @@
+ 
+ struct NvExec;
+ DerivedFunc *nvnativeimage(NvModule*);
+-uvlong nvnativerun(struct NvExec*, NvFunc*, NvTerm*, uvlong, uvlong*);
++uvlong nvnativerun(struct NvExec*, NvFunc*, NvTerm*, uvlong);
+--- a/tools/native/derive.py
++++ b/tools/native/derive.py
+@@ -301,7 +301,7 @@
+                 v=r[1+i]
+                 if v!=V('term','a'+str(i)):
+                     changed.append((i,self.term(v)))
+-            out=[f'charge = {p.cost} + ((rem + {p.visits}) / NvWorkunit);','if(charge > left) goto shortbudget;']
++            out=[f'charge = {p.cost} + ((rem + {p.visits}) / NvWorkunit);','if(charge > left) goto out;']
+             for i,exp in changed: out.append(f'next{i} = {exp};')
+             for i,_ in changed: out.append(f'a{i} = next{i};')
+             out += ['left -= charge;',f'rem = (rem + {p.visits}) % NvWorkunit;', 'count++;','continue;']
+@@ -316,7 +316,7 @@
+         regs=(None,)+args+(None,)*(self.root.nreg-self.arity-1)
+         body=self.emit((Frame(self.root,self.entry,regs),),PathState(),set())
+         if not body: return None
+-        lines=[f'static uvlong\n{self.symbol}(NvModule *m, NvTerm *args, uvlong budget, uvlong *visits, uvlong *iterations, uvlong *nextcost)\n'+'{',
++        lines=[f'static uvlong\n{self.symbol}(NvModule *m, NvTerm *args, uvlong budget, uvlong *visits, uvlong *iterations)\n'+'{',
+                '    uvlong left, rem, charge, count;']
+         # Discard temporaries generated while exploring paths that side-exit.
+         used=set(re.findall(r'\b(?:v\d+|next\d+)\b','\n'.join(body)))
+@@ -327,7 +327,7 @@
+                 lines.append('    '+typ+' '+', '.join(vs[i:i+12])+';')
+         lines+=['    USED(m);','    left = budget; rem = *visits; count = 0;']
+         lines += [f'    a{i} = args[{i}];' for i in range(self.arity)]
+-        lines+=['    for(;;){']+['        '+s for s in body]+['    }','shortbudget:', '    *nextcost = charge;', 'out:']
++        lines+=['    for(;;){']+['        '+s for s in body]+['    }','out:']
+         lines += [f'    args[{i}] = a{i};' for i in range(self.arity)]
+         lines+=['    *visits = rem; *iterations = count;','    return budget-left;','}']
+         metadata = dict(function_index=self.root.index, name=self.root.name, entry=self.entry,
+@@ -343,7 +343,7 @@
+ #include "nvvm.h"
+ #include "nvexec.h"
+ #include "nvnative.h"
+-typedef char NvNativePackABI[(NV_NATIVE_ABI == 2) ? 1 : -1];
++typedef char NvNativePackABI[(NV_NATIVE_ABI == 1) ? 1 : -1];
+ #define SMALL(t) (((t)&NvTagmask)==NvTagint)
+ #define BOX(t,k) (NvBoxed(t) && NvHdrkind(NvBoxptr(t)[0])==(k))
+ #define FORM(t,k,n) (NvBoxed(t) && NvBoxptr(t)[0]==NvHdr((k),(n)))

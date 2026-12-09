@@ -2,7 +2,9 @@
 
 ## Language and execution
 
-The compiler emits readable, verified register bytecode. Calls can pass arguments in registers. Fast dispatch resumes after a register call or a non-root return with the remaining scheduler quantum. Eligible counted loops and early exits preserve scheduler accounting. Checked integers and finite binary64 values work in compiled modules, mailboxes and the REPL. [Language semantics](semantics.md) · [Executor contract](bytecode.md) · [Frame re-entry validation](../bench/runs/register-calls/reentry/default-validation.txt)
+The compiler turns chained `and` guards into short-circuit branches and recognizes a discarded prefix followed by a single byte and a discarded tail. The executor reads that byte with one bounds-checked instruction. [Bytecode contract](bytecode.md) · [Grid measurements on limb](../bench/runs/byte-lookup/README.md)
+
+The compiler emits readable, verified register bytecode. Calls can pass arguments in registers. Fast dispatch resumes after a register call or a non-root return with the remaining scheduler quantum. After a scheduler yield, a verified counted-loop function can also resume fast dispatch at its saved PC. Counted loops and early exits preserve scheduler accounting. Divisor searches can use one remainder operation for a pair of indices when parity excludes the even divisor. Checked integers and finite binary64 values work in compiled modules, mailboxes and the REPL. [Language semantics](semantics.md) · [Executor contract](bytecode.md) · [Frame re-entry validation](../bench/runs/register-calls/reentry/default-validation.txt) · [Scheduler re-entry validation](../bench/runs/quantum-reentry/README.md) · [Divisor-search measurements](../bench/runs/divisor-pairs/README.md)
 
 ## Processes and scheduling
 

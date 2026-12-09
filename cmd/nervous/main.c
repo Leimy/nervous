@@ -83,13 +83,21 @@ printstats(NvScheduler *s, vlong start, uintptr brk0)
 	uintptr heap;
 	uvlong hops, dispatches, reductions, timerwakes, collections, gcfailed, maxlive;
 	int i;
+#ifdef NVNATIVE
+	uvlong nativebatches, nativeiterations;
 
+	nativebatches = nativeiterations = 0;
+#endif
 	ns = nsec() - start;
 	heap = (uintptr)sbrk(0) - brk0;
 	hops = s->runtime.nsent;
 	dispatches = reductions = timerwakes = collections = gcfailed = maxlive = 0;
 	for(i = 0; i < s->nsched; i++){
 		sc = s->sched[i];
+#ifdef NVNATIVE
+		nativebatches += sc->nativebatches;
+		nativeiterations += sc->nativeiterations;
+#endif
 		dispatches += sc->dispatches;
 		reductions += sc->reductions;
 		timerwakes += sc->timerwakes;
@@ -103,6 +111,9 @@ printstats(NvScheduler *s, vlong start, uintptr brk0)
 		s->runtime.nspawned, s->runtime.maxlive, s->completed, s->faulted, s->exited);
 	fprint(2, "stats: dispatches %llud, reductions %llud (%llud per dispatch), timer wakes %llud\n",
 		dispatches, reductions, dispatches ? reductions/dispatches : 0, timerwakes);
+#ifdef NVNATIVE
+	fprint(2, "stats: native loops %llud batches, %llud iterations\n", nativebatches, nativeiterations);
+#endif
 	fprint(2, "stats: messages %llud sent, %llud dropped to dead pids", hops, s->runtime.ndropped);
 	if(hops != 0 && ns > 0)
 		fprint(2, ", %llud ns per message", (uvlong)ns/hops);

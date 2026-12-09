@@ -4,6 +4,8 @@ The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M33 is the late
 
 ## Last acceptance
 
+- **Opt-in native loops, limb (arm64).** Build selected source or saved modules into `nervous-native`. Forest now resumes budget-limited pairs on the next slice. All 865,270 pairs ran natively on limb in 22.12 ms with exact reduction accounting. The regression covers a competing actor, a moving GC between slices and one-reduction grants. [Matched timings](bench/runs/native-loops/budget-resume/README.md) [Build and regression commands](tools/native/README.md)
+
 - **M33, limb (arm64) and zombie (amd64).** Both native regression suites passed. The LAN regression verified reconnect from one running actor, rejection of retired keys, and shutdown of the per-connection workers behind a persistent listener. [Acceptance and reproduction](milestones/33-authenticated-streams.md) · [Listener manual](man/1/nvssh-accept)
 
 - **M32, limb and zombie.** Each host verified a 10,000-element list sent to another local actor with forced collection. The regression covers order, scheduler progress, nesting and work limits. [M32 record and focused command](milestones/32-lists.md)

@@ -140,12 +140,11 @@ addbind(Builder *b, char *name, int reg)
 }
 
 /*
- * Bind a freshly extracted segment value in r: a first occurrence of
- * the name binds it, a repeat tests equality (as Pvar does), and a
- * wildcard segment (name nil) discards it.
+ * An extraction into a fresh register can bind the name there.
+ * Existing names test equality. Anonymous binary segments discard it.
  */
 static int
-bindseg(Builder *b, char *name, int r)
+bindextracted(Builder *b, char *name, int r)
 {
 	NvPatReg *binding;
 
@@ -173,6 +172,20 @@ compilebin(Builder *b, NvPattern *p, int src)
 	NvPatReg *size;
 	int i, r, sr, k, literal;
 
+	/* A complete single-byte lookup can match without starting a cursor. */
+	s = p->seg;
+	if(p->nseg == 3 && s[0].kind == Bsegsized && s[0].name == nil && s[0].sizename != nil &&
+	   s[1].kind == Bsegint && s[1].width == 1 && s[1].flags == 0 && s[1].name != nil &&
+	   s[2].kind == Bsegrest && s[2].name == nil && findbind(b->code, s[1].name) == nil){
+		size = findbind(b->code, s[0].sizename);
+		if(size != nil){
+			r = newreg(b);
+			if(r < 0 || emit(b, Obinbyteat, r, src, size->reg) < 0)
+				return -1;
+			b->code->insn[b->code->ninsn-1].d = b->failpc;
+			return addbind(b, s[1].name, r);
+		}
+	}
 	literal = -1;
 	if(emit(b, Obintestbinary, src, b->failpc, 0) < 0)
 		return -1;
@@ -192,7 +205,7 @@ compilebin(Builder *b, NvPattern *p, int src)
 				k = constant(b, Kint, s->ival, nil);
 				if(k < 0 || emit(b, Otestint, r, k, b->failpc) < 0)
 					return -1;
-			}else if(bindseg(b, s->name, r) < 0)
+			}else if(bindextracted(b, s->name, r) < 0)
 				return -1;
 			break;
 		case Bsegsized:
@@ -215,7 +228,7 @@ compilebin(Builder *b, NvPattern *p, int src)
 				break;
 			}
 			r = newreg(b);
-			if(r < 0 || emit(b, Obinbinget, r, sr, b->failpc) < 0 || bindseg(b, s->name, r) < 0)
+			if(r < 0 || emit(b, Obinbinget, r, sr, b->failpc) < 0 || bindextracted(b, s->name, r) < 0)
 				return -1;
 			break;
 		case Bsegrest:
@@ -223,7 +236,7 @@ compilebin(Builder *b, NvPattern *p, int src)
 			if(s->name == nil)
 				return 0;
 			r = newreg(b);
-			if(r < 0 || emit(b, Obinremget, r, 0, 0) < 0 || bindseg(b, s->name, r) < 0)
+			if(r < 0 || emit(b, Obinremget, r, 0, 0) < 0 || bindextracted(b, s->name, r) < 0)
 				return -1;
 			return 0;
 		default:
@@ -282,7 +295,12 @@ compile(Builder *b, NvPattern *p, int src)
 			if(p->elem[i].kind == Pwild)
 				continue;
 			r = newreg(b);
-			if(r < 0 || emit(b, Ogetelem, r, src, i) < 0 || compile(b, &p->elem[i], r) < 0)
+			if(r < 0 || emit(b, Ogetelem, r, src, i) < 0)
+				return -1;
+			if(p->elem[i].kind == Pvar){
+				if(bindextracted(b, p->elem[i].name, r) < 0)
+					return -1;
+			}else if(compile(b, &p->elem[i], r) < 0)
 				return -1;
 		}
 		return 0;

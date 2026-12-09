@@ -527,6 +527,22 @@ block, one instruction per line), not a packed binary format. It
 exists as a stable fixture and diagnostic aid, and to let compilation
 be timed and cached separately from execution; it is explicitly not
 the language's final portable encoding.
+.SH "NATIVE LOOPS"
+The optional
+.B mk native
+build produces
+.B nervous-native
+with native code for eligible list loops in selected modules.
+It accepts the same commands and saved bytecode as
+.B nervous .
+For scheduled execution,
+.B \-s
+also reports completed native batches and iterations.
+The module loader checks the entire verified image before enabling its loops.
+Changed or unselected modules use the interpreter.
+See
+.B tools/native/README.md
+for build options and examples.
 .SH DIAGNOSTICS
 On success,
 .I nervous

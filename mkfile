@@ -31,6 +31,28 @@ HFILES=include/nervous.h include/nvalloc.h include/nvbc.h include/nvvm.h include
 
 all:V: $TARG nvport
 
+# Optional prelinked executable. Stock objects and the default target stay independent.
+# rc tools/native/build.rc accepts either module paths or a generated C registry.
+NATIVEPYTHON=python3
+NATIVEOBJS=cmd/nervous/native-main.$O lib/native-exec.$O lib/native-verify.$O lib/native.$O
+native:V: nervous $NATIVEOBJS
+	rc tools/native/build.rc
+
+native-check:V: nervous $NATIVEOBJS
+	rc tools/native/build.rc check
+
+cmd/nervous/native-main.$O: cmd/nervous/main.c cmd/nervous/modules.h cmd/nervous/repl.h $HFILES
+	$CC $CFLAGS -DNVNATIVE -o $target cmd/nervous/main.c
+
+lib/native-exec.$O: lib/exec.c $HFILES include/nvnative.h
+	$CC $CFLAGS -DNVNATIVE -o $target lib/exec.c
+
+lib/native-verify.$O: lib/verify.c $HFILES include/nvnative.h
+	$CC $CFLAGS -DNVNATIVE -o $target lib/verify.c
+
+lib/native.$O: lib/native.c $HFILES include/nvnative.h
+	$CC $CFLAGS -o $target lib/native.c
+
 benchmarks:V: all perftest largelive latency benchcmp scale
 
 scale: bench/scale.$O lib/alloc.$O lib/ast.$O lib/lex.$O lib/parse.$O lib/patcompile.$O lib/patbc.$O lib/compile.$O lib/verify.$O lib/pattern.$O lib/process.$O lib/sched.$O lib/port.$O lib/value.$O lib/vm.$O lib/exec.$O lib/bytecode.$O lib/gc.$O
@@ -296,6 +318,7 @@ tests/port/driver.$O: tests/port/driver.c
 	$CC $CFLAGS -o $target $prereq
 
 clean:V:
+	rm -f nervous-native
 	rm -f tests/*/*.[$OS]
 	rm -f tests/process/timercheck nvport cmd/nvport/main.$O tests/port/driver tests/io/countercut tests/io/ninepsessions tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/multicore/stoptest tests/multicore/delprobe tests/multicore/exitstormtest cmd/nervous/*.[$OS] lib/*.[$OS] tests/pattern/ptest tests/pattern/parsetest tests/pattern/bctest tests/pattern/compiletest tests/process/ptest tests/process/exectest tests/process/schedtest tests/process/iotest tests/process/r2test tests/memory/gctest tests/memory/autotest tests/memory/offloadtest bench/perftest.$O bench/perftest bench/largelive.$O bench/largelive bench/latency.$O bench/latency bench/benchcmp.$O bench/benchcmp bench/scale.$O bench/scale $TARG
 

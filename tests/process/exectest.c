@@ -87,8 +87,111 @@ frameoracle(NvTerm arg)
 	print("ok - frame re-entry matches traced dispatch through GC and yields at quanta 1..32\n");
 }
 
+/* Pause inside a legacy binary match, then read a different binary with a
+ * one-instruction quantum. The next legacy read must resume its own cursor. */
+static void
+byteatslice(void)
+{
+	NvInsn insn[] = {
+		{Ogetelem,1,0,0}, {Ogetelem,2,0,1}, {Ogetelem,3,0,2}, {Oloadk,4,0},
+		{Obintestbinary,1,10}, {Obinskip,4,10}, {Obinbyteat,3,2,3,8},
+		{Ojump,8}, {Obinintget,4,10,4}, {Oreturn,4}, {Ofail,1},
+	};
+	NvFunc f = {"at",5,nelem(insn),insn};
+	NvConst k[2];
+	NvModule m = {nelem(k),k,1,&f};
+	uchar outer[] = {17,19}, inner[] = {128,255};
+	NvTerm args[3], *regs;
+	NvExec e;
+	NvHeap h;
+	char err[128];
+	uvlong words;
+	int offset, pc, wanted;
+
+	memset(k,0,sizeof k);
+	k[0].kind=Kint; k[0].ival=1;
+	k[1].kind=Katom; k[1].text="failed";
+	if(nvverify(&m,err,sizeof err)<0) fail("indexed byte slice verify");
+	nvheapinit(&h,0);
+	args[0]=nvbin(&h,outer,sizeof outer);
+	args[1]=nvbin(&h,inner,sizeof inner);
+	for(offset=1; offset<=2; offset++){
+		args[2]=nvint(&h,offset);
+		if(nvexecinit(&e,&m,"at",nvtuple(&h,args,3),0,nil,0,err,sizeof err)<0)
+			fail("indexed byte slice init");
+		if(nvexecrun(&e,6)!=NvYield || e.stack[e.fp+NvFramepc]!=6 ||
+		   e.binsubj!=1 || e.binpos!=1 || e.reductions!=6)
+			fail("indexed byte slice setup");
+		if(nvexeccollect(&e,0)<0 || e.collections!=1) fail("indexed byte slice collect");
+		words=e.heap.words;
+		pc=offset==1 ? 7 : 8;
+		wanted=offset==1 ? 255 : offset;
+		if(nvexecrun(&e,1)!=NvYield || e.stack[e.fp+NvFramepc]!=(NvTerm)pc ||
+		   e.reductions!=7 || e.binsubj!=1 || e.binpos!=1 ||
+		   e.heap.words!=words || e.collections!=1)
+			fail("indexed byte single reduction");
+		regs=e.stack+e.fp+NvFramehdr;
+		if(nvtermkind(regs[3])!=Vint || nvtermint(regs[3])!=wanted)
+			fail("indexed byte aliased destination");
+		if(nvexecruninline(&e,8)!=NvDone || nvtermint(e.result->root)!=19)
+			fail("indexed byte preserved outer cursor");
+		nvexecfree(&e);
+	}
+	nvheapfree(&h);
+	print("ok - indexed byte hit and miss preserve budget, cursor and roots across GC\n");
+}
+
 /* These tests measure bytecode quanta, not collector scheduling. */
 #define nvexecrun nvexecruninline
+
+/* The caller's comparison must charge the same visits and respect every
+ * quantum boundary whether the returned pair lives in the heap or not. */
+static void
+pairoracle(NvTerm arg)
+{
+	NvInsn caller[] = {{Ocall,1,0,0}, {Oeqpair,1,1,2}, {Oreturn,1}};
+	NvInsn producer[] = {{Oloadk,1,1}, {Oloadk,2,2}, {Otuple,3,1,2}, {Oreturn,3}};
+	NvFunc fn[] = {{"caller",2,nelem(caller),caller}, {"pair",4,nelem(producer),producer}};
+	NvConst k[3];
+	NvModule m = {nelem(k),k,nelem(fn),fn};
+	NvExec fast, ref;
+	int q, limit, state, elided;
+	char err[128];
+
+	memset(k,0,sizeof k);
+	k[0].kind = Kfunc; k[0].text = "pair";
+	k[1].kind = Katom; k[1].text = "ok";
+	k[2].kind = Kint; k[2].ival = 35;
+	if(nvverify(&m,err,sizeof err)<0) fail("pair oracle verify");
+	elided = 0;
+	for(q=1; q<=10; q++) for(limit=1; limit<=3; limit++){
+		if(nvexecinit(&fast,&m,"caller",arg,0,nil,0,err,sizeof err)<0 ||
+		   nvexecinit(&ref,&m,"caller",arg,0,nil,1,err,sizeof err)<0)
+			fail("pair oracle init");
+		nvexecsetworklimit(&fast,limit);
+		nvexecsetworklimit(&ref,limit);
+		fast.work.count = ref.work.count = NvWorkunit-1;
+		do{
+			state = nvexecrun(&fast,q);
+			if(state!=nvexecrun(&ref,q) || fast.reductions!=ref.reductions ||
+			   fast.work.count!=ref.work.count || fast.fp!=ref.fp ||
+			   fast.sp!=ref.sp || fast.nframe!=ref.nframe)
+				fail("pair oracle boundary");
+			if(state==NvYield && fast.stack[fast.fp+NvFramepc]!=ref.stack[ref.fp+NvFramepc])
+				fail("pair oracle pc");
+		}while(state==NvYield);
+		if(limit<3){
+			if(state!=NvFault || strcmp(fast.fault,"system_limit") || strcmp(ref.fault,"system_limit"))
+				fail("pair oracle work limit");
+		}else if(state!=NvDone || fast.result->root!=nvatom("true") || fast.result->root!=ref.result->root)
+			fail("pair oracle result");
+		if(fast.heap.words+3==ref.heap.words) elided++;
+		nvexecfree(&fast);
+		nvexecfree(&ref);
+	}
+	if(elided==0) fail("pair oracle never elided a tuple");
+	print("ok - tagged pair equality preserves quanta and work ceilings and elides the returned tuple\n");
+}
 
 /*
  * D076-D079: VM-level tests for the nine binary opcodes. Each case
@@ -637,6 +740,8 @@ equalityquanta(NvTerm arg)
 
 /* A permuted register layout, with yield-by-yield comparison against the
  * existing interpreter, including scratch registers used by GC. */
+/* Observe collection requests before the inline collector consumes them. */
+#undef nvexecrun
 static void
 looporacle(void)
 {
@@ -653,8 +758,11 @@ looporacle(void)
 	NvTerm arg;
 	NvExec a,b;
 	int q, scenario, st, j;
+	int mulresume, remresume, collections;
+	uvlong before;
 	char err[128];
 
+	mulresume = remresume = collections = 0;
 	memset(k,0,sizeof k);
 	nvheapinit(&heap,0);
 	arg = nvtuple(&heap,nil,0);
@@ -684,20 +792,34 @@ looporacle(void)
 		if(nvverify(&m,err,sizeof err)<0 || f.loop.cost != (scenario >= 6 ? 6 : scenario == 5 ? 0 : 8))
 			fail("loop recognition");
 		for(q=1;q<=32;q++){
-			if(nvexecinit(&a,&m,"work",arg,0,nil,0,err,sizeof err)<0 ||
+			/* Tracing forces the reference through one-opcode dispatch. */
+			if(nvexecinit(&a,&m,"work",arg,0,nil,1,err,sizeof err)<0 ||
 			   nvexecinit(&b,&m,"work",arg,0,nil,0,err,sizeof err)<0)
 				fail("loop oracle init");
 			b.countedloops = 1;
+			a.gcstress = b.gcstress = 1;
 			do{
+				before = b.reductions;
 				st = nvexecrun(&a,q);
 				if(st != nvexecrun(&b,q) || a.reductions != b.reductions ||
+				   b.reductions-before > (uvlong)q || a.work.count != b.work.count ||
+				   a.gcpending != b.gcpending || a.gcretry != b.gcretry || a.gcneed != b.gcneed ||
 				   a.branchpending != b.branchpending || a.sp != b.sp ||
 				   a.fp != b.fp || a.stack[NvFramepc] != b.stack[NvFramepc])
 					fail("loop quantum state");
 				for(j=NvFramehdr;j<a.sp;j++)
 					if(a.stack[j] != b.stack[j] && nvtermequal(a.stack[j],b.stack[j]) != 1)
 						fail("loop register divergence");
-			}while(st == NvYield);
+				if(st == NvYield && scenario == 0){
+					mulresume += b.stack[NvFramepc] == 8;
+					remresume += b.stack[NvFramepc] == 9;
+				}
+				if(st == NvCollect){
+					collections++;
+					nvexecgc(&a);
+					nvexecgc(&b);
+				}
+			}while(st == NvYield || st == NvCollect);
 			if(st == NvDone){
 				if(nvtermequal(a.result->root,b.result->root) != 1)
 					fail("loop result");
@@ -707,8 +829,55 @@ looporacle(void)
 			nvexecfree(&b);
 		}
 	}
+	if(mulresume == 0 || remresume == 0 || collections == 0)
+		fail("loop oracle missed resumption or collection");
 	nvheapfree(&heap);
 	print("ok - counted loop registers, PC, reductions and faults across quanta 1..32\n");
+	print("ok - resumed multiply and remainder match traced dispatch with forced collection\n");
+}
+/* Compare the VM at each handoff, including the allocating slow path. */
+static void
+searchtrial(NvModule *m, NvTerm arg, uvlong q, int visits, int atheader, vlong want, char *why)
+{
+	NvExec fast, ref;
+	int j, st;
+
+	if(nvexecinit(&fast,m,"search",arg,0,nil,0,nil,0)<0 ||
+	   nvexecinit(&ref,m,"search",arg,0,nil,1,nil,0)<0)
+		fail("search oracle init");
+	fast.countedloops = 1;
+	fast.gcstress = ref.gcstress = 1;
+	if(atheader){
+		/* Execute the four setup loads before varying the remaining budget. */
+		if(nvexecruninline(&fast,4)!=NvYield || nvexecruninline(&ref,4)!=NvYield ||
+		   fast.stack[NvFramepc]!=4 || ref.stack[NvFramepc]!=4)
+			fail("divisor header setup");
+	}
+	fast.work.count = ref.work.count = visits;
+	do{
+		st = nvexecrun(&fast,q);
+		if(st!=nvexecrun(&ref,q) || fast.reductions!=ref.reductions ||
+		   fast.work.count!=ref.work.count || fast.branchpending!=ref.branchpending ||
+		   fast.gcpending!=ref.gcpending || fast.gcretry!=ref.gcretry || fast.gcneed!=ref.gcneed ||
+		   fast.fp!=ref.fp || fast.sp!=ref.sp || fast.stack[NvFramepc]!=ref.stack[NvFramepc])
+			fail("search yield divergence");
+		for(j=NvFramehdr; j<fast.sp; j++)
+			if(fast.stack[j]!=ref.stack[j] && nvtermequal(fast.stack[j],ref.stack[j])!=1)
+				fail("search register divergence");
+		if(st==NvCollect){
+			nvexecgc(&fast);
+			nvexecgc(&ref);
+		}
+	}while(st==NvYield || st==NvCollect);
+	if(st==NvDone){
+		if(why!=nil || nvtermequal(fast.result->root,ref.result->root)!=1 ||
+		   (want>=0 && nvtermint(fast.result->root)!=want))
+			fail("search result");
+	}else if(st!=NvFault || want>=0 || strcmp(fast.fault,ref.fault)!=0 ||
+	         (why!=nil && strcmp(fast.fault,why)!=0))
+		fail("search fault");
+	nvexecfree(&fast);
+	nvexecfree(&ref);
 }
 
 /* Compare every yield with the general, instruction-at-a-time executor.
@@ -730,8 +899,20 @@ searchoracle(NvTerm arg)
 	NvConst k[4];
 	NvFunc f = {"search",7};
 	NvModule m = {nelem(k),k,1,&f};
-	NvExec fast, ref;
-	int kind, scenario, q, j, st;
+	struct {
+		vlong first, limit, criterion, result;
+		char *fault;
+	} edges[] = {
+		{2, 1009, 0, 1024, nil},	/* prime, exits with 32 squared */
+		{2, 67, 3, 4, nil},	/* odd limit, match at an even divisor */
+		{2, 79, 2, 7, nil},	/* odd limit, match at an odd divisor */
+		{2, 70, 2, 4, nil},	/* even limit, match at an even divisor */
+		{2, 82, 1, 3, nil},	/* even limit, match at an odd divisor */
+		{0, 1009, 0, -1, "divide_by_zero"},
+		{NvMaxsmall+1, 1009, 0, -1, "overflow"},
+	};
+	uvlong large[] = {56, 57, 58, 1000, ~0ULL/NvWorkunit, ~0ULL/NvWorkunit+1, ~0ULL};
+	int kind, scenario, q, j, v;
 	char err[128];
 
 	for(kind=LoopDivisorSearch; kind<=LoopSquareSearch; kind++){
@@ -754,29 +935,28 @@ searchoracle(NvTerm arg)
 			}
 			if(nvverify(&m,err,sizeof err)<0 || f.loop.kind!=kind || f.loop.cost!=7)
 				fail("search recognition");
-			for(q=1; q<=32; q++){
-				if(nvexecinit(&fast,&m,"search",arg,0,nil,0,err,sizeof err)<0 ||
-				   nvexecinit(&ref,&m,"search",arg,0,nil,1,err,sizeof err)<0)
-					fail("search oracle init");
-				fast.countedloops = 1;
-				fast.work.count = ref.work.count = q%NvWorkunit;
-				do{
-					st = nvexecrun(&fast,q);
-					if(st!=nvexecrun(&ref,q) || fast.reductions!=ref.reductions ||
-					   fast.work.count!=ref.work.count || fast.branchpending!=ref.branchpending ||
-					   fast.fp!=ref.fp || fast.sp!=ref.sp || fast.stack[NvFramepc]!=ref.stack[NvFramepc])
-						fail("search yield divergence");
-					for(j=NvFramehdr; j<fast.sp; j++)
-						if(fast.stack[j]!=ref.stack[j] && nvtermequal(fast.stack[j],ref.stack[j])!=1)
-							fail("search register divergence");
-				}while(st==NvYield);
-				if(st==NvDone){
-					if(nvtermequal(fast.result->root,ref.result->root)!=1)
-						fail("search result");
-				}else if(st!=NvFault || strcmp(fast.fault,ref.fault)!=0)
-					fail("search fault");
-				nvexecfree(&fast);
-				nvexecfree(&ref);
+			for(q=1; q<=32; q++)
+				searchtrial(&m,arg,q,q%NvWorkunit,0,-1,nil);
+		}
+		if(kind == LoopDivisorSearch){
+			/* Expose the divisor itself at a matching remainder. */
+			divisor[9].a = 3;
+			for(scenario=0; scenario<nelem(edges); scenario++){
+				memset(k,0,sizeof k);
+				k[0].ival = edges[scenario].first;
+				k[1].ival = edges[scenario].limit;
+				k[2].ival = edges[scenario].criterion;
+				k[3].ival = 1;
+				if(nvverify(&m,err,sizeof err)<0 || f.loop.kind!=kind || f.loop.cost!=7)
+					fail("divisor edge recognition");
+				for(v=0; v<NvWorkunit; v++){
+					for(q=1; q<=32; q++)
+						searchtrial(&m,arg,q,v,1,edges[scenario].result,edges[scenario].fault);
+					/* This prime has enough successful steps for several visit charges. */
+					if(scenario==0)
+						for(j=0; j<nelem(large); j++)
+							searchtrial(&m,arg,large[j],v,1,edges[scenario].result,nil);
+				}
 			}
 		}
 		/* Clobbering the retained limit in the predicate is legal bytecode,
@@ -791,7 +971,10 @@ searchoracle(NvTerm arg)
 			fail("search alias accepted");
 	}
 	print("ok - early exits preserve registers, faults, visits and reductions at quanta 1..32\n");
+	print("ok - divisor match parity and each incoming visit remainder at quantum boundaries\n");
 }
+#define nvexecrun nvexecruninline
+
 
 void
 main(void)
@@ -915,6 +1098,8 @@ main(void)
 	equalityquanta(arg);
 	searchoracle(arg);
 	frameoracle(arg);
+	pairoracle(arg);
+	byteatslice();
 	bintests();
 	worktests();
 	nvheapfree(&h);

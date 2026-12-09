@@ -58,9 +58,20 @@ Open a reader with `reader = lines.open(input)` and use the same PID for each `l
 
 ## Byte grids
 
-`bytegrid.read(input)` reads a nonempty rectangle of bytes from a line-oriented device. It returns `${'ok, grid}`, an I/O error, or a shape error (`'empty_grid`, `'empty_row`, or `'ragged_row` wrapped in an error tuple). To build a grid one row at a time, start with `bytegrid.new()` and keep the grid returned by each `bytegrid.add_row(grid, binary)`. A grid returned by `read` stores a flat immutable binary. The reader validates each line and joins the rows once at EOF. Lookup at either a cell ID or an (x, y) coordinate takes constant time. Repeated `add_row` calls starting from `new()` use an integer map of rows, with logarithmic row lookup and insertion. Appending to a grid returned by `read` copies its flat binary. In both cases older grid values stay usable.
+`bytegrid.read(input)` reads a nonempty rectangle of bytes from a line-oriented device. It returns `${'ok, grid}`, an I/O error, or a shape error (`'empty_grid`, `'empty_row`, or `'ragged_row` wrapped in an error tuple). To build a grid one row at a time, start with `bytegrid.new()` and keep the grid returned by each `bytegrid.add_row(grid, binary)`. A grid returned by `read` stores a flat immutable binary. The reader validates each line and joins the rows once at EOF. Lookup at either a cell ID or an (x, y) coordinate takes constant time. The returned byte is an unsigned integer from 0 through 255. Repeated `add_row` calls starting from `new()` use an integer map of rows, with logarithmic row lookup and insertion. Appending to a grid returned by `read` copies its flat binary. In both cases older grid values stay usable.
 
 Coordinates start at zero in the upper left. `bytegrid.width(grid)` and `bytegrid.height(grid)` give the dimensions. Both `bytegrid.get(grid, x, y)` and `bytegrid.get(grid, cell)` return `${'ok, byte}` for a valid position and `'none` otherwise. The row-major cell ID is `y * width + x`, so it also works as an integer-map key. `bytegrid.neighbors_list(grid, cell)` returns a proper list of in-bounds IDs in left, right, up, down order. An invalid or isolated cell yields `[]`. The original `bytegrid.neighbors(grid, cell)` returns the same IDs in a pair chain ending in `'end`.
+
+An ordinary binary supports the same indexed read that the grid uses internally. A match can supply its own fallback.
+
+```nervous
+fn byte_at(bytes, offset) {
+    match bytes {
+        <<_:offset/binary, byte:8, _/binary>> => ${'ok, byte};
+        _ => 'none
+    }
+}
+```
 
 ## Choosing storage for a search
 

@@ -75,6 +75,7 @@ echo ok - token ring message passing
 
 tmp=/tmp/nervous-cli-$pid
 mkdir $tmp || exit mkdir
+rc $testroot/pattern/tuple-projection.rc $root $tmp/tuple-projection || exit tuple-projection
 rc $testroot/io/duplex.rc $root $tmp/duplex || exit duplex
 rc $testroot/io/srv-peer.rc $root $tmp/srv-peer || exit srv-peer
 rc $testroot/io/hello9p.rc $root $tmp/hello9p || exit hello9p

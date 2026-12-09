@@ -1,0 +1,23 @@
+One scheduler, one warmup per arm and workload per series; all work and answers matched.
+Series 1
+  forest: stock 535.5 ms (523..635), native 81.5 ms (81..85), median paired 6.611x (timer truncation bounds 6.530..6.623x), native wins 12/12
+    stock: 36,254,659 reductions, 2,053 GCs, 0 native batches, 0 native iterations
+    native: 36,254,659 reductions, 1,893 GCs, 35,400 native batches, 831,892 native iterations
+  sonar: stock 294.5 ms (290..388), native 20 ms (20..22), median paired 14.675x (timer truncation bounds 13.976..14.725x), native wins 12/12
+    stock: 21,460,514 reductions, 1,233 GCs, 0 native batches, 0 native iterations
+    native: 21,460,514 reductions, 59 GCs, 22,406 native batches, 500,079 native iterations
+Series 2
+  forest: stock 529 ms (521..622), native 82.5 ms (81..108), median paired 6.425x (timer truncation bounds 6.348..6.438x), native wins 12/12
+    stock: 36,254,659 reductions, 2,053 GCs, 0 native batches, 0 native iterations
+    native: 36,254,659 reductions, 1,893 GCs, 35,400 native batches, 831,892 native iterations
+  sonar: stock 292.5 ms (287..378), native 20 ms (20..24), median paired 14.600x (timer truncation bounds 13.905..14.650x), native wins 12/12
+    stock: 21,460,514 reductions, 1,233 GCs, 0 native batches, 0 native iterations
+    native: 21,460,514 reductions, 59 GCs, 22,406 native batches, 500,079 native iterations
+Pooled
+  forest: stock 530 ms (521..635), native 82 ms (81..108), median paired 6.512x (timer truncation bounds 6.433..6.525x), native wins 24/24
+    stock: 36,254,659 reductions, 2,053 GCs, 0 native batches, 0 native iterations
+    native: 36,254,659 reductions, 1,893 GCs, 35,400 native batches, 831,892 native iterations
+  sonar: stock 293.5 ms (287..388), native 20 ms (20..24), median paired 14.625x (timer truncation bounds 13.929..14.675x), native wins 24/24
+    stock: 21,460,514 reductions, 1,233 GCs, 0 native batches, 0 native iterations
+    native: 21,460,514 reductions, 59 GCs, 22,406 native batches, 500,079 native iterations
+Each range in ms is the min/max of measured trials. Truncation bounds reflect only timer precision.

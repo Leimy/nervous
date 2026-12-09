@@ -1,0 +1,131 @@
+// Advent of Code 2026, Day 6. Find the light furthest from the perimeter.
+import decimal;
+import fmt;
+import intmap;
+import lines;
+
+fn contains([], _) { 'false }
+fn contains([id | _], id) { 'true }
+fn contains([_ | rest], id) { contains(rest, id) }
+
+fn connect(graph, a, b) {
+    match intmap.get(graph, a) {
+        'none => intmap.put(graph, a, [b]);
+        ${'ok, neighbors} => if contains(neighbors, b) { graph }
+            else { intmap.put(graph, a, [b | neighbors]) }
+    }
+}
+
+fn wiring(graph, a, bytes) {
+    ${'ok, b, rest} = decimal.prefix(bytes);
+    joined = connect(connect(graph, a, b), b, a);
+    match rest {
+        <<>> => joined;
+        <<$,:8, tail/binary>> => wiring(joined, a, tail)
+    }
+}
+
+fn read(cursor, graph) {
+    match lines.next(cursor) {
+        'eof => graph;
+        ${'ok, line, next} => {
+            ${'ok, id, <<$-:8, others/binary>>} = decimal.prefix(line);
+            read(next, wiring(graph, id, others))
+        };
+        ${'error, reason} => exit reason
+    }
+}
+
+// Start simultaneous searches at every light with fewer than four wires.
+// Each frontier is one step further from the nearest edge of the square.
+fn perimeter(cursor, frontier, unseen) {
+    match intmap.next(cursor) {
+        'end => layers(frontier, unseen);
+        ${_, [_, _, _, _], next} => perimeter(next, frontier, unseen);
+        ${id, neighbors, next} =>
+            perimeter(next, [${id, neighbors} | frontier], intmap.remove(unseen, id))
+    }
+}
+
+fn discover([], next, unseen) { ${next, unseen} }
+fn discover([id | rest], next, unseen) {
+    match intmap.get(unseen, id) {
+        'none => discover(rest, next, unseen);
+        ${'ok, neighbors} =>
+            discover(rest, [${id, neighbors} | next], intmap.remove(unseen, id))
+    }
+}
+
+fn step([], next, unseen) { ${next, unseen} }
+fn step([${_, neighbors} | rest], next, unseen) {
+    ${found, remaining} = discover(neighbors, next, unseen);
+    step(rest, found, remaining)
+}
+
+fn layers(frontier, unseen) {
+    match step(frontier, [], unseen) {
+        ${[], _} => match frontier {
+            [${center, _}] => center;
+            _ => ${'error, 'no_unique_center}
+        };
+        ${next, remaining} => layers(next, remaining)
+    }
+}
+
+fn main(input) {
+    graph = read(lines.reader(input), intmap.new());
+    perimeter(intmap.iterator(graph), [], graph)
+}
+
+// On a square grid, distance from a corner is Manhattan distance. Starting
+// at light 1, the change in that distance is one of ±dx ±dy. Use lights
+// 2 and 3 to identify the corners that measure dx + dy and dx - dy.
+fn mark([], _, distances) { distances }
+fn mark([${id, _} | rest], depth, distances) {
+    mark(rest, depth, intmap.put(distances, id, depth))
+}
+
+fn distances([], _, _, found) { found }
+fn distances(frontier, unseen, depth, found) {
+    here = mark(frontier, depth, found);
+    ${next, remaining} = step(frontier, [], unseen);
+    distances(next, remaining, depth + 1, here)
+}
+
+fn distance(table, id) {
+    ${'ok, n} = intmap.get(table, id);
+    n
+}
+
+fn measurements(cursor, graph, target, found) {
+    match intmap.next(cursor) {
+        'end => found;
+        ${id, [a, b], next} => {
+            table = distances([${id, [a, b]}], intmap.remove(graph, id), 0, intmap.new());
+            base = distance(table, 1);
+            deltas = ${distance(table, 2) - base, distance(table, 3) - base, distance(table, target) - base};
+            measurements(next, graph, target, [deltas | found])
+        };
+        ${_, _, next} => measurements(next, graph, target, found)
+    }
+}
+
+fn projection([${a, b, value} | _], a, b) { value }
+fn projection([_ | rest], a, b) { projection(rest, a, b) }
+fn projection([], _, _) { exit 'inconsistent_anchors }
+
+fn locate(input, ${x1, y1}, ${x2, y2}, ${x3, y3}, target) {
+    graph = read(lines.reader(input), intmap.new());
+    corners = measurements(intmap.iterator(graph), graph, target, []);
+    sum = projection(corners, (x2 - x1) + (y2 - y1), (x3 - x1) + (y3 - y1));
+    diff = projection(corners, (x2 - x1) - (y2 - y1), (x3 - x1) - (y3 - y1));
+    ${x1 + (sum + diff) / 2, y1 + (sum - diff) / 2}
+}
+
+fn write_point(output, ${x, y}) { fmt.write(output, "%d,%d\n", [x, y]) }
+
+fn part2(input) { locate(input, ${47, 30}, ${29, 59}, ${56, 35}, 2026) }
+fn part2(input, output) { write_point(output, part2(input)) }
+
+fn part2_sample(input) { locate(input, ${11, 20}, ${10, 22}, ${12, 20}, 7) }
+fn part2_sample(input, output) { write_point(output, part2_sample(input)) }

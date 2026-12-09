@@ -1,0 +1,84 @@
+#!/bin/rc
+# Run in the project root after selecting the Forest and prepared-list Sonar
+# programs for mk native. Pass fair if tests/process/list_terms.nv was selected.
+rfork e
+if(! ~ $#* 0 && ! {~ $#* 1 && ~ $1 fair}) exit usage
+fair=$*
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+
+tmp=/tmp/nervous-native-test-$pid
+mkdir $tmp || exit setup
+fn failed {
+    echo 'native regression failed:' $* '- see' $tmp >[1=2]
+    exit native-regression
+}
+
+# Run the same saved module and the same original source on both executors.
+# Each arm must match the independent answer. Budget accounting must agree,
+# including when the native entry declines an image or a resource limit.
+# A numeric use argument requires every eligible pair in a multi-batch run.
+fn check {
+    label=$1
+    want=$2
+    use=$3
+    src=$4
+    shift 4
+    echo $want >$tmp/expected
+    ./nervous -L lib -c $src >$tmp/program.nvb || failed $label compile
+    for(mode in -r -X){
+        file=$tmp/program.nvb
+        libflags=()
+        if(~ $mode -r){file=$src; libflags=(-L lib)}
+        for(bin in nervous nervous-native){
+            ./$bin -p 1 -s $libflags $flags $mode $file $* <$input >$tmp/out >[2]$tmp/$bin^.stats || failed $label $bin $mode run
+            cmp $tmp/expected $tmp/out || failed $label $bin $mode answer
+            awk '/^stats: dispatches / {n++; if ($5 !~ /^[0-9]+$/) exit 1; print $5}
+                 END {if (n != 1) exit 1}' $tmp/$bin^.stats >$tmp/$bin^.work || failed $label $bin $mode reductions
+        }
+        cmp $tmp/nervous.work $tmp/nervous-native.work || failed $label $mode accounting
+        awk -v 'use='^$use '/^stats: native loops / {
+                n++
+                if (NF != 7 || $4 !~ /^[0-9]+$/ || $5 != "batches," || $6 !~ /^[0-9]+$/ || $7 != "iterations") bad=1
+                if (use == "on" && ($4+0 < 1 || $6+0 < $4+0)) bad=1
+                if (use == "off" && ($4+0 != 0 || $6+0 != 0)) bad=1
+                if (use ~ /^[0-9]+$/ && ($4+0 < 2 || $6+0 != use+0)) bad=1
+            }
+            END {exit n != 1 || bad}' $tmp/nervous-native.stats || failed $label $mode native-work
+    }
+    echo ok - $label 'from source and saved bytecode'
+}
+
+# The published all-trees sample compares each of its 49 trees with every
+# predecessor. All 49*48/2 pairs should commit in generated code.
+awk '$2 == 196 {n++; for (i=3;i<=NF;i++) print $i} END {if (n != 1) exit 1}' tests/puzzles/forest.cases >$tmp/forest.in || failed forest-input
+input=$tmp/forest.in
+flags=(-I)
+check forest 196 1176 examples/foggy_forest.nv part2 || exit $status
+
+input=/dev/null
+flags=()
+sonar=bench/sonar-list.nv
+check sonar-sample '${7, 5}' on $sonar sample || exit $status
+check sonar-repeat '${262144, 264192}' on $sonar main || exit $status
+
+# Change only the helper. The loop body and all function names still match.
+# The ten sample readings contain two decreases and one decreasing window.
+sed 's/if x > old/if x < old/' $sonar >$tmp/sonar-list.nv || failed change-helper
+check changed-helper '${2, 1}' off $tmp/sonar-list.nv sample || exit $status
+
+for(limit in -G -H -w){
+    flags=($limit)
+    if(! ~ $limit -G) flags=($limit 100000)
+    check sonar^$limit '${7, 5}' off $sonar sample || exit $status
+}
+
+if(~ $fair fair){
+    flags=()
+    # The worker wakes its peer immediately before verifying the list, then
+    # requires the peer's reply with an after-0 receive. Every node is valid.
+    check competing-actor 10000 10000 tests/process/list_terms.nv actors 10000 || exit $status
+}
+rm -r $tmp || exit cleanup
+exit ''

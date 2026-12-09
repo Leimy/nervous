@@ -1,0 +1,23 @@
+// Exercise callers that observe the pair, and callers that only compare it.
+fn pair(tag, x) { ${tag, x} }
+fn forward(tag, x) { pair(tag, x) }
+fn marked(x) { self ! 'once; x }
+fn ordinary(x) { x }
+fn expected(x) { forward('ok, x) == ${'ok, 35} }
+fn main() {
+    'true = expected(marked(35));
+    'once = receive { msg => msg; after 0 => 'missing };
+    'empty = receive { msg2 => msg2; after 0 => 'empty };
+    'false = expected(35.0);
+    'false = expected(<<35:8>>);
+    'false = expected(${'ok, 35});
+    'false = expected(4611686018427387904);
+    'false = if forward('error, 35) == ${'ok, 35} { 'true } else { 'false };
+    'true = if forward('ok, 35) == ${'ok, 35} and expected(35) { 'true } else { 'false };
+    'false = ordinary('none) == ${'ok, 35};
+    'false = ordinary(${'ok, 35, 0}) == ${'ok, 35};
+    held = pair('ok, 35);
+    'true = ordinary(held) == ${'ok, 35};
+    ${'ok, 35} = held;
+    'ok
+}

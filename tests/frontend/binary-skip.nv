@@ -5,8 +5,25 @@ fn exact(n, <<7:8, _:n/binary>>) { 'ok }
 fn exact(_, _) { 'miss }
 
 fn prefix(n, <<p:n/binary, _/binary>>) { p }
+// Repeated captures compare against the existing binding. Signed bytes
+// and a named tail also keep their original segment behavior.
+fn pinned(n, byte, <<_:n/binary, byte:8, _/binary>>) { 'hit }
+fn pinned(_, _, _) { 'miss }
+fn signed(n, <<_:n/binary, byte:8/signed, _/binary>>) { byte }
+fn tail(n, <<_:n/binary, byte:8, rest/binary>>) { ${byte, rest} }
+fn bound(n, bytes) {
+    <<_:n/binary, byte:8, _/binary>> = bytes;
+    byte
+}
+fn short_binding() { bound(1, "x") }
+
 fn main() {
     bytes = <<7:8, 19:8, 42:8>>;
+    'hit = pinned(1, 19, bytes);
+    'miss = pinned(1, 42, bytes);
+    -1 = signed(0, <<255:8>>);
+    ${19, <<42:8>>} = tail(1, bytes);
+    255 = bound(0, <<255:8>>);
     ${at(0, bytes), at(2, bytes), at(3, bytes), at(4, bytes),
       at(-1, bytes), at('bad, bytes), at(1.0, bytes),
       at(9223372036854775807, bytes), at(0, ""), at(0, 12),

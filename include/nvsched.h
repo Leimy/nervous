@@ -223,6 +223,8 @@ struct NvSched {
 	Along timersleeping;
 	long timerrequest, timerdone, timerready;
 	int timerpid, timerfailed;
+	/* Updated only by this scheduler while executing a compiled loop. */
+	uvlong nativebatches, nativeiterations;
 };
 
 /*

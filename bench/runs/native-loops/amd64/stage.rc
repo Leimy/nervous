@@ -1,0 +1,19 @@
+#!/bin/rc
+rfork e
+~ $sysname limb && ~ $objtype arm64 && test -f .owner || exit scratch
+root=`{pwd}
+live=/usr/dave/work/nervous
+fn pack {
+    tar c mkfile include cmd/nervous/*.c cmd/nervous/*.h cmd/nvport/*.c lib/*.c lib/*.nv examples tests queue man tools/native bench/*.nv bench/*.rc bench/*.c bench/runs/arithmetic-block/checks.nv
+}
+mkdir tree modules generator || exit dirs
+@{cd $live && pack} >src.tar && @{cd tree && tar xf ../src.tar && mk clean} >stage-clean.log >[2=1] || exit snapshot
+@{cd tree && pack} >clean.tar && gzip -c clean.tar >src.tgz || exit archive
+cp $live/input forest.in && cp tree/tools/native/derive.py tree/tools/native/generate.py generator/ || exit input
+h=`{sha1sum forest.in}
+~ $h(1) 175c67530eaec99dc01a07505d768d4e6a7bfb01 || exit fixture
+@{cd tree && mk nervous} >stage-build.log >[2=1] || exit build
+cd tree || exit tree
+rc tools/native/bytecode.rc examples/foggy_forest.nv >../modules/forest.nvb && rc tools/native/bytecode.rc bench/sonar-list.nv >../modules/sonar.nvb && rc tools/native/bytecode.rc tests/process/list_terms.nv >../modules/fair.nvb || exit bytecode
+sha1sum ../modules/*.nvb ../src.tgz
+exit ''

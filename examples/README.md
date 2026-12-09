@@ -181,6 +181,17 @@ Part 2 treats every instruction as an equation and eliminates other names before
 
 [Solution](backup_shovel.nv) · [Sample](../tests/puzzles/shovel.in)
 
+### 2026 Day 8 · Word Pass
+
+Each step appends a reversed slice of the growing string. The solver traces each requested letter back to the seed. Part 1 reads the sample at position 60 and prints `dceacbed`. Part 2 adds `100000000000000` to the one-based start and prints `edebcaac` for the same sample.
+
+```rc
+./nervous -I -O -L lib -r examples/word_pass.nv main <tests/puzzles/word_pass.in
+./nervous -I -O -L lib -r examples/word_pass.nv part2 <tests/puzzles/word_pass.in
+```
+
+Use `<input8` for your own password. [Solution](word_pass.nv) · [Sample](../tests/puzzles/word_pass.in) · [Puzzle](https://adventofcode.com/2026/day/8)
+
 ### 2022 Day 12 · Hill Climbing Algorithm
 
 ```rc

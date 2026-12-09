@@ -1,0 +1,18 @@
+#!/bin/rc
+rfork e
+root=$1
+tmp=$2
+bin=$root/nervous
+src=$root/tests/pattern/tuple-projection.nv
+mkdir $tmp || exit mkdir
+echo '''ok' >$tmp/want
+$bin -c $src >$tmp/projection.nvb || exit compile
+fn check {
+	$bin -p 1 $* main >$tmp/out && cmp $tmp/want $tmp/out || exit projection-result
+}
+check -r $src
+check -X $tmp/projection.nvb
+check -G -r $src
+check -G -X $tmp/projection.nvb
+rm -r $tmp
+echo ok - tuple captures, repeated variables, selective receive and collection

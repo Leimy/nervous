@@ -1,0 +1,48 @@
+# 9front/arm64 limb, 2026-12-08; -p 1 -s -X, ordinary memory limits.
+# Round 0 is warmup. Wall time is the launcher clock truncated to whole milliseconds.
+# Forest part2: input SHA1 175c67530eaec99dc01a07505d768d4e6a7bfb01. Sonar: bench/sonar-list.nv main.
+# round workload executable wall_seconds reductions collections native_batches native_iterations
+0 forest nervous 0.272 36254659 2053 0 0
+0 forest nervous-native 0.037 36254659 1893 35400 831892
+0 sonar nervous 0.121 21460514 1233 0 0
+0 sonar nervous-native 0.008 21460514 59 22406 500079
+1 forest nervous 0.241 36254659 2053 0 0
+1 forest nervous-native 0.036 36254659 1893 35400 831892
+1 sonar nervous 0.121 21460514 1233 0 0
+1 sonar nervous-native 0.008 21460514 59 22406 500079
+2 sonar nervous-native 0.008 21460514 59 22406 500079
+2 sonar nervous 0.122 21460514 1233 0 0
+2 forest nervous-native 0.037 36254659 1893 35400 831892
+2 forest nervous 0.242 36254659 2053 0 0
+3 sonar nervous 0.123 21460514 1233 0 0
+3 sonar nervous-native 0.008 21460514 59 22406 500079
+3 forest nervous 0.245 36254659 2053 0 0
+3 forest nervous-native 0.036 36254659 1893 35400 831892
+4 forest nervous-native 0.037 36254659 1893 35400 831892
+4 forest nervous 0.243 36254659 2053 0 0
+4 sonar nervous-native 0.008 21460514 59 22406 500079
+4 sonar nervous 0.123 21460514 1233 0 0
+5 forest nervous 0.243 36254659 2053 0 0
+5 forest nervous-native 0.037 36254659 1893 35400 831892
+5 sonar nervous 0.123 21460514 1233 0 0
+5 sonar nervous-native 0.008 21460514 59 22406 500079
+6 sonar nervous-native 0.008 21460514 59 22406 500079
+6 sonar nervous 0.123 21460514 1233 0 0
+6 forest nervous-native 0.037 36254659 1893 35400 831892
+6 forest nervous 0.244 36254659 2053 0 0
+7 sonar nervous 0.123 21460514 1233 0 0
+7 sonar nervous-native 0.008 21460514 59 22406 500079
+7 forest nervous 0.244 36254659 2053 0 0
+7 forest nervous-native 0.037 36254659 1893 35400 831892
+8 forest nervous-native 0.037 36254659 1893 35400 831892
+8 forest nervous 0.244 36254659 2053 0 0
+8 sonar nervous-native 0.008 21460514 59 22406 500079
+8 sonar nervous 0.124 21460514 1233 0 0
+9 forest nervous 0.245 36254659 2053 0 0
+9 forest nervous-native 0.037 36254659 1893 35400 831892
+9 sonar nervous 0.124 21460514 1233 0 0
+9 sonar nervous-native 0.008 21460514 59 22406 500079
+10 sonar nervous-native 0.008 21460514 59 22406 500079
+10 sonar nervous 0.123 21460514 1233 0 0
+10 forest nervous-native 0.037 36254659 1893 35400 831892
+10 forest nervous 0.245 36254659 2053 0 0

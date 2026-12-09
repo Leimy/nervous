@@ -1,0 +1,69 @@
+#!/bin/rc
+rfork e
+origin=$1
+~ $sysname zombie && ~ $objtype amd64 && ~ $origin /mnt/term/tmp/nervous-integrated-amd64.* && test -f $origin/.owner || exit endpoint
+w=/tmp/nervous-integrated-amd64-$pid
+mkdir $w && cd $w && echo integrated >.owner && mkdir tree results traced || exit scratch
+echo $w >$origin/zombie-path || exit route
+fn phase {
+    echo $1 >$w/results/phase && echo $1 >$origin/phase || exit phase
+}
+fn selected {
+    # Log the native toolchain invocation, then exec the original compiler/linker.
+    path=($w/traced $path)
+    mk $1 'NATIVEPACK='^$w^/^$2
+}
+fn experiment {
+    phase transfer
+    {echo $sysname $objtype; echo osversion `{cat /dev/osversion}; whatis 6c; whatis 6l} >results/machine
+    for(f in src.tgz forest.in code.tgz) cp $origin/$f $f || exit copy
+    @{cd tree && tar xzf ../src.tgz} && tar xzf code.tgz || exit unpack
+    for(t in 6c 6l){
+        {echo '#!/bin/rc'; echo 'echo '^$t^' $* >[1=2]'; echo 'exec /bin/'^$t^' $*'} >traced/$t && chmod +x traced/$t || exit trace
+    }
+    sha1sum src.tgz forest.in loops.c checks.c bench-native.rc >results/inputs.sha1 || exit checksum
+    nervous_gcstress=0
+    nervous_gcoffload=0
+    nervous_disableloops=0
+    cd tree || exit tree
+    phase stock-build
+    @{mk clean && mk tests} >../results/stock-build.log >[2=1] || exit stock-build
+    sha1sum nervous >../stock.sha1
+    rc tools/native/bytecode.rc examples/foggy_forest.nv >../forest.nvb && rc tools/native/bytecode.rc bench/sonar-list.nv >../sonar.nvb && rc tools/native/bytecode.rc tests/process/list_terms.nv >../fair.nvb || exit bytecode
+    for(m in forest sonar fair) cmp ../$m^.nvb $origin/modules/$m^.nvb || exit image-mismatch
+    sha1sum ../forest.nvb ../sonar.nvb ../fair.nvb >../results/modules.sha1
+    phase native-checks
+    @{selected native-check checks.c} >../results/native-check.log >[2=1] || exit native-check
+    phase native-build
+    @{selected native loops.c} >../results/native-build.log >[2=1] || exit native-build
+    sha1sum nervous >../again.sha1 && cmp ../again.sha1 ../stock.sha1 || exit stock-replaced
+    sha1sum nervous nervous-native >../results/executables.sha1 && file nervous nervous-native >../results/executables.txt || exit binaries
+    rc tests/native/run.rc >../results/two-image-check.log >[2=1] || exit two-image-check
+    phase full-suite
+    @{
+        rfork n
+        bind nervous-native nervous || exit bind
+        cmp nervous nervous-native || exit bound
+        ./nervous -p 1 -s -X ../sonar.nvb main >../results/bound-answer >[2]../results/bound-stats || exit witness
+        rc tests/run.rc
+    } >../results/suite.log >[2=1] || exit suite
+    grep -s '^all nervous regression suites passed$' ../results/suite.log || exit suite-marker
+    phase series-1
+    rc ../bench-native.rc 1 $w/results $w/forest.in $w/forest.nvb $w/sonar.nvb || exit timings1
+    phase series-2
+    rc ../bench-native.rc 2 $w/results $w/forest.in $w/forest.nvb $w/sonar.nvb || exit timings2
+    phase complete
+    echo passed >../results/completion
+}
+@{experiment} >results/protocol.log >[2=1]
+outcome=$status
+if(! ~ $"outcome '') echo $outcome >results/failure
+mkdir $origin/results && cp results/* $origin/results/ || {echo could-not-deliver $w/results; exit copyback}
+if(! ~ $"outcome ''){
+    for(f in *) if(! ~ $f results .owner) rm -r $f || exit prune
+    echo failed $outcome $w/results
+    exit $outcome
+}
+test -f .owner && test -f results/completion && cd /tmp && rm -r $w || exit cleanup
+echo passed zombie amd64
+exit ''

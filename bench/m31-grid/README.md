@@ -29,3 +29,5 @@ The runner builds native timer and diagnostic executables, compiles both solvers
 The [native Erlang comparison](erlang/README.md) measures prepared-grid traversal, bounds and corner checks separately, with refreshed prime and parity controls.
 
 Compiling conjunctions in `if` conditions to direct branches reduced matched Foggy Forest search time by 20.3% on limb. [Compiler change and Erlang control](and-branches/README.md)
+
+Compiling tagged result equality reduced the unchanged Foggy Forest search time by 5.1% on limb. [Compiler optimization and controls](eqpair/README.md)

@@ -12,6 +12,8 @@ From the project root on 9front, build the interpreter with `mk nervous` if need
 
 It prints `51`. Start `./nervous -i` for an interactive actor shell. [REPL walkthrough](milestones/30-repl.md) · [Command manual](man/1/nervous) · [Runnable examples](examples/README.md)
 
+For compute-heavy list traversals, the optional native build precompiles eligible loops in selected modules. [Build and run native loops](tools/native/README.md)
+
 ## Find your way
 
 - **Resume development.** Start with the last verified runs, validation commands, and open work. [Handoff](RESUME.md)

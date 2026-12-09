@@ -1,0 +1,2 @@
+Forest: 1316 trees, 865270 tree pairs, 218181 grid lookups, 1242 squares
+Sonar: 512 readings, 1024 scans, 521216 nonempty scan iterations; sample 7/5, totals 262144/264192

@@ -1,0 +1,621 @@
+ok - CLI environment inherited
+ok - CLI environment absent
+ok - CLI environment bare ring
+ok - CLI environment zero-length
+ok - CLI environment bare ring
+ok - CLI environment quoted-empty
+ok - CLI environment zero
+ok - CLI environment one
+ok - CLI environment explicit-G
+ok - CLI environment empty-G
+ok - CLI environment invalid values name the setting
+all CLI environment tests passed
+ok - basic-ast
+ok - nested-ast
+ok - tuple-leading-body
+ok - bad-token rejected
+ok - bad-pattern rejected
+ok - bad-head rejected
+ok - binary-ast
+ok - bad-binwidth rejected
+ok - bad-binrest rejected
+ok - binary-format
+ok - character-format
+ok - characters
+ok - binary-run
+ok - binary-skip
+ok - binary-short-binding faulted
+ok - binfault-overflow faulted
+ok - binfault-signed faulted
+ok - binfault-badarith faulted
+ok - binfault-notbin faulted
+ok - binfault-toolong faulted
+ok - binfault-negsize faulted
+ok - binfault-trailing faulted
+ok - binfault-limit faulted
+ok - binreject-forward rejected
+ok - binreject-unbound rejected
+ok - binreject-guard rejected
+ok - protocol
+ok - comparison-if
+ok - comparison-if-nonbool faulted
+ok - comparison-if-badorder faulted
+ok - if-and-rhs-scope rejected
+ok - if-and
+ok - if-and-bad_left faulted
+ok - if-and-bad_middle faulted
+ok - if-and-bad_right faulted
+ok - if-and-evaluated_fault faulted
+ok - tagged-result
+ok - arithmetic-loop
+ok - arithmetic-loop-divzero faulted
+ok - arithmetic-loop-remzero faulted
+ok - arithmetic-loop-overflow faulted
+ok - early-exit
+ok - register-calls
+ok - register-call-pattern faulted
+ok - register-call-arity faulted
+ok - register-call-fair
+ok - loop-constants
+ok - loop-constants-arity faulted
+ok - self-tail
+ok - self-tail-arity faulted
+ok - current-format
+ok - match-format
+ok - if-format
+ok - process-format
+ok - timeout-format
+ok - guard-format
+ok - guard-and
+ok - guard-and-body faulted
+ok - comments
+ok - compat-format
+all frontend tests passed
+ok - arithmetic.nvb round trip
+ok - basic.nvb round trip
+ok - binbyteat.nvb round trip
+ok - branch.nvb round trip
+ok - demonitor.nvb round trip
+ok - guard-branch.nvb round trip
+ok - guard-call-after.nvb round trip
+ok - guard-loop.nvb round trip
+ok - guard-sequential.nvb round trip
+ok - guard-skip.nvb round trip
+ok - io.nvb round trip
+ok - monitor.nvb round trip
+ok - order-branch.nvb round trip
+ok - process.nvb round trip
+ok - receive.nvb round trip
+ok - spawn-monitor.nvb round trip
+ok - bad-const-kind rejected
+ok - bad-label rejected
+ok - bad-print-dest rejected
+ok - bad-receive-dest rejected
+ok - bad-receive-retry rejected
+ok - bad-tuple-overflow rejected
+ok - bad-tuple-range rejected
+ok - binbyteat-dest rejected
+ok - binbyteat-offset rejected
+ok - binskip-target rejected
+ok - binskip-uninitialized rejected
+ok - callregs-entry rejected
+ok - callregs-range rejected
+ok - callregs-source rejected
+ok - callregs-tuple rejected
+ok - cons-tail rejected
+ok - demonitor-uninitialized rejected
+ok - eqpair-boxed rejected
+ok - eqpair-tag rejected
+ok - eqpair-uninit rejected
+ok - fallthrough rejected
+ok - guard-call rejected
+ok - guard-cross-region rejected
+ok - guard-demonitor rejected
+ok - guard-exit rejected
+ok - guard-fail-in rejected
+ok - guard-fail-other rejected
+ok - guard-fail-uninitialized rejected
+ok - guard-jump-end rejected
+ok - guard-jump-in rejected
+ok - guard-jump-out rejected
+ok - guard-monitor rejected
+ok - guard-nested rejected
+ok - guard-print rejected
+ok - guard-recv-retry-in rejected
+ok - guard-recvtake rejected
+ok - guard-return rejected
+ok - guard-send rejected
+ok - guard-tailcall rejected
+ok - guard-test-out rejected
+ok - guard-timed-retry-in rejected
+ok - guard-unclosed rejected
+ok - guard-unmatched-end rejected
+ok - guard-unreachable rejected
+ok - join-uninitialized rejected
+ok - listget-index rejected
+ok - loop-entry-uninitialized rejected
+ok - monitor-uninitialized rejected
+ok - order-branch-uninit rejected
+ok - recur-argument rejected
+ok - recur-killed rejected
+ok - recur-range rejected
+ok - testlist-width rejected
+ok - uninitialized rejected
+all bytecode tests passed
+ok - ../bytecode/valid/binbyteat
+ok - return
+ok - call
+ok - tuple
+ok - test
+ok - test
+ok - fail fault
+ok - bad-function fault
+ok - tail-loop fault
+ok - ../bytecode/valid/monitor fault
+ok - ../bytecode/valid/demonitor fault
+ok - ../bytecode/valid/spawn-monitor fault
+ok - print-hostless fault
+ok - eprint-hostless fault
+ok - add
+ok - sub
+ok - mul
+ok - div
+ok - rem
+ok - lt
+ok - le
+ok - gt
+ok - ge
+ok - add-overflow fault
+ok - sub-overflow fault
+ok - mul-overflow fault
+ok - div-overflow fault
+ok - div-zero fault
+ok - badarith fault
+ok - invalid bytecode rejected before execution
+ok - stable trace
+all vm tests passed
+ok - repeated variable equality
+ok - failed repeat rolls back
+ok - exact tuple arity
+ok - late nested failure rolls back
+ok - atom literal
+ok - overlapping clauses preserve source order
+ok - failed clause rolls back before later clause
+ok - different arities dispatch independently
+ok - no clause preserves bindings
+ok - binary construction decode, length-prefix, remainder, and rollback
+ok - binary construction, encoding, range checks, equality and copy
+all pattern tests passed
+ok - parsed repeated tuple pattern
+ok - parsed clauses preserve source order
+ok - send operator precedence and associativity
+ok - source nesting depth is controlled
+ok - operator chain depth is controlled
+ok - binary pattern conversion shape
+ok - binary pattern exact match
+ok - binary pattern rejects trailing bytes
+ok - binary rest segment takes an empty remainder
+ok - binary rest segment takes a nonempty remainder
+ok - binary sized segment reads its count from a variable
+ok - binary width, endian, and signed decoding
+ok - binary integer segment tests a literal
+ok - binary forward size reference is rejected
+ok - binary backward size reference is accepted
+ok - failed match rolls back binary segment bindings
+all parsed pattern tests passed
+ok - primitive pattern lowering
+ok - lowered pattern verifies
+all pattern bytecode tests passed
+ok - asserted binding success
+ok - asserted binding failure
+ok - existing binding pattern tests equality
+ok - match rollback and fallback
+ok - function clause patching excludes clause body
+ok - if lowering, else-less 'ok, and branch-local bindings
+ok - equality operators
+ok - tail calls run in constant frame depth; non-tail calls still bounded
+ok - function clause arity dispatch
+ok - function clauses preserve source order
+ok - function clause failure
+ok - duplicate function rejected
+ok - unresolved call rejected
+ok - unary operators, short-circuit and/or, and boolean strictness
+ok - guards: selection, fault-means-false, type tests, restrictions, negative literal patterns
+ok - register pressure rejected
+ok - source process forms lower to process bytecode
+ok - malformed and reserved process forms rejected
+ok - after clause lowers to recvdeadline/recvwaitdeadline
+ok - out-of-range literal receive timeouts are compile errors
+ok - compiler allocation failure sweep
+all compiled pattern tests passed
+ok - monitor credit, remote wake, bounded exit, generation reuse and fragment balance
+ok - mailbox accounting boundaries and malformed values
+ok - term depth is enforced at copy and comparison, not construction
+ok - receive deadlines arm, expire, lose to queued messages, and reject bad durations
+ok - indexed deadline growth, rearm, removal, reuse, migration, wake ordering and duration limits
+ok - deadline heap growth rolls back, retries and fires on all three insertion paths
+ok - process limit and PID identity
+ok - opaque unique refs
+ok - FIFO and per-sender order
+ok - oldest matching receive preserves unmatched messages
+ok - clause order within candidate
+ok - explicit process lifecycle transitions, deferred and immediate wakes
+ok - dead sends, stale PIDs, and exhausted generations do not alias
+all process core tests passed
+ok - counted loop registers, PC, reductions and faults across quanta 1..32
+ok - resumed multiply and remainder match traced dispatch with forced collection
+ok - reduction exhaustion yields without fault
+ok - call depth exhaustion faults offending execution
+ok - term depth is enforced at the return boundary, not construction
+ok - term depth is enforced at the exit boundary too
+ok - execution resumes across quanta
+ok - numeric branches preserve split quanta and fault cost
+ok - immediate equality preserves visits and quantum boundaries
+ok - early exits preserve registers, faults, visits and reductions at quanta 1..32
+ok - divisor match parity and each incoming visit remainder at quantum boundaries
+ok - frame re-entry matches traced dispatch through GC and yields at quanta 1..32
+ok - tagged pair equality preserves quanta and work ceilings and elides the returned tuple
+ok - indexed byte hit and miss preserve budget, cursor and roots across GC
+ok - binary construction (binalloc + binappint widths)
+ok - binary append (binappend + binappbin)
+ok - binary match (intget + binget + end)
+ok - binary mismatch (fail target, not fault)
+ok - binary faults (badarith, overflow, bad_binary)
+ok - binary remainder (binremget)
+ok - traversal work is charged as reductions and ends the quantum
+ok - work ceiling faults system_limit at exactly max+1 visits
+ok - root return copy is bounded by the work ceiling
+all resumable execution tests passed
+ok - atomic monitored spawn delivers immediate exit before parent resumes and rolls back on refusal
+ok - process opcodes use scheduler host context
+ok - receive bytecode blocks, rescans, preserves, and takes
+ok - receive outcome is independent of quanta one through four
+ok - receive wakeup is safe across quantum boundary
+ok - explicit exit transfers arbitrary term reason
+ok - first-class fault atoms survive child completion and teardown
+ok - root outcomes survive process reaping
+ok - deterministic round-robin quanta
+ok - completion and faults exit processes
+ok - many scheduled processes make progress
+ok - idle scheduler waits for an armed deadline, preserves an unmatched message, and runs the timeout body
+ok - a message queued after a timer wakeup still wins over the timeout body
+ok - equal deadlines wake together instead of one idle step at a time
+ok - a zero duration performs exactly one nonblocking scan
+ok - 'infinity blocks without arming a deadline and is ordinary deadlock, not a timer
+ok - differing deadlines wake in earliest-first order rather than together
+ok - a runtime duration outside the accepted domain faults bad_timeout
+ok - local send checks generation, removes deadline and bypasses global gate
+ok - deadlines wake under continuous runnable load at the next dispatch boundary in both lock modes
+ok - per-owner deadlines complete with real scheduler procs in both lock modes at N=1/2/4
+ok - 127 owner transfers preserve PID, execution heap and queued message
+ok - remote wake between idle commit and semaphore wait resumes receiver in both lock modes
+ok - interrupt with an armed deadline joins the timer helper
+ok - send first, global lock: one enqueue, no timer index, matching message taken
+ok - timer first, global lock: one enqueue, no timer index, matching message taken
+ok - send first, sharded lock: one enqueue, no timer index, matching message taken
+ok - timer first, sharded lock: one enqueue, no timer index, matching message taken
+ok - local dispatch progresses with machine gate and another shard held
+ok - global/sharded blocking locks preserve results and reap at N=1/2/4
+all scheduler tests passed
+ok - print consumes one ordinary reduction and changes no scheduling behavior
+all io scheduling tests passed
+ok - D071: branchy source guards and post-guard calls survive single-instruction quanta
+ok - D060: a receive guard skips non-selecting and faulting candidates, leaving them queued, and selects a later one
+ok - R2-F15: slot reuse and exit both clear a stale armed deadline
+ok - R2: a stale deadline from a matched timed receive is cleared before a later plain receive blocks
+ok - R2: a message appended while a scan is mid-flight is found by that scan's recvnext
+ok - R2: a copied message survives immediate sender exit and reaping with no aliasing
+ok - R2: a process spawned into the lowest free slot joins the run queue tail and is dispatched within one round; an earlier exit does not disturb queue order
+ok - tiny: maxprocess=2 boundary and slot reuse
+ok - tiny: mailbox exact-boundary accounting is stable across 1000 cycles
+ok - tiny: maxframe=2 allows exactly one call before faulting
+ok - tiny: send-time term-depth ceiling (limits.maxtermdepth) is exact and distinct from the construction ceiling
+all R2 regression tests passed
+ok - 20 timer lifecycles: earlier rearm, cancellation, expiry before park, prompt join and PID retirement
+ok - floating arithmetic, patterns, GC, messages and wire encoding
+ok - GC preserves kinds, empty tuples and sharing; reclaims garbage repeatedly
+ok - GC merges adopted fragments but leaves queued storage and host metadata alone
+ok - GC traverses deep and wide shared graphs iteratively and retains space capacity
+ok - GC budget, overflow and malformed-object failures preserve roots and ownership
+ok - GC scans every active frame, skips metadata and inactive slots, and resumes unchanged
+ok - explicit GC at every instruction preserves guard state and fault transfer
+ok - small GC scratch promotes safely, descriptors are reused, and deep frame views fall back
+all memory collector tests passed
+ok - geometric table growth and free hints preserve limits, retirement, queues and mailboxes
+ok - injected collection failure retains out_of_memory after teardown
+ok - allocation requests are atomic and charge call/tail-call stack capacity exactly
+ok - collection exhaustion inside a guard is a charged clause failure, not process exit
+ok - receive reservation preserves queued candidates until one successful adoption
+ok - an idle waiting process gives back garbage without executing or spinning
+ok - a spawn argument copy too big for the child's own maxheap faults the spawner with system_limit and frees everything
+ok - a fixed live set churning garbage keeps heap capacity constant across at least 20 collections
+ok - automatic GC bounds a message/ref/boxed-arithmetic loop across stress and quanta
+all automatic inline collector tests passed
+ok - collector wake survives idle commit with 1 scheduler(s)
+ok - collector wake survives idle commit with 2 scheduler(s)
+ok - send during off-process collection, diagnostics skip it honestly, and the scheduler never reports idle while a collector is outstanding
+ok - a deadline fires for an unrelated process while another process's collector remains outstanding and held
+ok - deadline wakes its collecting owner once, dispatch waits for GC, queued message wins
+ok - nvschedfree drains an outstanding off-process collector before freeing runtime memory
+ok - every runnable process collecting at once still makes progress, never idle, and finishes correctly
+ok - the idle sweep caps off-process launches per pass, still collects every eligible waiter, and every process finishes
+ok - a waiting process's off-process collection is folded even though it never reaches the run queue, and deadlock is still reported once nothing is outstanding
+ok - a false idle report is not possible when every runnable process's collector completes in the same step it was found undispatchable (D074 amendment regression)
+ok - gcoffload=0 never launches a collector, even under repeated gcstress-forced collection
+all off-process lifecycle tests passed
+ok - scheduler-backed source execution and Ref-correlated RPC
+ok - tail-recursive sieve runs in constant frame depth
+ok - token ring message passing
+ok - tuple captures, repeated variables, selective receive and collection
+ok - duplex pipe request and reply, source and saved bytecode, combined services and fd validation
+post...
+ok - published duplex peer returned pong and its disposable srv was released
+post...
+ok - hello9p mounted, exercised, unmounted and released its srv
+B mounted, read 0, wrote add 1 and read 1 while A held 15/30 bytes of Twrite
+B read 11 after A finished add 10, and stayed mounted across A's disconnect and six replacement sessions
+ok - supervised 9P sessions on independent TCP connections
+four clients stalled at 15/30 bytes; fifth mounted at 2000 ms, four sockets closed by 2000 ms; counter 0 -> 1, still readable after idle
+ok - whole-frame timeout frees all four 9P session slots
+fifth mount refused at 3000 ms (EOF receiving fversion reply); all four idle mounts read 1; after one unmount the retry wrote 2
+ok - bounded admission preserves four idle mounts
+/bin/mount: mount six: EOF receiving fversion reply
+/bin/mount: mount seven: EOF receiving fversion reply
+concurrent mount six returned at 0 ms: alarm 2702315: mount 2702320: mount
+concurrent mount seven returned at 0 ms: alarm 2702316: mount 2702322: mount
+/bin/mount: alarm
+concurrent mount five returned at 1496 ms: alarm 2702314: alarm
+four idle mounts read 1; fresh bounded retry wrote 2; all abandoned mount points stayed empty
+ok - concurrent mounts bounded from dial through attach
+sixth and seventh mounts refused by 0/0 ms (EOF receiving fversion reply; EOF receiving fversion reply); fifth mounted 0 ms after release and updated the shared counter
+ok - server rejects overflow and promotes the waiting mount
+post...
+post...
+post...
+post...
+ok - counter9p mounted, exercised, unmounted and released its srv
+post...
+post...
+post...
+post...
+post...
+sending op 17:4 add 1
+ok - counter9p mounted, exercised, unmounted and released its srv
+ok - client restarted after a lost reply, replayed its pending write and advanced once
+post...
+post...
+post...
+post...
+post...
+post...
+ok - both endpoints restarted before resume, one increment and unchanged journal
+post...
+post...
+post...
+post...
+post...
+post...
+ok - lost retirement reply, both sides restarted, sequence 2 applied once
+post...
+post...
+post...
+post...
+post...
+post...
+post...
+post...
+post...
+post...
+post...
+post...
+post...
+post...
+post...
+post...
+post...
+post...
+ok - lost counter reply, live checkpoint, restart, client-scoped retirement, durable live and retired receipts, interrupted checkpoint and torn append recovery
+ok - formatted binaries, integer limits, format errors and exact stdout bytes
+ok - list construction, patterns, GC, mailbox delivery, fairness and traversal limits
+ok - both byte grid lookups, unsigned bytes, row maps, bounds and short backing binaries
+ok - pull-based reader, owner exit during read, sticky EOF and errors, 16 KiB line
+ok - dusty shed formatted answers from source and bytecode
+ok - sonar sample from source and bytecode, line boundaries, signed decimals and persistent integer maps
+ok - hill climbing 31/29 from source and bytecode, unreachable start, byte grid and FIFO order
+ok - Farmland part 2: 32/33/55/103 and a program spanning two reads, source and saved bytecode
+ok - byte parsers, Password Philosophy 2/1, Fulminating Farmland 16/11/30/35 from source and saved bytecode
+ok - Foggy Forest, all 10 aligned and 8 any-angle samples from source and saved bytecode
+ok - Perilous Pier parts 1 and 2 from source and saved bytecode
+ok - Rhythmic Factory parts 1 and 2 from source and saved bytecode
+ok - Obscured Airfield parts 1 and 2 from source and saved bytecode
+ok - backup shovel sample and formatted coordinates from source and saved bytecode
+ok - barrel coordinates from shared midpoint constraints, source and saved bytecode
+ok - Word Pass parts 1 and 2, seed boundary and maximum position from source and saved bytecode
+'ok
+'ok
+ok - M29 queue publication, worker outcomes, transport loss and restart
+ok - REPL module, persistent worker, bindings and mailbox rollback
+ok - message read binary, peer progressed, helper joined
+ok - message read EOF, peer progressed, helper joined
+ok - message read error, peer progressed, helper joined
+ok - native reply capacity refused before consuming stdin
+ok - device late -r N=1
+ok - device late -X N=1
+ok - device closing -r N=1
+ok - device late_timeout -r N=1
+ok - device contention -r N=1
+ok - device abandon -r N=1
+ok - device blocked -r N=1
+ok - device late -r N=2
+ok - device late -X N=2
+ok - device closing -r N=2
+ok - device late_timeout -r N=2
+ok - device contention -r N=2
+ok - device abandon -r N=2
+ok - device blocked -r N=2
+ok - device late -r N=4
+ok - device late -X N=4
+ok - device closing -r N=4
+ok - device late_timeout -r N=4
+ok - device contention -r N=4
+ok - device abandon -r N=4
+ok - device blocked -r N=4
+ok - stdout -r N=1 peer progress, bytes and count
+ok - stdout -X N=1 peer progress, bytes and count
+ok - stdout -r N=1 close during write
+ok - stdout -r N=1 DEL during write
+ok - stdout -r N=1 closed pipe error
+ok - stdout -r N=2 peer progress, bytes and count
+ok - stdout -X N=2 peer progress, bytes and count
+ok - stdout -r N=2 close during write
+ok - stdout -r N=2 DEL during write
+ok - stdout -r N=2 closed pipe error
+ok - stdout -r N=4 peer progress, bytes and count
+ok - stdout -X N=4 peer progress, bytes and count
+ok - stdout -r N=4 close during write
+ok - stdout -r N=4 DEL during write
+ok - stdout -r N=4 closed pipe error
+ok - stdout -r N=1 short count without retry
+ok - files -r schedulers 1
+ok - files -X schedulers 1
+ok - files -r schedulers 2
+ok - files -X schedulers 2
+ok - files -r schedulers 4
+ok - files -X schedulers 4
+ok - network -r schedulers 1
+ok - network -X schedulers 1
+ok - network -r schedulers 2
+ok - network -X schedulers 2
+ok - network -r schedulers 4
+ok - network -X schedulers 4
+ok - DEL joined blocked accept helper 2705442
+ok - device blockedaccept -r N=1
+ok - device blockedaccept -r N=2
+ok - device blockedaccept -r N=4
+ok - module scope, exports, transitive imports, cycle and saved bytecode
+ok - external C port, concurrent clients, split frame, EOF and driver status
+ok - DEL during a pending packet reaped the C driver
+ok - actor-opened ports, final packet and Ref-correlated exit -r schedulers 1
+ok - actor-opened ports, final packet and Ref-correlated exit -X schedulers 1
+ok - driver gone while VM remains live after owner exit, schedulers 1
+ok - actor-opened ports, final packet and Ref-correlated exit -r schedulers 2
+ok - actor-opened ports, final packet and Ref-correlated exit -X schedulers 2
+ok - driver gone while VM remains live after owner exit, schedulers 2
+ok - actor-opened ports, final packet and Ref-correlated exit -r schedulers 4
+ok - actor-opened ports, final packet and Ref-correlated exit -X schedulers 4
+ok - driver gone while VM remains live after owner exit, schedulers 4
+ok - eight simultaneous drivers, rejected ninth open, and slot reuse
+ok - DEL joined the dynamically launched driver during a blocked packet
+ok - strings, unsolicited events, supervised recovery and exact journal -r schedulers 1
+ok - strings, unsolicited events, supervised recovery and exact journal -X schedulers 1
+ok - strings, unsolicited events, supervised recovery and exact journal -r schedulers 2
+ok - strings, unsolicited events, supervised recovery and exact journal -X schedulers 2
+ok - strings, unsolicited events, supervised recovery and exact journal -r schedulers 4
+ok - strings, unsolicited events, supervised recovery and exact journal -X schedulers 4
+ok - event service deadlines, recovery and exhausted restart budget, schedulers 1
+ok - event during blocked call and fresh event identity after restart, schedulers 1
+ok - cooperative close and cancellation of a recorded blocked call, schedulers 1
+ok - event service deadlines, recovery and exhausted restart budget, schedulers 2
+ok - event during blocked call and fresh event identity after restart, schedulers 2
+ok - cooperative close and cancellation of a recorded blocked call, schedulers 2
+ok - event service deadlines, recovery and exhausted restart budget, schedulers 4
+ok - event during blocked call and fresh event identity after restart, schedulers 4
+ok - cooperative close and cancellation of a recorded blocked call, schedulers 4
+ok - DEL during concurrent event and packet reads reaped the driver
+'channel_isolated
+'pair_ready
+'counter_progress
+'actor_down
+'counter_down
+'logger_ok
+'cut_ready
+'client_ok
+scheduler: interrupted
+two services shared one established connection; the logger survived the counter exit
+ok - inherited node stream, two actors, monitor shutdown and peer name checks
+ok - counter fault, single journal entry, sibling state, same counter alive after TCP cut, restart limit and joined children
+simultaneous pending dials converged; both peers used the surviving a-to-b transport
+${'resolving, <<106, 111, 98, 115, 64, 122, 111, 109, 98, 105, 101>>}
+'connected
+'mapper_independent
+'rediscovered
+'name_free
+'new_incarnation
+scheduler: interrupted
+counter survived disconnect, target exit was reported, stale PID rejected on same-address VM restart
+A got one error and one journal entry; B stayed connected; C joined original listener; maximum frame passed
+DEL during accepted request: driver 2707076 and all 12 observed VM processes gone (11 outside scheduler note group)
+ok - supervised TCP server main -r schedulers 1
+stalled driver 2707098 gone; A got one error, B recovered, C connected, journal b
+ok - supervised TCP server timed -r schedulers 1
+three stalled sockets closed, three original data workers gone at 2600 ms, active and fifth clients served; driver 2707126 journal abcdhhhqkvm
+ok - supervised TCP server frames -r schedulers 1
+A got one error and one journal entry; B stayed connected; C joined original listener; maximum frame passed
+DEL during accepted request: driver 2707157 and all 12 observed VM processes gone (11 outside scheduler note group)
+ok - supervised TCP server main -X schedulers 1
+stalled driver 2707180 gone; A got one error, B recovered, C connected, journal b
+ok - supervised TCP server timed -X schedulers 1
+three stalled sockets closed, three original data workers gone at 2600 ms, active and fifth clients served; driver 2707207 journal abcdhhhqkvm
+ok - supervised TCP server frames -X schedulers 1
+A got one error and one journal entry; B stayed connected; C joined original listener; maximum frame passed
+DEL during accepted request: driver 2707240 and all 13 observed VM processes gone (11 outside scheduler note group)
+ok - supervised TCP server main -r schedulers 2
+stalled driver 2707265 gone; A got one error, B recovered, C connected, journal b
+ok - supervised TCP server timed -r schedulers 2
+three stalled sockets closed, three original data workers gone at 2600 ms, active and fifth clients served; driver 2707293 journal abcdhhhqkvm
+ok - supervised TCP server frames -r schedulers 2
+A got one error and one journal entry; B stayed connected; C joined original listener; maximum frame passed
+DEL during accepted request: driver 2707326 and all 13 observed VM processes gone (11 outside scheduler note group)
+ok - supervised TCP server main -X schedulers 2
+stalled driver 2707349 gone; A got one error, B recovered, C connected, journal b
+ok - supervised TCP server timed -X schedulers 2
+three stalled sockets closed, three original data workers gone at 2600 ms, active and fifth clients served; driver 2707377 journal abcdhhhqkvm
+ok - supervised TCP server frames -X schedulers 2
+A got one error and one journal entry; B stayed connected; C joined original listener; maximum frame passed
+DEL during accepted request: driver 2707414 and all 15 observed VM processes gone (11 outside scheduler note group)
+ok - supervised TCP server main -r schedulers 4
+stalled driver 2707439 gone; A got one error, B recovered, C connected, journal b
+ok - supervised TCP server timed -r schedulers 4
+three stalled sockets closed, three original data workers gone at 2600 ms, active and fifth clients served; driver 2707470 journal abcdhhhqkvm
+ok - supervised TCP server frames -r schedulers 4
+A got one error and one journal entry; B stayed connected; C joined original listener; maximum frame passed
+DEL during accepted request: driver 2707507 and all 15 observed VM processes gone (11 outside scheduler note group)
+ok - supervised TCP server main -X schedulers 4
+stalled driver 2707533 gone; A got one error, B recovered, C connected, journal b
+ok - supervised TCP server timed -X schedulers 4
+three stalled sockets closed, three original data workers gone at 2600 ms, active and fifth clients served; driver 2707565 journal abcdhhhqkvm
+ok - supervised TCP server frames -X schedulers 4
+ok - prime pool source normal counted 25 in five chunks
+ok - prime pool source interrupt counted 25 in five chunks
+ok - prime pool source later counted 25 in five chunks
+ok - prime pool source timeout counted 25 in five chunks
+ok - configured pool source three returned 168 with exact range accounting
+ok - configured pool source two-loss returned 25 with exact range accounting
+ok - configured pool source eight returned 168 with exact range accounting
+ok - prime pool saved normal counted 25 in five chunks
+ok - prime pool saved interrupt counted 25 in five chunks
+ok - prime pool saved later counted 25 in five chunks
+ok - configured pool saved three returned 168 with exact range accounting
+ok - configured pool saved two-loss returned 25 with exact range accounting
+ok - configured pool saved eight returned 168 with exact range accounting
+ok - source CLI fault, exit, and deadlock diagnostics
+ok - print/eprint visible output, term-kind rendering, and dispatch-order guarantee
+ok - eprint writes to stderr while stdout carries only the root report
+ok - source CLI io_error fault on a closed host output stream
+ok - child handles DEL after join and free without invoking shared handler
+ok - done / run entry: handler=interrupt final=interrupt expected=interrupt sleep-credit=1 err=interrupted
+ok - plain and interruptible machine reuse
+ok - done / before publication: handler=interrupt final=interrupt expected=interrupt sleep-credit=1 err=interrupted
+ok - done / after publication: handler=done final=done expected=done sleep-credit=1 err=
+ok - idle / before publication: handler=interrupt final=interrupt expected=interrupt sleep-credit=1 err=interrupted
+ok - idle / after publication: handler=idle final=idle expected=idle sleep-credit=1 err=
+ok - error / before publication: handler=interrupt final=interrupt expected=interrupt sleep-credit=1 err=interrupted
+ok - error / after publication: handler=error final=error expected=error sleep-credit=1 err=runnable process has no execution state
+ok - interrupt / before credit drain: handler=interrupt final=interrupt expected=interrupt sleep-credit=1 err=interrupted
+ok - DEL interrupts four schedulers with GC offload and leaves no process group members
+ok - exitstorm N=1 accepted=508 dropped=19496 backlog=404 allocated=514 freed=514 queued=0 adopted=0 outstanding=0
+ok - exitstorm N=2 accepted=292 dropped=19712 backlog=188 allocated=298 freed=298 queued=0 adopted=0 outstanding=0
+ok - exitstorm N=4 accepted=1001 dropped=19003 backlog=897 allocated=1007 freed=1007 queued=0 adopted=0 outstanding=0
+ok - multicore: per-sender order, PID stability across steals, and exit under a send storm at -p 1/2/4
+ok - fault and exit diagnostics and child fault isolation at 1, 2 and 4 schedulers
+all nervous regression suites passed

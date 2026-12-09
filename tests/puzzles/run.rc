@@ -19,6 +19,12 @@ $bin -I -X $tmp/sonar.nvb main <$tmp/long >$tmp/out &&
 echo '''ok' >$tmp/want
 $bin -L $root/lib -r $root/tests/puzzles/helpers.nv main >$tmp/out &&
     cmp $tmp/want $tmp/out || exit puzzle-helpers
+$bin -L $root/lib -c $root/tests/puzzles/grid-lookup.nv >$tmp/grid-lookup.nvb || exit grid-lookup-compile
+$bin -L $root/lib -r $root/tests/puzzles/grid-lookup.nv main >$tmp/out &&
+    cmp $tmp/want $tmp/out || exit grid-lookup-source
+$bin -X $tmp/grid-lookup.nvb main >$tmp/out &&
+    cmp $tmp/want $tmp/out || exit grid-lookup-bytecode
+echo ok - both byte grid lookups, unsigned bytes, row maps, bounds and short backing binaries
 # Fill exactly 64 chunks, then split a CRLF across the next read boundary.
 awk 'BEGIN{for(i=0;i<64;i++)for(j=0;j<256;j++)printf "%c",65+i%26; printf "\n"; for(j=0;j<254;j++)printf "x"; printf "\r\ntail"}' >$tmp/buffered.in
 $bin -L $root/lib -c $root/tests/puzzles/buffered.nv >$tmp/buffered.nvb || exit buffer-compile
@@ -181,4 +187,27 @@ for(mode in source bytecode){
 echo ok - backup shovel sample and formatted coordinates from source and saved bytecode
 check_sample backup_shovel $tmp/shovel.nvb $root/tests/puzzles/barrel.in '${4, 10}' part2 || exit $status
 echo ok - barrel coordinates from shared midpoint constraints, source and saved bytecode
+$bin -L $root/lib -c $root/examples/word_pass.nv >$tmp/word_pass.nvb || exit word-pass-compile
+# Cross from the seed into both of the first two appended blocks.
+echo 'Seed: abcde
+Password start: 4
+Password length: 5' >$tmp/word_pass_edge.in
+# The last requested letter is at the maximum signed 64-bit position.
+echo 'Seed: abcde
+Password start: 9223372036854775800
+Password length: 8' >$tmp/word_pass_max.in
+fn check_word_pass {
+    echo $2 >$tmp/want
+    $bin -I -O $args $3 <$1 >$tmp/out >[2]$tmp/result &&
+        cmp $tmp/want $tmp/out && cmp $tmp/status $tmp/result
+}
+for(mode in source bytecode){
+    if(~ $mode source) args=(-L $root/lib -r $root/examples/word_pass.nv)
+    if not args=(-X $tmp/word_pass.nvb)
+    check_word_pass $root/tests/puzzles/word_pass.in dceacbed main || exit word-pass-sample-$mode
+    check_word_pass $root/tests/puzzles/word_pass.in edebcaac part2 || exit word-pass-part2-$mode
+    check_word_pass $tmp/word_pass_edge.in deacb main || exit word-pass-edge-$mode
+    check_word_pass $tmp/word_pass_max.in eaccdeac main || exit word-pass-max-$mode
+}
+echo ok - Word Pass parts 1 and 2, seed boundary and maximum position from source and saved bytecode
 exit ''

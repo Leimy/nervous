@@ -16,7 +16,7 @@ static char *opnames[] = {
 	"binalloc", "binappint", "binappbin", "binappend",
 	"bintestbinary", "binintget", "binbinget", "binremget", "binend", "monitor", "spawn_monitor", "demonitor", "recur", "testfloat", "floatbits", "bitsfloat",
 	"testlt", "testle", "testgt", "testge", "binjoin", "callregs", "binskip",
-	"listnil", "cons", "testlist", "listget",
+	"listnil", "cons", "testlist", "listget", "eqpair", "binbyteat",
 };
 
 int
@@ -68,7 +68,7 @@ putinsn(Biobuf *b, int pc, NvInsn *i)
 			Bprint(b, " %d", i->b);
 		break;
 	case Otestlt: case Otestle: case Otestgt: case Otestge:
-	case Ocons: case Otestlist: case Olistget:
+	case Oeqpair: case Ocons: case Otestlist: case Olistget:
 	case Otuple: case Ocall: case Otestatom: case Otestint: case Otestfloat:
 	case Osend: case Ospawn: case Ospawnmonitor: case Oistype:
 		Bprint(b, " %d %d %d", i->a, i->b, i->c);
@@ -76,7 +76,7 @@ putinsn(Biobuf *b, int pc, NvInsn *i)
 	case Obinjoin: case Ofloatbits: case Obitsfloat: case Orecur: case Otailcall: case Orecvbegin: case Orecvnext: case Odemonitor: case Omonitor: case Oprint: case Oeprint:
 		Bprint(b, " %d %d", i->a, i->b);
 		break;
-	case Ocallregs: case Obinappint: case Obinappbin:
+	case Obinbyteat: case Ocallregs: case Obinappint: case Obinappbin:
 		Bprint(b, " %d %d %d %d", i->a, i->b, i->c, i->d);
 		break;
 	case Obinappend: case Obinintget: case Obinbinget:

@@ -28,3 +28,7 @@
 /tests/io/countercut
 /tests/io/ninepsessions
 /tests/io/tcpprobe
+
+/nervous-native
+/.native-build-*
+/.nervous-native-*

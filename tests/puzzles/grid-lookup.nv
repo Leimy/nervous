@@ -1,0 +1,49 @@
+import bytegrid;
+
+fn row(end, end, bytes) { bytes }
+fn row(n, end, bytes) { row(n + 1, end, <<bytes/binary, n:8>>) }
+
+fn grids(256, bytes, mapped) { ${${16, 16, bytes}, mapped} }
+fn grids(n, bytes, mapped) {
+    next = row(n, n + 16, "");
+    ${'ok, rows} = bytegrid.add_row(mapped, next);
+    grids(n + 16, <<bytes/binary, next/binary>>, rows)
+}
+
+fn check(_, 256) { 'ok }
+fn check(grid, n) {
+    ${'ok, n} = bytegrid.get(grid, n);
+    ${'ok, n} = bytegrid.get(grid, n % 16, n / 16);
+    check(grid, n + 1)
+}
+
+fn outside(grid) {
+    'none = bytegrid.get(grid, 16, 0);
+    'none = bytegrid.get(grid, 0, 16);
+    'none = bytegrid.get(grid, -1, 0);
+    'none = bytegrid.get(grid, 0, -1);
+    'none = bytegrid.get(grid, 0.0, 0);
+    'none = bytegrid.get(grid, 0, 'bad);
+    'none = bytegrid.get(grid, 256);
+    'none = bytegrid.get(grid, -1);
+    'none = bytegrid.get(grid, 1.0);
+    'none = bytegrid.get(grid, 9223372036854775807);
+    'ok
+}
+
+fn short_xy() { bytegrid.get(${2, 1, "x"}, 1, 0) }
+fn short_cell() { bytegrid.get(${2, 1, "x"}, 1) }
+fn failed(${pid, watch}) {
+    receive { ${'down, watch, pid, kind, reason} => ${kind, reason} }
+}
+
+fn main() {
+    ${flat, mapped} = grids(0, "", bytegrid.new());
+    'ok = check(flat, 0);
+    'ok = check(mapped, 0);
+    'ok = outside(flat);
+    'ok = outside(mapped);
+    ${'fault, 'match_fail} = failed(spawn_monitor short_xy());
+    ${'fault, 'match_fail} = failed(spawn_monitor short_cell());
+    'ok
+}

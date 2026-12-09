@@ -1,0 +1,24 @@
+#!/bin/rc
+# Run in scratch with the timer, flattened forest.bin, grid.in and both saved modules.
+rfork e
+b=$1
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+arms=(before after)
+modes=(prepared input)
+if(~ `{echo $b % 2 | bc} 0) arms=(after before)
+if(~ `{echo $b % 4 | bc} 2 3) modes=(input prepared)
+for(mode in $modes)for(arm in $arms){
+    switch($mode){
+    case prepared
+        ./timer -p 1 -s -X $arm.nvb forest @forest 141 141 0 0 '''end' 0 >out >[2]stats || exit run
+    case input
+        ./timer -p 1 -s -I -X $arm.nvb part2 <grid.in >out >[2]stats || exit run
+    }
+    ~ `{cat out} 1242 || exit answer
+    metrics=`{awk '/^elapsed /{ns=$2} /^stats: dispatches /{r=$5} /^stats: GC /{g=$3;f=$5}
+        END{if(ns>0 && r>0 && g!="" && f==0)print ns,r,g}' stats}
+    ~ $#metrics 3 || exit metrics
+    echo $b $mode $arm $metrics 1242
+}

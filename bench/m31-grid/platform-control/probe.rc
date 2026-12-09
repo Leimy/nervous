@@ -1,0 +1,35 @@
+#!/bin/rc
+rfork e
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+fn block {
+    b=$1
+    shift
+    for(f in $*){
+        ./timer -p 1 -s -X $f.nvb prepared @forest >out >[2]stats || exit timer
+        ~ `{cat out} 1242 || exit answer
+        m=`{awk '/^elapsed /{ns=$2} /^stats: dispatches /{r=$5} /^stats: GC /{g=$3;fail=$5} END{if(ns>0 && r>0 && g!="" && fail==0)print ns,r,g}' stats}
+        ~ $#m 3 || exit stats
+        echo $b $f $m 1242
+    }
+}
+block 0 height tagged predicate || exit block
+block 1 height tagged predicate || exit block
+block 2 predicate height tagged || exit block
+block 3 tagged height predicate || exit block
+block 4 tagged predicate height || exit block
+block 5 tagged predicate height || exit block
+block 6 predicate height tagged || exit block
+block 7 height predicate tagged || exit block
+block 8 predicate tagged height || exit block
+block 9 height tagged predicate || exit block
+block 10 height predicate tagged || exit block
+block 11 predicate tagged height || exit block
+block 12 tagged height predicate || exit block
+block 13 height predicate tagged || exit block
+block 14 tagged predicate height || exit block
+block 15 predicate tagged height || exit block
+block 16 predicate height tagged || exit block
+block 17 height tagged predicate || exit block
+block 18 tagged height predicate || exit block

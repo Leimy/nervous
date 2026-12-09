@@ -1,0 +1,5 @@
+# Repeat the OTP controls on another arm64 macOS system
+
+Use the same OTP 29.1.2 installation on both sides. The original prepared kit contains the compiled benchmark modules and personal grid. To rebuild the kit, follow the parent report's three source links, generate the four .erl stages with `make_stages.py` from the forest directory, and compile them together with `native_runner.erl`, `bursts.erl` and `frame_bench.erl`. Put the .beam files, private forest.bin, the burst driver's run.py and summary.py and the files here in one directory. Copy the same kit to each system. The measured Mac used macOS 27.2.1 on an M5 with ten hardware CPUs. Give the guest at least four vCPUs and record its allocation.
+
+Run `./run-mac.sh guest` from the kit. Then run `python3 verify.py guest` to compare hashes of the BEAM executable, the modules and the grid against the recorded host. If building a fresh native/guest pair, take native.sha256 from that pair's native run. Run the two machines' trials sequentially and alternate which goes first across repetitions.

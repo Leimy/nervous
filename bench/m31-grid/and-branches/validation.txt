@@ -1,0 +1,11 @@
+ok - if-and-rhs-scope rejected
+ok - if-and
+ok - if-and-bad_left faulted
+ok - if-and-bad_middle faulted
+ok - if-and-bad_right faulted
+ok - if-and-evaluated_fault faulted
+all frontend tests passed
+all nervous regression suites passed
+Working-tree build: all nervous regression suites passed with the final fixtures.
+Saved if-and fixture passed under forced inline and offloaded GC.
+Working-tree Foggy Forest returned 327 and 1242; its compiled module matched after.nvb byte for byte.

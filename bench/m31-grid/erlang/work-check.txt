@@ -1,0 +1,1 @@
+trees 1316 pairs 865270 lookups 218181 squares 1242

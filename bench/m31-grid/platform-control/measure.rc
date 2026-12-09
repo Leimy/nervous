@@ -1,0 +1,41 @@
+#!/bin/rc
+rfork e
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+fn block {
+    b=$1
+    shift
+    for(f in $*){
+        ./timer -p 1 -s -X $f.nvb prepared @forest >out >[2]stats || exit timer
+        ~ `{cat out} 1242 || exit answer
+        m=`{awk '/^elapsed /{ns=$2} /^stats: dispatches /{r=$5} /^stats: GC /{g=$3;fail=$5} END{if(ns>0 && r>0 && g!="" && fail==0)print ns,r,g}' stats}
+        ~ $#m 3 || exit stats
+        echo $b $f $m 1242
+    }
+}
+block 0 stock height pattern both || exit block
+block 1 stock both height pattern || exit block
+block 2 stock pattern both height || exit block
+block 3 stock height both pattern || exit block
+block 4 height stock pattern both || exit block
+block 5 stock height pattern both || exit block
+block 6 height both pattern stock || exit block
+block 7 stock pattern height both || exit block
+block 8 pattern stock both height || exit block
+block 9 both height pattern stock || exit block
+block 10 pattern stock height both || exit block
+block 11 pattern height stock both || exit block
+block 12 both pattern height stock || exit block
+block 13 both stock pattern height || exit block
+block 14 height pattern both stock || exit block
+block 15 height both stock pattern || exit block
+block 16 both pattern stock height || exit block
+block 17 pattern both stock height || exit block
+block 18 pattern both height stock || exit block
+block 19 pattern height both stock || exit block
+block 20 height pattern stock both || exit block
+block 21 height stock both pattern || exit block
+block 22 both height stock pattern || exit block
+block 23 stock both pattern height || exit block
+block 24 both stock height pattern || exit block

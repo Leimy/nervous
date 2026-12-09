@@ -1,0 +1,2 @@
+nervous:        amd64 plan 9 executable
+nervous-native: amd64 plan 9 executable

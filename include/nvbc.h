@@ -106,6 +106,8 @@ enum {
 	Ocallregs, /* dst, function constant, first argument register, count */
 	Obinskip, /* a=size register, b=mismatch target; advance without extracting */
 	Olistnil, Ocons, Otestlist, Olistget,
+	Oeqpair, /* replace a with a == {atom constant b, small integer constant c} */
+	Obinbyteat, /* a=dst b=binary c=byte offset d=mismatch target */
 	Nopcode,
 };
 
@@ -122,6 +124,7 @@ enum {
 	LoopAccumulate,
 	LoopDivisorSearch,
 	LoopSquareSearch,
+	LoopNative,
 };
 
 typedef struct NvLoop NvLoop;

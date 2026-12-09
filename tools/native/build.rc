@@ -1,0 +1,48 @@
+#!/bin/rc
+# Called by mk with the platform compiler, linker and ordinary object list.
+rfork e
+if(! ~ $objtype amd64 arm64){ echo 'native loops support arm64 and amd64' >[1=2]; exit arch }
+if(~ $#NATIVESRC 0 && ~ $#NATIVEPACK 0){
+    echo 'mk native requires NATIVESRC (module paths) or NATIVEPACK (generated C)' >[1=2]
+    exit usage
+}
+if(! ~ $#NATIVESRC 0 && ! ~ $#NATIVEPACK 0){ echo 'select NATIVESRC or NATIVEPACK' >[1=2]; exit usage }
+if(! ~ $#NATIVEPACK 0 1){ echo 'NATIVEPACK takes one generated C file' >[1=2]; exit usage }
+checks=$*
+work=.native-build-$pid
+exe=.nervous-native-$pid
+mkdir $work || exit scratch
+fn build {
+    pack=$NATIVEPACK
+    if(! ~ $#NATIVESRC 0){
+        images=()
+        for(source in $NATIVESRC){
+            image=$work/m^$#images^.nvb
+            rc tools/native/bytecode.rc $source >$image || exit bytecode
+            images=($images $image)
+        }
+        pack=$work/loops.c
+        $NATIVEPYTHON tools/native/generate.py -o $pack $images || exit generate
+    }
+    $CC $CFLAGS -Iinclude -o $work/loops.$O $pack || exit compile
+    objects=()
+    for(f in $OFILES){
+        switch($f){
+        case lib/exec.$O; f=lib/native-exec.$O
+        case lib/verify.$O; f=lib/native-verify.$O
+        case cmd/nervous/main.$O; f=cmd/nervous/native-main.$O
+        }
+        objects=($objects $f)
+    }
+    $LD $LDFLAGS -o $exe $objects lib/native.$O $work/loops.$O || exit link
+    mv $exe nervous-native || exit publish
+    if(~ $"checks check){
+        rc tests/native/run.rc fair && rc tests/native/oracle.rc $pack || exit checks
+    }
+    exit ''
+}
+@{build}
+result=$status
+rm -f $exe
+rm -r $work || exit cleanup
+exit $result

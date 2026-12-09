@@ -1,0 +1,68 @@
+#!/bin/rc
+# From scratch, pass the stock and candidate trees, the Day 3 input, and the
+# guard-only compiler tree. Each tree must have a built nervous executable.
+rfork e
+~ $#* 4 && ~ $objtype arm64 || exit 'usage: rc lookup-prep.rc stock-tree candidate-tree private-forest-input guard-compiler'
+stock=$1
+candidate=$2
+input=$3
+guard=$4
+for(root in $stock $candidate) {
+    ~ $root /* && test -e $root/nervous || exit build-tree-first
+}
+~ $guard /* || exit absolute-guard-compiler
+if(test -d $guard) {
+    guardlib=$guard/lib
+    guardcc=$guard/nervous
+}
+if not {
+    guardcc=$guard
+    guardlib=$candidate/lib
+}
+test -e $guardcc || exit build-guard-compiler
+test ! -e timer-stock || exit existing-benchmark
+# Check the grids before timing. Both Forest entry points use the same bytes.
+cp $input forest.in &&
+awk '{printf "%s",$0}' forest.in >forest.bin &&
+awk -f $stock/bench/runs/hill-climbing/fixture.awk >hill.in || exit inputs
+fn hashcheck {
+    h=`{sha1sum $1}
+    ~ $#h 2 && ~ $h(1) $2
+}
+hashcheck forest.in 175c67530eaec99dc01a07505d768d4e6a7bfb01 || exit forest-input
+hashcheck forest.bin 63b166a468a6e5e482001369f24481dc02ac20f3 || exit forest-grid
+hashcheck hill.in adda17912debd7587405fa3670f121650c0bae6e || exit hill-input
+cat $stock/examples/foggy_forest.nv >prepared.nv &&
+echo '
+fn prepared(grid) { forest(grid, 141, 141, 0, 0, [], 0) }' >>prepared.nv || exit prepare-entry
+fn buildtimer {
+    root=$1
+    arm=$2
+    awk -f $root/bench/runs/hill-climbing/timer.awk $root/cmd/nervous/main.c >timer-base.c || exit timer
+    awk '/}else if\(parseint\(argv\[i\],/{
+        print "\t\t}else if(strcmp(argv[i], \"@forest\")==0){"
+        print "\t\t\tstatic uchar data[141*141+1];"
+        print "\t\t\tint fd = open(\"forest.bin\", OREAD);"
+        print "\t\t\tNvTerm fields[3];"
+        print "\t\t\tif(fd<0 || readn(fd,data,sizeof data)!=sizeof data-1) sysfatal(\"forest fixture\");"
+        print "\t\t\tclose(fd); fields[0]=nvint(h,141); fields[1]=nvint(h,141);"
+        print "\t\t\tfields[2]=nvbin(h,data,sizeof data-1);"
+        print "\t\t\tif(fields[2]==NvNil || (av[i]=nvtuple(h,fields,3))==NvNil) sysfatal(\"grid allocation\");"
+        n++} {print} END{if(n!=1)exit 1}' timer-base.c >timer.c || exit loader
+    7c -FTVw -I$root/cmd/nervous -o timer.7 timer.c || exit compile
+    objs=()
+    for(f in alloc ast bcread bytecode compile exec format gc lex parse patbc patcompile pattern process port sched value verify vm)
+        objs=($objs $root/lib/$f^.7)
+    7l -o timer-^$arm timer.7 $root/cmd/nervous/repl.7 $root/cmd/nervous/modules.7 $objs || exit link
+}
+fn prepare {
+    cc=$1; lib=$2; arm=$3
+    $cc -L $lib -c prepared.nv >$arm^-prepared.nvb &&
+        $cc -L $lib -c $stock/examples/foggy_forest.nv >$arm^-forest.nvb &&
+        $cc -L $lib -c $stock/examples/hill_climbing.nv >$arm^-hill.nvb || exit compile
+}
+buildtimer $stock stock && buildtimer $candidate new || exit timer
+prepare $stock/nervous $stock/lib stock && prepare $guardcc $guardlib guard &&
+    prepare $candidate/nervous $candidate/lib new || exit prepare
+sha1sum forest.in forest.bin hill.in prepared.nv $stock/examples/foggy_forest.nv $stock/examples/hill_climbing.nv $stock/nervous $guardcc $candidate/nervous $stock/lib/bytegrid.nv $guardlib/bytegrid.nv $candidate/lib/bytegrid.nv timer-stock timer-new stock-*.nvb guard-*.nvb new-*.nvb >lookup-fixture.sha1 || exit hashes
+exit ''

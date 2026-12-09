@@ -45,6 +45,14 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 
 ## Task ledger
 
+| Task | Milestone / role | State | Dependencies | Write set and objective |
+|---|---|---|---|---|
+| native-budget-resume | Runtime performance / coordinator | done | native-loops | Resume verified iterations across scheduler slices with exact reduction accounting. [Limb results and fairness checks](bench/runs/native-loops/budget-resume/README.md) |
+| native-loops | Runtime performance / coordinator | done | divisor-pairs | Opt-in native build, verified image registration, source and saved-module runs on limb. [Build and verification](tools/native/README.md) |
+| divisor-pairs | Runtime performance / coordinator | done | quantum-reentry | Batch two trial divisors when parity rules out one remainder match. Verify scheduler and register state in the search oracle. [Two-host prime-count measurements](bench/runs/divisor-pairs/README.md) |
+| quantum-reentry | Runtime performance / coordinator | done | tuple-projection | Resume verified counted-loop functions at the saved PC, check scheduler and GC state across yields in `tests/process/exectest.c`, and record [two-host timings](bench/runs/quantum-reentry/README.md). |
+| tuple-projection | Compiler performance / coordinator | done | None | Directly bind fresh tuple fields in `lib/patbc.c`, cover the generated instructions and matching behavior in `tests/pattern/` and `tests/run.rc`, and record [matched compiler measurements](bench/runs/tuple-projection/README.md). |
+
 Current measurement questions and deferred language proposals have dedicated records. [Performance work](bench/README.md#current-performance-work) · [Open questions](docs/questions.md)
 
 T04q’s two proposed optimizations landed in later work. Arithmetic reuses the result checked during reservation, and function constants cache their resolved targets at module setup. The original optional assignment remains in the [checkpoint journal](docs/history/STATUS-journal.md#t04q-duplicate-interpreter-work-planned-optional-deferred-not-a-t04c-dependency). [Arithmetic measurements](bench/runs/arith-preflight/limb.txt) · [Call-target measurements](bench/runs/call-targets/limb.txt)

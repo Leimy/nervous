@@ -1,0 +1,25 @@
+#!/bin/rc
+rfork e
+root=$1
+test ! -e branches || exit existing-probes
+for(v in boundsbranch fullbranch){
+    $root/nervous -L $root/lib -c $v.nv >$v.nvb || exit compile
+}
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+for(b in 0 1 2 3 4 5 6 7 8){
+    arms=(full bounds boundsbranch fullbranch)
+    indexes=`{awk -v 'n='^$b 'BEGIN{for(i=0;i<4;i++)print 1+(n+(n>=5?-i:i)+8)%4}'}
+    for(i in $indexes){
+        v=$arms($i)
+        want=1242
+        if(~ $v bounds boundsbranch) want=184875
+        ./timer -p 1 -s -X $v.nvb forest @forest 141 141 0 0 '''end' 0 >result >[2]stats &&
+            ~ `{cat result} $want || exit answer
+        data=`{awk '/^elapsed /{ns=$2} /^stats: dispatches /{r=$5} /^stats: GC /{g=$3;f=$5}
+            END{if(ns>0 && r>0 && g!="" && f==0)print ns,r,g}' stats}
+        ~ $#data 3 || exit counters
+        echo $b $v $data $want >>branches
+    }
+}

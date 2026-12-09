@@ -153,10 +153,12 @@ echo -n λ | dd -bs 1 -count 1 >>$tmp/char.nv >[2]/dev/null || fail character-fi
 badchar 'invalid UTF-8'
 ran binary-run binary-run.nv main binary-run.out
 ran binary-skip binary-skip.nv main binary-skip.out
-awk '/^func /{f=$2} /: binskip / && f=="at"{skip++}
-    /: binbinget / && f=="at"{exit 1}
+awk '/^func /{f=$2}
+    /: binbyteat /{if(f!="at" && f!="bound") bad=1; byte[f]++}
+    /: binskip /{if(f=="at" || f=="bound") bad=1; skip[f]++}
     /: binbinget / && f=="prefix"{get++}
-    END{if(skip!=1 || get!=1)exit 1}' $tmp/bc || fail binary-skip-lowering
+    END{if(bad || byte["at"]!=1 || byte["bound"]!=1 || skip["exact"]!=1 || get!=1)exit 1}' $tmp/bc || fail binary-byte-lookup-lowering
+faulted binary-short-binding binary-skip.nv short_binding match_fail
 # D079: construction and matching faults.
 faulted binfault-overflow binfault-overflow.nv main overflow
 faulted binfault-signed binfault-signed.nv main overflow
@@ -198,6 +200,8 @@ for(entry in bad_left bad_middle bad_right evaluated_fault){
     $bin -X $tmp/bc $entry >$tmp/out >[2=1]
     if(! ~ $status *run || ! cmp -s $tmp/want $tmp/out) fail if-and-$entry-bytecode
 }
+ran tagged-result tagged-result.nv main arithmetic-loop.out
+grep -s '^[0-9]+: eqpair ' $tmp/bc || fail tagged-result-lowering
 ran arithmetic-loop arithmetic-loop.nv main arithmetic-loop.out
 faulted arithmetic-loop-divzero arithmetic-loop.nv zero_divisor divide_by_zero
 faulted arithmetic-loop-remzero arithmetic-loop.nv zero_remainder divide_by_zero
@@ -239,6 +243,10 @@ golden process-format -f process.nv process.fmt
 golden timeout-format -f timeout.nv timeout.fmt
 # D060: `when` guards on function and match clauses, negative literal patterns.
 golden guard-format -f guard.nv guard.fmt
+ran guard-and guard-and.nv main guard-and.out
+awk '/^func / {fn=$2} fn=="choose" && /: testge / {n++}
+    END {if(n!=1)exit 1}' $tmp/bc || fail guard-and-lowering
+faulted guard-and-body guard-and.nv body_fault divide_by_zero
 golden comments -f comments.nv comments.fmt
 # -F reads the previous (v2) syntax and writes canonical current syntax.
 golden compat-format -F compat.nv compat.fmt

@@ -4,6 +4,9 @@
 #include "../include/nvbc.h"
 #include "../include/nvvm.h"
 #include "../include/nvexec.h"
+#ifdef NVNATIVE
+#include "../include/nvnative.h"
+#endif
 
 /*
  * D061-D066: registers, constants, and results are NvTerm words now, not
@@ -527,14 +530,64 @@ binjoinneed(NvTerm chain, vlong *bytes, uvlong *space, uvlong *visits, uvlong ma
 	return nil;
 }
 
+/* These stack tuples are read only during structural equality. Neither
+ * escapes to a register, a heap or a collection point. */
+static int
+eqpair(NvExec *e, NvInsn *test, NvTerm value)
+{
+	NvTerm literal[3];
+
+	literal[0] = NvHdr(Btuple, 2);
+	literal[1] = e->module->konst[test->b].atom;
+	literal[2] = ((NvTerm)e->module->konst[test->c].ival << 2) | NvTagint;
+	return nvtermequalw(value, (NvTerm)(uintptr)literal, &e->work);
+}
+
+enum {
+	PrepCollect = 1,
+	PrepCompared,
+	PrepCompareLimit,
+};
+
+/* Fuse tuple, return and the caller's in-place comparison. An intervening
+ * tail call retains both the original caller and its result register. */
+static int
+returnpair(NvExec *e, NvTerm *frame, NvInsn *tuple)
+{
+	NvTerm *caller, pair[3];
+	NvInsn *test;
+	ulong fp;
+	int dst, equal;
+
+	fp = (ulong)frame[NvFramecaller];
+	if(fp == NvNoframe) return 0;
+	caller = e->stack + fp;
+	dst = (int)frame[NvFramedst];
+	test = &e->module->func[(int)caller[NvFramefunc]].insn[(ulong)caller[NvFramepc]];
+	if(test->op != Oeqpair || test->a != dst) return 0;
+	pair[0] = NvHdr(Btuple, 2);
+	pair[1] = frame[NvFramehdr + tuple->b];
+	pair[2] = frame[NvFramehdr + tuple->b + 1];
+	equal = eqpair(e, test, (NvTerm)(uintptr)pair);
+	e->sp = e->fp;
+	e->fp = fp;
+	e->nframe--;
+	if(equal < 0) return PrepCompareLimit;
+	caller[NvFramehdr + dst] = equal ? cachedtrue : cachedfalse;
+	caller[NvFramepc]++;
+	return PrepCompared;
+}
+
 /*
  * D067: no writes, side effects or reduction charge precede reservation.
  * space is bump-space demand; charge also covers adoption/stack growth.
  * Adopted words participate in space pressure even when maxheap is zero.
  * A successful collection permits one retry, not endless stress requests.
+ * A returned pair consumed by eqpair has no reservation. In that case
+ * preflight completes the three instructions and reports their outcome.
  */
 static int
-prepare(NvExec *e, NvInsn *in, vlong *integer, int *real, char *err, int nerr)
+prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *real, char *err, int nerr)
 {
 	NvHeap *h;
 	NvConst *k;
@@ -564,6 +617,13 @@ prepare(NvExec *e, NvInsn *in, vlong *integer, int *real, char *err, int nerr)
 		else space = 3;
 		break;
 	case Otuple:
+		/* Verified tuples always have a fallthrough successor. Only inspect
+		 * its caller when that successor returns this exact pair. */
+		if(in->c == 2 && in[1].op == Oreturn && in[1].a == in->a &&
+		   remaining >= 3 && !e->traceon && !e->gcstress && !retry){
+			idx = returnpair(e, e->stack+e->fp, in);
+			if(idx != 0) return idx;
+		}
 		space = 1+in->c;
 		break;
 	case Oloadk:
@@ -679,7 +739,7 @@ prepare(NvExec *e, NvInsn *in, vlong *integer, int *real, char *err, int nerr)
 	}
 	e->gcneed = charge;
 	e->gcpending = 1;
-	return 1;
+	return PrepCollect;
 }
 
 /* Every completed recur discards the same scratch slots, even when
@@ -722,6 +782,20 @@ searchrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 			return 0;
 		visits = e->work.count;
 		used = 0;
+		/* For an even divisor the remainder has the same low bit as limit.
+		 * If that rules out a match, check two in-range divisors together. */
+		if((limit ^ criterion) & 1){
+			while(budget-used > 2*cost+1 && (i+1)*(i+1) <= limit &&
+			      limit%(i|1) != criterion){
+				i += 2;
+				used += 2*cost;
+				visits += 2;
+				if(visits >= NvWorkunit){
+					visits -= NvWorkunit;
+						used++;
+				}
+			}
+		}
 		while(budget-used > cost && i*i <= limit && limit%i != criterion){
 			i++;
 			used += cost;
@@ -934,7 +1008,7 @@ done:
 }
 
 static int
-run(NvExec *e, uvlong quantum)
+run(NvExec *e, uvlong quantum, uvlong used)
 {
 	NvFunc *func, *target;
 	NvTerm *frame, *regs, *r;
@@ -944,7 +1018,7 @@ run(NvExec *e, uvlong quantum)
 	NvFrag *frag;
 	char hosterr[128];
 	char scratch[8];
-	uvlong used, blen;
+	uvlong blen;
 	vlong ir, bval, bsizev;
 	uchar *bbytes;
 	ulong pc, callerfp, newsp;
@@ -954,9 +1028,8 @@ run(NvExec *e, uvlong quantum)
 
 	if(e->state != NvYield) return e->state;
 	if(e->gcpending) return NvCollect;
-	if(quantum == 0) return NvYield;
-	used = e->branchpending;
-	e->reductions += used;
+	used += e->branchpending;
+	e->reductions += e->branchpending;
 	e->branchpending = 0;
 	while(used < quantum){
 		/* A call may grow the stack. Reload the active frame every iteration. */
@@ -966,9 +1039,14 @@ run(NvExec *e, uvlong quantum)
 		pc = (ulong)frame[NvFramepc];
 		insn = &func->insn[pc];
 		hosterr[0] = 0;
-		rc = prepare(e, insn, &ir, &real, hosterr, sizeof hosterr);
-		if(rc > 0)
-			return NvCollect;
+		rc = prepare(e, insn, quantum-used, &ir, &real, hosterr, sizeof hosterr);
+		if(rc > 0){
+			if(rc == PrepCollect) return NvCollect;
+			used += 3;
+			e->reductions += 3;
+			if(rc == PrepCompareLimit) return fault(e,"system_limit");
+			goto chargework;
+		}
 		if(e->traceon && e->trace != nil)
 			Bprint(e->trace, "%llud %s:%d %s\n", e->reductions, func->name, (int)pc, nvopname(insn->op));
 		used++; e->reductions++;
@@ -1000,6 +1078,26 @@ run(NvExec *e, uvlong quantum)
 			if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
 			regs[insn->a] = v; setpc(e, pc+1); break;
 		case Otestlist:
+#ifdef NVNATIVE
+			if(e->countedloops && func->loop.kind == LoopNative && pc == func->loop.pc){
+				uvlong charged, nextcost;
+
+				charged = nvnativerun(e, func, regs, quantum - used + 1, &nextcost);
+				if(nextcost != 0 && nextcost <= quantum){
+					/* The next iteration fits a fresh slice. Leave its header
+					 * untouched and replace the speculative header charge with
+					 * just the cost of iterations that actually committed. */
+					e->reductions--;
+					e->reductions += charged;
+					return NvYield;
+				}
+				if(charged != 0){
+					used += charged - 1;
+					e->reductions += charged - 1;
+					break;
+				}
+			}
+#endif
 			v = regs[insn->a];
 			setpc(e, nvtermkind(v) == Vlist && nvtuplelen(v) == insn->b ? pc+1 : insn->c);
 			break;
@@ -1104,6 +1202,11 @@ run(NvExec *e, uvlong quantum)
 		case Otestint:
 			k = &e->module->konst[insn->b];
 			setpc(e, nvtermkind(regs[insn->a]) == Vint && nvtermint(regs[insn->a]) == k->ival ? pc+1 : insn->c); break;
+		case Oeqpair:
+			eq = eqpair(e, insn, regs[insn->a]);
+			if(eq < 0) return fault(e,"system_limit");
+			regs[insn->a] = eq ? cachedtrue : cachedfalse;
+			setpc(e, pc+1); break;
 		case Otesteq:
 			/* D080: visits are charged below; over the ceiling is system_limit. */
 			eq = nvtermequalw(regs[insn->a], regs[insn->b], &e->work);
@@ -1295,6 +1398,18 @@ run(NvExec *e, uvlong quantum)
 			v = nvbinapp(&e->heap, regs[insn->b], nvbinbytes(regs[insn->c]), nvbinlen(regs[insn->c]));
 			if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
 			regs[insn->a] = v; setpc(e, pc+1); break;
+		case Obinbyteat:
+			bsubj = regs[insn->b];
+			arg = regs[insn->c];
+			if(nvtermkind(bsubj) != Vbin || nvtermkind(arg) != Vint ||
+			   (uvlong)(bsizev = nvtermint(arg)) >= nvbinlen(bsubj)){
+				setpc(e, insn->d);
+				break;
+			}
+			bbytes = nvbinbytes(bsubj);
+			regs[insn->a] = nvint(nil, bbytes[bsizev]);
+			setpc(e, pc+1);
+			break;
 		case Obintestbinary:
 			/* D077: begin a binary pattern match; a non-binary subject is a
 			 * clause failure, not a fault. */
@@ -1385,6 +1500,7 @@ run(NvExec *e, uvlong quantum)
 		 * skip this; none of them charged work except the terminal
 		 * return/exit copies, whose process is finished either way.
 		 */
+	chargework:
 		if(e->work.count >= NvWorkunit){
 			used += e->work.count/NvWorkunit;
 			e->reductions += e->work.count/NvWorkunit;
@@ -1404,7 +1520,8 @@ run(NvExec *e, uvlong quantum)
 int
 nvexecrun(NvExec *e, uvlong quantum)
 {
-	uvlong start, used;
+	NvFunc *f;
+	uvlong start, used, executed;
 	int state;
 
 	start = e->reductions;
@@ -1412,7 +1529,19 @@ nvexecrun(NvExec *e, uvlong quantum)
 		used = e->reductions - start;
 		if(used >= quantum)
 			return e->state;
-		state = run(e, quantum - used);
+		/* Restart a verified loop at its saved PC with this quantum's budget.
+		 * General dispatch owns deferred charges, tracing and collection retries. */
+		if(e->state == NvYield && e->countedloops && !e->traceon &&
+		   !e->gcpending && !e->gcretry && !e->branchpending && e->work.count < NvWorkunit){
+			f = curfunc(e);
+			if(f->loop.cost){
+				executed = smallrun(e, f, curregs(e), quantum-used);
+				e->reductions += executed;
+				used += executed;
+				if(used >= quantum) return e->state;
+			}
+		}
+		state = run(e, quantum, used);
 		if(state != NvGuardfault)
 			return state;
 	}

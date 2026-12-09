@@ -1,0 +1,5 @@
+6l $LDFLAGS -o nervous cmd/nervous/repl.6 cmd/nervous/modules.6 cmd/nervous/main.6 lib/alloc.6 lib/ast.6 lib/bcread.6 lib/bytecode.6 lib/compile.6 lib/exec.6 lib/format.6 lib/gc.6 lib/lex.6 lib/parse.6 lib/patbc.6 lib/patcompile.6 lib/pattern.6 lib/process.6 lib/port.6 lib/sched.6 lib/value.6 lib/verify.6 lib/vm.6
+6l -o nervous cmd/nervous/repl.6 cmd/nervous/modules.6 cmd/nervous/main.6 lib/alloc.6 lib/ast.6 lib/bcread.6 lib/bytecode.6 lib/compile.6 lib/exec.6 lib/format.6 lib/gc.6 lib/lex.6 lib/parse.6 lib/patbc.6 lib/patcompile.6 lib/pattern.6 lib/process.6 lib/port.6 lib/sched.6 lib/value.6 lib/verify.6 lib/vm.6
+rc tools/native/build.rc
+6c -FTVw -Iinclude -o .native-build-2666748/loops.6 /tmp/nervous-integrated-amd64-2666310/loops.c
+6l -o .nervous-native-2666748 cmd/nervous/repl.6 cmd/nervous/modules.6 cmd/nervous/native-main.6 lib/alloc.6 lib/ast.6 lib/bcread.6 lib/bytecode.6 lib/compile.6 lib/native-exec.6 lib/format.6 lib/gc.6 lib/lex.6 lib/parse.6 lib/patbc.6 lib/patcompile.6 lib/pattern.6 lib/process.6 lib/port.6 lib/sched.6 lib/value.6 lib/native-verify.6 lib/vm.6 lib/native.6 .native-build-2666748/loops.6

@@ -1,0 +1,54 @@
+#!/bin/rc
+# One fresh process per run, one warmup per arm/workload and 12 measured rounds.
+rfork e
+~ $#* 1 && ~ $1 1 2 || exit 'usage: rc lookup-bench.rc 1|2'
+series=$1
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+fn trial {
+    round=$1; job=$2; arm=$3
+    exe=./timer-new
+    module=stock-^$job^.nvb
+    if(~ $arm stock) exe=./timer-stock
+    if(~ $arm new) module=new-^$job^.nvb
+    if(~ $arm guard) module=guard-^$job^.nvb
+    switch($job){
+    case prepared; flags=(); input=/dev/null; args=(prepared @forest); want=1242
+    case forest; flags=(-I); input=forest.in; args=(part2); want=1242
+    case hill; flags=(-I); input=hill.in; args=(main); want='${126, 63}'
+    }
+    echo $series $round $job $arm >lookup.current
+    $exe -p 1 -s $flags -X $module $args <$input >lookup.out >[2]lookup.stats || exit vm
+    awk -v 'want='^$want 'NR!=1 || $0!=want{bad=1}
+        END{exit (NR!=1 || bad)}' lookup.out || exit answer
+    row=`{awk '/^elapsed /{t=$2;nt++} /^stats: dispatches /{d=$3;sub(/,$/,"",d);r=$5;nr++}
+        /^stats: GC /{g=$3;f=$5;ng++}
+        END{if(nt==1 && nr==1 && ng==1 && t>0 && d>0 && r>0 && f==0)print t,d,r,g}' lookup.stats}
+    ~ $#row 4 || exit counters
+    # Accepted compiler changes can change work. Compare that metric per arm.
+    ref=lookup-ref-^$job^-^$arm
+    if(~ $round 0) echo $row(3) $row(4) >$ref || exit reference
+    expected=`{cat $ref}
+    ~ $#expected 2 && ~ $row(3) $expected(1) && ~ $row(4) $expected(2) || exit changed-work
+    echo $series $round $job $arm $row $want
+}
+for(round in 0 1 2 3 4 5 6 7 8 9 10 11 12){
+    switch($round){
+    case 0 1 5 9; arms=(stock old new guard)
+    case 2 6 10; arms=(old guard stock new)
+    case 3 7 11; arms=(guard new old stock)
+    case 4 8 12; arms=(new stock guard old)
+    }
+    switch($round){
+    case 0 1 4 7 10; jobs=(prepared forest hill)
+    case 2 5 8 11; jobs=(forest hill prepared)
+    case 3 6 9 12; jobs=(hill prepared forest)
+    }
+    if(~ $series 2){
+        arms=($arms(4) $arms(3) $arms(2) $arms(1))
+        jobs=($jobs(3) $jobs(2) $jobs(1))
+    }
+    for(job in $jobs) for(arm in $arms) trial $round $job $arm || exit trial
+}
+exit ''

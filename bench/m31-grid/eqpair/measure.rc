@@ -1,0 +1,36 @@
+#!/bin/rc
+# Run in scratch with timer-old, timer-src, old.nvb, src.nvb, grid.in and forest.bin.
+rfork e
+nervous_gcstress=0
+nervous_gcoffload=0
+fn block {
+    b=$1
+    shift
+    modes=(prepared input)
+    if(~ `{echo $b % 2 | bc} 0) modes=(input prepared)
+    for(mode in $modes) for(arm in $*){
+        switch($arm){
+        case before
+            bin=./timer-old; mod=old.nvb
+        case executor
+            bin=./timer-src; mod=old.nvb
+        case after
+            bin=./timer-src; mod=src.nvb
+        }
+        if(~ $mode prepared) $bin -p 1 -s -X $mod prepared @forest >out >[2]stats
+        if not $bin -p 1 -s -I -X $mod part2 <grid.in >out >[2]stats
+        ~ $status '' && ~ `{cat out} 1242 || exit answer
+        metrics=`{awk '/^elapsed /{ns=$2} /^stats: dispatches /{r=$5} /^stats: GC /{g=$3; f=$5}
+            END{if(ns>0 && r>0 && g!="" && f==0)print ns,r,g}' stats}
+        ~ $#metrics 3 || exit metrics
+        echo $b $mode $arm $metrics 1242
+    }
+}
+block 0 before executor after || exit warmup
+b=0
+for(rep in 1 2){
+    for(order in 'before executor after' 'executor after before' 'after before executor' 'after executor before' 'executor before after' 'before after executor'){
+        b=`{echo $b + 1 | bc}
+        block $b `{echo $order} || exit trial
+    }
+}

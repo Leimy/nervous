@@ -1,0 +1,6 @@
+378: /env/fn#checkfiles:7: value: './value' not found
+381: /env/fn#loseack:5: value: './value' not found
+384: /env/fn#confirm:4: value: './value' not found
+385: /env/fn#checkfiles:18: value: './value' not found
+387: /env/fn#checkfiles:26: value: './value' not found
+388: counter9p alarm 2681469: rc 2681475: after-overflow in /tmp/nervous-cli-2679300/counter-client

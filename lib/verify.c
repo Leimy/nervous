@@ -3,6 +3,9 @@
 #include <bio.h>
 #include "../include/nvbc.h"
 #include "../include/nvvm.h"
+#ifdef NVNATIVE
+#include "../include/nvnative.h"
+#endif
 
 enum {
 	Nword = (NvMaxreg+31)/32,
@@ -88,6 +91,11 @@ verifyinsn(NvModule *m, NvFunc *f, int pc, NvInsn *i, char *err, int nerr)
 		break;
 	case Otestatom:
 		if(!regok(f,i->a) || !constok(m,i->b,Katom) || !targetok(f,i->c)) return bad(err,nerr,f,pc,"bad testatom operand");
+		break;
+	case Oeqpair:
+		if(!regok(f,i->a) || !constok(m,i->b,Katom) || !constok(m,i->c,Kint) ||
+		   m->konst[i->c].ival < NvMinsmall || m->konst[i->c].ival > NvMaxsmall)
+			return bad(err,nerr,f,pc,"bad eqpair operand");
 		break;
 	case Otestfloat:
 		if(!regok(f,i->a) || !constok(m,i->b,Kfloat) || !targetok(f,i->c)) return bad(err,nerr,f,pc,"bad testfloat operand");
@@ -182,6 +190,10 @@ verifyinsn(NvModule *m, NvFunc *f, int pc, NvInsn *i, char *err, int nerr)
 	case Obintestbinary:
 		if(!regok(f,i->a) || !targetok(f,i->b)) return bad(err,nerr,f,pc,"bad bintestbinary operand");
 		break;
+	case Obinbyteat:
+		if(!regok(f,i->a) || !regok(f,i->b) || !regok(f,i->c) || !targetok(f,i->d))
+			return bad(err,nerr,f,pc,"bad binbyteat operand");
+		break;
 	case Obinskip:
 		if(!regok(f,i->a) || !targetok(f,i->b)) return bad(err,nerr,f,pc,"bad binskip operand");
 		break;
@@ -215,7 +227,7 @@ guardop(int op)
 	case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestlist: case Otestarity:
 	case Olistnil: case Olistget: case Ogetelem: case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
-	case Ofail: case Onop: case Oistype: case Oguardend:
+	case Ofail: case Onop: case Oeqpair: case Oistype: case Oguardend:
 		return 1;
 	}
 	return 0;
@@ -309,6 +321,10 @@ verifyguards(NvFunc *f, char *err, int nerr)
 			if(guardedge(f, pc, i->c, out, region, err, nerr) < 0)
 				goto fail;
 			break;
+		case Obinbyteat:
+			if(guardedge(f, pc, i->d, out, region, err, nerr) < 0)
+				goto fail;
+			break;
 		case Obintestbinary: case Obinskip: case Obinintget:
 			if(guardedge(f, pc, i->b, out, region, err, nerr) < 0)
 				goto fail;
@@ -380,7 +396,7 @@ checkreads(NvFunc *f, int pc, NvInsn *i, ulong *s, char *err, int nerr)
 		return readreg(f, pc, s, i->c, err, nerr);
 	case Otailcall:
 		return readreg(f, pc, s, i->b, err, nerr);
-	case Oreturn: case Otestatom: case Otestint: case Otestfloat: case Otestlist: case Otestarity: case Oexit:
+	case Oreturn: case Oeqpair: case Otestatom: case Otestint: case Otestfloat: case Otestlist: case Otestarity: case Oexit:
 		return readreg(f, pc, s, i->a, err, nerr);
 	case Otestlt: case Otestle: case Otestgt: case Otestge:
 	case Otesteq:
@@ -405,7 +421,7 @@ checkreads(NvFunc *f, int pc, NvInsn *i, ulong *s, char *err, int nerr)
 		return readreg(f, pc, s, i->a, err, nerr);
 	case Obinbinget:
 		return readreg(f, pc, s, i->b, err, nerr);
-	case Obinappint: case Obinappend:
+	case Obinbyteat: case Obinappint: case Obinappend:
 		if(readreg(f, pc, s, i->b, err, nerr) < 0)
 			return -1;
 		return readreg(f, pc, s, i->c, err, nerr);
@@ -435,7 +451,7 @@ transfer(NvInsn *i, ulong *s)
 	case Odemonitor: case Omonitor: case Oself: case Omakeref: case Osend: case Ospawn: case Ospawnmonitor: case Oprint: case Oeprint:
 	case Oistype: case Obinjoin:
 	case Olistnil: case Obinalloc: case Obinappint: case Obinappbin: case Obinappend:
-	case Obinintget: case Obinbinget: case Obinremget:
+	case Obinbyteat: case Obinintget: case Obinbinget: case Obinremget:
 		setreg(s, i->a);
 		break;
 	case Orecvbegin: case Orecvnext:
@@ -538,6 +554,9 @@ verifyflow(NvFunc *f, int nargs, char *err, int nerr)
 			break;
 		case Obinintget:
 			edge(f, i->b, in+pc*Nword, in, seen, queued, queue, &qt, &nq);
+			break;
+		case Obinbyteat:
+			edge(f, i->d, in+pc*Nword, in, seen, queued, queue, &qt, &nq);
 			break;
 		case Obinbinget:
 			edge(f, i->c, in+pc*Nword, in, seen, queued, queue, &qt, &nq);
@@ -751,6 +770,9 @@ nvverify(NvModule *m, char *err, int nerr)
 	int ok;
 	static Lock publish;
 	NvLoop loop;
+#ifdef NVNATIVE
+	DerivedFunc *image;
+#endif
 	int i, j;
 
 	if(m == nil){ snprint(err,nerr,"nil module"); return -1; }
@@ -773,10 +795,20 @@ nvverify(NvModule *m, char *err, int nerr)
 	if(ok < 0) return -1;
 	/* A second scheduler can verify an already executing immutable module.
 	 * Serialize first publication and never rewrite an identical descriptor. */
+#ifdef NVNATIVE
+	image = nvnativeimage(m);
+#endif
 	lock(&publish);
 	for(i=0; i<m->nfunc; i++){
 		f = &m->func[i];
 		findloop(f, &loop);
+#ifdef NVNATIVE
+		if(loop.cost == 0 && image != nil && image[i].index >= 0){
+			loop.kind = LoopNative;
+			loop.pc = image[i].entry;
+			loop.criterion = image[i].index;
+		}
+#endif
 		if(memcmp(&f->loop, &loop, sizeof loop) != 0)
 			f->loop = loop;
 	}

@@ -1,0 +1,10 @@
+stats: wall 0.002s
+stats: processes 3 spawned, 3 peak live, 3 completed, 0 faulted, 0 exited
+stats: dispatches 251, reductions 241339 (961 per dispatch), timer wakes 0
+stats: native loops 162 batches, 10000 iterations
+stats: messages 4 sent, 0 dropped to dead pids, 632914 ns per message
+stats: host allocation 2209216 bytes high-water, 736405 per peak live process
+stats: GC 6 collections, 0 failed; per-process live heap 3 words last, 16384 words largest collected
+stats: atoms 10 interned
+stats: sched 0: dispatches 251, reductions 241339, enqueues 251 own, 0 remote, steals 0 taken, 0 given, wakes 0 sent, 0 received, sleeps 0 (0 ns), deadline fires 0, lock 0 acquisitions (0 ns waited), GC 6 collections, 0 failed, live heap 3 words last
+stats: locks 0: 0 local, 0 global acquisitions; 0 local, 0 global ns waited
