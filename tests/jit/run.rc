@@ -1,0 +1,43 @@
+#!/bin/rc
+# Run in the project root after mk jit. Artifacts survive only on failure.
+rfork e
+work=/tmp/nervous-avl-check-$pid
+mkdir $work || exit scratch
+fn fail { echo 'AVL JIT check failed:' $* 'in' $work >[1=2]; exit jit-check }
+for(f in boxed lookup)
+	./nervous -L lib -c tests/jit/$f.nv >$work/$f.nvb || fail compile $f
+eligible=0
+if(~ $objtype arm64 && test -e '#c/jitprobe' && grep -s '^jitlab1 [0-9]+$' '#c/jitprobe')
+	eligible=1
+fn check {
+	file=$1
+	entry=$2
+	answer=$3
+	shift 3
+	echo $answer >$work/want
+	for(mode in stock off on){
+		bin=./nervous-jit
+		nervous_avljit=0
+		if(~ $mode stock)bin=./nervous
+		if(~ $mode on)nervous_avljit=1
+		$bin -s -p $p $* -X $work/$file.nvb $entry >$work/out >[2]$work/$mode.stats || fail run $file $mode
+		cmp $work/out $work/want || fail answer $file $mode
+		awk '/^stats: dispatches /{print $5; n++} END{if(n!=1)exit 1}' $work/$mode.stats >$work/$mode.cost || fail reductions
+		cmp $work/stock.cost $work/$mode.cost || fail accounting $file $mode
+		if(~ $objtype arm64 && ! ~ $mode stock){
+			want='0 sites, 0 descents'
+			if(~ $mode on && ~ $eligible 1 && ~ $p 1 && ~ $#* 0)want='[1-9][0-9]* sites, [1-9][0-9]* descents'
+			grep -s '^stats: AVL JIT '^$want^'$' $work/$mode.stats || fail activity $file $mode
+		}
+	}
+	echo ok - AVL JIT $file $entry -p $p $*
+}
+p=1
+nervous_gcstress=0
+check boxed main 1920
+check boxed main 1920 -G
+check lookup main '${260610, 1042440}'
+check lookup deep '${''ok, 3999}'
+p=2
+check boxed main 1920
+rm -r $work || exit cleanup

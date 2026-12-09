@@ -6,6 +6,9 @@
 #include "../../include/nvvm.h"
 #include "../../include/nvcompile.h"
 #include "../../include/nvexec.h"
+#ifdef NVAVLJIT
+#include "../../include/nvavljit.h"
+#endif
 #include "../../include/nvproc.h"
 #include "../../include/nvsched.h"
 
@@ -405,12 +408,18 @@ runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress,
 		exits("run");
 	}
 	/* D087: N=1 runs the same loop on this proc alone; -p N forks the rest. */
+#ifdef NVAVLJIT
+	nvavlstart(m, nsched);
+#endif
 	nvmachineprepare(sched);
 	machine = sched;
 	atnotify(interrupt, 1);
 	state = nvmachinerun(sched, err, sizeof err);
 	atnotify(interrupt, 0);
 	machine = nil;
+#ifdef NVAVLJIT
+	nvavlstop(stats);
+#endif
 	if(stats){
 		Bflush(bout);
 		Bflush(berr);

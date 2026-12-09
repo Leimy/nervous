@@ -39,6 +39,10 @@ fn failed(${pid, watch}) {
 
 fn main() {
     ${flat, mapped} = grids(0, "", bytegrid.new());
+    <<>> = bytegrid.cells(bytegrid.new());
+    expected = row(0, 256, "");
+    expected = bytegrid.cells(flat);
+    expected = bytegrid.cells(mapped);
     'ok = check(flat, 0);
     'ok = check(mapped, 0);
     'ok = outside(flat);

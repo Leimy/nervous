@@ -30,5 +30,7 @@
 /tests/io/tcpprobe
 
 /nervous-native
+/nervous-jit
+/.avl-jit-*
 /.native-build-*
 /.nervous-native-*

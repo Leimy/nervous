@@ -1,0 +1,24 @@
+import intmap;
+
+// Twelve small-key levels exercise native descent before a boxed node.
+fn spine(0, tree) { tree }
+fn spine(n, tree) { spine(n - 1, ${n, n, 1, 'empty, tree}) }
+fn warm(0, _, n) { n }
+fn warm(k, tree, n) {
+    ${'ok, 12} = intmap.get(tree, 12);
+    warm(k - 1, tree, n + 12)
+}
+fn main() {
+    hi = 2305843009213693952;
+    lo = 0 - hi - 1;
+    last = intmap.put(intmap.put(intmap.new(), hi, 91), 42, 42);
+    root = ${0, 0, 1, intmap.put(intmap.new(), lo, 17), spine(12, last)};
+    total = warm(160, root, 0);
+    ${'ok, 91} = intmap.get(root, hi);
+    ${'ok, 17} = intmap.get(root, lo);
+    'none = intmap.get(root, hi + 1);
+    'none = intmap.get(root, lo - 1);
+    ${'ok, 42} = intmap.get(root, 42);
+    'none = intmap.get(root, 43);
+    total
+}

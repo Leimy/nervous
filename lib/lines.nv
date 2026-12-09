@@ -28,18 +28,17 @@ fn scan(input, bytes, 'after_cr, parts) {
         _ => scan(input, bytes, 'start, parts)
     }
 }
-fn scan(input, bytes, 'start, parts) { find(input, bytes, bytes, 0, parts) }
+fn scan(input, bytes, 'start, parts) { find(input, bytes, 0, parts) }
 
-fn find(input, chunk, <<>>, _, parts) {
-    scan(input, "", 'start, ${chunk, parts})
-}
-fn find(input, chunk, <<c:8, rest/binary>>, n, parts) when c == 10 or c == 13 {
-    <<part:n/binary, _/binary>> = chunk;
-    pos = if c == 13 { 'after_cr } else { 'start };
-    ${'ok, join(parts, part), ${input, rest, pos}}
-}
-fn find(input, chunk, <<_:8, rest/binary>>, n, parts) {
-    find(input, chunk, rest, n + 1, parts)
+fn find(input, chunk, n, parts) {
+    match chunk {
+        <<_:n/binary, c:8, _/binary>> => if c == 10 or c == 13 {
+            <<part:n/binary, _:8, rest/binary>> = chunk;
+            pos = if c == 13 { 'after_cr } else { 'start };
+            ${'ok, join(parts, part), ${input, rest, pos}}
+        } else { find(input, chunk, n + 1, parts) };
+        _ => scan(input, "", 'start, ${chunk, parts})
+    }
 }
 
 // An actor reader borrows the device. Only an outstanding readline drives I/O.

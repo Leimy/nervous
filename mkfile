@@ -31,6 +31,12 @@ HFILES=include/nervous.h include/nvalloc.h include/nvbc.h include/nvvm.h include
 
 all:V: $TARG nvport
 
+jit:V: nervous
+	rc tools/jit/build.rc
+
+jit-check:V: jit
+	rc tests/jit/run.rc
+
 # Optional prelinked executable. Stock objects and the default target stay independent.
 # rc tools/native/build.rc accepts either module paths or a generated C registry.
 NATIVEPYTHON=python3
@@ -318,7 +324,7 @@ tests/port/driver.$O: tests/port/driver.c
 	$CC $CFLAGS -o $target $prereq
 
 clean:V:
-	rm -f nervous-native
+	rm -f nervous-native nervous-jit
 	rm -f tests/*/*.[$OS]
 	rm -f tests/process/timercheck nvport cmd/nvport/main.$O tests/port/driver tests/io/countercut tests/io/ninepsessions tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/multicore/stoptest tests/multicore/delprobe tests/multicore/exitstormtest cmd/nervous/*.[$OS] lib/*.[$OS] tests/pattern/ptest tests/pattern/parsetest tests/pattern/bctest tests/pattern/compiletest tests/process/ptest tests/process/exectest tests/process/schedtest tests/process/iotest tests/process/r2test tests/memory/gctest tests/memory/autotest tests/memory/offloadtest bench/perftest.$O bench/perftest bench/largelive.$O bench/largelive bench/latency.$O bench/latency bench/benchcmp.$O bench/benchcmp bench/scale.$O bench/scale $TARG
 

@@ -543,6 +543,24 @@ Changed or unselected modules use the interpreter.
 See
 .B tools/native/README.md
 for build options and examples.
+.SH "EXPERIMENTAL AVL JIT"
+.B mk jit
+builds a separate
+.B nervous-jit
+launcher. Request the AVL lookup compiler for one invocation from rc:
+.EX
+nervous_avljit=1 ./nervous-jit -s -p 1 -L lib -r tests/jit/boxed.nv main
+.EE
+The example returns 1920. On the tested ARM64 kernel, the AVL JIT
+statistics line reports sites and completed native tree descents.
+An unset switch, an ordinary kernel, multiple schedulers, and forced
+GC use the interpreter. Other architectures build the stock launcher.
+Run
+.B mk jit-check
+to check answers, reduction accounting, fairness and fallback.
+See
+.B tools/jit/README.md
+for the kernel requirement and supported scope.
 .SH DIAGNOSTICS
 On success,
 .I nervous

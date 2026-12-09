@@ -1,0 +1,35 @@
+import intmap;
+fn build(0, t) { t }
+fn build(n, t) { build(n - 1, intmap.put(t, n - 256, n)) }
+fn probe(0, _, sum) { sum }
+fn probe(n, t, sum) {
+    key = n % 512 - 256;
+    match intmap.get(t, key) {
+        ${'ok, v} => probe(n - 1, t, sum + v);
+        'none => probe(n - 1, t, sum)
+    }
+}
+fn peer(parent) {
+    receive { 'go => parent ! 'ran; }
+}
+fn main() {
+    t = build(510, intmap.new());
+    p = spawn peer(self);
+    warm = probe(1024, t, 0);
+    p ! 'go;
+    answer = probe(4096, t, 0);
+    receive { 'ran => ${warm, answer}; after 0 => 'starved; }
+}
+
+// A deliberately one-sided tree makes a single lookup span many quanta.
+fn chain(0, tree) { tree }
+fn chain(n, tree) { chain(n - 1, ${n, n, 1, 'empty, tree}) }
+fn deep() {
+    tree = chain(4000, 'empty);
+    ${'ok, 4000} = intmap.get(tree, 4000);
+    'none = intmap.get(tree, 4001);
+    p = spawn peer(self);
+    p ! 'go;
+    answer = intmap.get(tree, 3999);
+    receive { 'ran => answer; after 0 => 'starved; }
+}

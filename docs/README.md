@@ -27,7 +27,7 @@ The numbered [design decisions](decisions.md) settle conflicts between contracts
 - [Accepted baseline](CURRENT-STATE.md) for shipped behavior and its evidence.
 - [Architecture](architecture.md) and [scheduler lock map](sharding.md) for runtime design and ownership.
 - [Distribution](distribution.md) for node sessions, discovery and remote actors. [Supervision](supervision.md) describes the design used in the M28 experiment.
-- [Examples](../examples/README.md) and [command manual](../man/1/nervous) for running programs.
+- [Examples](../examples/README.md) and [command manual](../man/1/nervous) for running programs. The [AVL JIT guide](../tools/jit/README.md) covers the experimental ARM64 build.
 
 ## History
 

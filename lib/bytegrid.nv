@@ -83,3 +83,14 @@ fn adjacent(${w, h, _}, cell, end) when is_int(cell) and cell >= 0 and cell < w 
     if x > 0 { prepend(cell - 1, right) } else { right }
 }
 fn adjacent(_, _, end) { end }
+
+// Flat grids already own their row-major binary. Map keys are row numbers.
+export fn cells(${_, _, bytes}) when is_binary(bytes) { bytes }
+export fn cells(${_, _, rows}) { collect_rows(intmap.iterator(rows), 'end) }
+
+fn collect_rows(iter, rows) {
+    match intmap.next(iter) {
+        'end => binary_join(forward(rows, 'end));
+        ${_, row, rest} => collect_rows(rest, ${row, rows})
+    }
+}

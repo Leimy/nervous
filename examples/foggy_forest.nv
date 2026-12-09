@@ -51,16 +51,17 @@ fn tilted(grid, bx, by, [${ax, ay} | rest], count) {
     tilted(grid, bx, by, rest, next)
 }
 
-fn forest(_, _, height, _, y, _, count) when y == height { count }
-fn forest(grid, width, height, x, y, earlier, count) when x == width {
-    forest(grid, width, height, 0, y + 1, earlier, count)
+fn forest(_, _, _, height, _, y, _, _, count) when y == height { count }
+fn forest(grid, bytes, width, height, x, y, offset, earlier, count) when x == width {
+    forest(grid, bytes, width, height, 0, y + 1, offset, earlier, count)
 }
-fn forest(grid, width, height, x, y, earlier, count) {
-    match bytegrid.get(grid, x, y) {
-        ${'ok, $.} => forest(grid, width, height, x + 1, y, earlier, count);
-        ${'ok, $#} => {
+fn forest(grid, bytes, width, height, x, y, offset, earlier, count) {
+    <<_:offset/binary, byte:8, _/binary>> = bytes;
+    match byte {
+        $. => forest(grid, bytes, width, height, x + 1, y, offset + 1, earlier, count);
+        $# => {
             next = tilted(grid, x, y, earlier, count);
-            forest(grid, width, height, x + 1, y, [${x, y} | earlier], next)
+            forest(grid, bytes, width, height, x + 1, y, offset + 1, [${x, y} | earlier], next)
         };
         _ => ${'error, 'invalid_cell}
     }
@@ -68,7 +69,8 @@ fn forest(grid, width, height, x, y, earlier, count) {
 
 fn part2(input) {
     match bytegrid.read(input) {
-        ${'ok, grid} => forest(grid, bytegrid.width(grid), bytegrid.height(grid), 0, 0, [], 0);
+        ${'ok, grid} => forest(grid, bytegrid.cells(grid), bytegrid.width(grid),
+            bytegrid.height(grid), 0, 0, 0, [], 0);
         err => err
     }
 }

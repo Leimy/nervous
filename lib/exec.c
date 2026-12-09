@@ -4,6 +4,9 @@
 #include "../include/nvbc.h"
 #include "../include/nvvm.h"
 #include "../include/nvexec.h"
+#ifdef NVAVLJIT
+#include "../include/nvavljit.h"
+#endif
 #ifdef NVNATIVE
 #include "../include/nvnative.h"
 #endif
@@ -1213,6 +1216,19 @@ run(NvExec *e, uvlong quantum, uvlong used)
 			if(eq < 0) return fault(e,"system_limit");
 			setpc(e, eq ? pc+1 : insn->c); break;
 		case Otestarity:
+#ifdef NVAVLJIT
+			if(pc == 6){
+				uvlong n;
+
+				n = nvavlwalk(e, func, regs, quantum-used+1);
+				if(n != 0){
+					setpc(e, 3);
+					used += n-1;
+					e->reductions += n-1;
+					break;
+				}
+			}
+#endif
 			setpc(e, nvtermkind(regs[insn->a]) == Vtuple && nvtuplelen(regs[insn->a]) == insn->b ? pc+1 : insn->c); break;
 		case Ogetelem:
 			if(nvtermkind(regs[insn->b]) != Vtuple) return fault(e,"bad_tuple");
