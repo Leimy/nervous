@@ -25,25 +25,6 @@ static Site *sites;
 static int published;
 static uvlong descents;
 
-static int
-labkernel(void)
-{
-	char buf[40];
-	int fd, n, i;
-
-	fd = open("#c/jitprobe", OREAD);
-	if(fd < 0)
-		return 0;
-	n = read(fd, buf, sizeof buf);
-	close(fd);
-	if(n < 9 || n == sizeof buf || memcmp(buf, "jitlab1 ", 8) != 0)
-		return 0;
-	for(i = 8; i < n; i++)
-		if(buf[i] < '0' || buf[i] > '9')
-			return 0;
-	return 1;
-}
-
 void
 nvavlstart(NvModule *m, int schedulers)
 {
@@ -55,7 +36,7 @@ nvavlstart(NvModule *m, int schedulers)
 	flag = getenv("nervous_avljit");
 	requested = flag != nil && strcmp(flag, "1") == 0;
 	free(flag);
-	if(requested && labkernel()){
+	if(requested){
 		sites = mallocz(m->nfunc * sizeof *sites, 1);
 		if(sites != nil)
 			module = m;

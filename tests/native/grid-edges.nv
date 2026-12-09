@@ -1,0 +1,27 @@
+import bytegrid;
+
+fn at(grid, x, y) { bytegrid.get(grid, x, y) }
+fn once(x) { self ! 'called; x }
+fn overflow() { at(${9223372036854775807, 2, "A"}, 1, 1) }
+fn short() { at(${2, 1, "A"}, 1, 0) }
+fn missing() { at(${1, 1, 'empty}, 0, 0) }
+fn outcome(${pid, ref}) {
+    receive { ${'down, ref, pid, kind, why} => ${kind, why}; }
+}
+fn main() {
+    g = ${2, 1, "AB"};
+    ${'ok, 65} = at(g, 0, 0);
+    ${'ok, 66} = at(g, 1, 0);
+    'none = at(g, 2, 0);
+    'none = at(g, 0, 1);
+    'none = at(g, 0, -1);
+    'none = at(g, 2305843009213693952, 0);
+    'none = at(g, 0, 0.0);
+    'none = at(${2, 'bad, "AB"}, 0, 0);
+    'none = at('bad, 0, 0);
+    ${'ok, mapped} = bytegrid.add_row(bytegrid.new(), "AB");
+    ${'ok, 66} = bytegrid.get(mapped, once(1), 0);
+    'called = receive { 'called => 'called; after 0 => 'missing; };
+    extra = receive { 'called => 'duplicate; after 0 => 'once; };
+    ${extra, outcome(spawn_monitor overflow()), outcome(spawn_monitor short()), outcome(spawn_monitor missing())}
+}

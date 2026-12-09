@@ -47,7 +47,7 @@ native:V: nervous $NATIVEOBJS
 native-check:V: nervous $NATIVEOBJS
 	rc tools/native/build.rc check
 
-cmd/nervous/native-main.$O: cmd/nervous/main.c cmd/nervous/modules.h cmd/nervous/repl.h $HFILES
+cmd/nervous/native-main.$O: include/nvnative.h cmd/nervous/main.c cmd/nervous/modules.h cmd/nervous/repl.h $HFILES
 	$CC $CFLAGS -DNVNATIVE -o $target cmd/nervous/main.c
 
 lib/native-exec.$O: lib/exec.c $HFILES include/nvnative.h
@@ -269,7 +269,7 @@ lib/bcread.$O: lib/bcread.c include/nvbc.h
 lib/bytecode.$O: lib/bytecode.c include/nvbc.h
 	$CC $CFLAGS -o lib/bytecode.$O lib/bytecode.c
 
-lib/compile.$O: lib/compile.c include/nervous.h include/nvbc.h include/nvvm.h include/nvpat.h include/nvpatbc.h include/nvcompile.h include/nvalloc.h
+lib/compile.$O: lib/compile.c lib/gridopt.h lib/gridshape.h include/nervous.h include/nvbc.h include/nvvm.h include/nvpat.h include/nvpatbc.h include/nvcompile.h include/nvalloc.h
 	$CC $CFLAGS -o lib/compile.$O lib/compile.c
 
 lib/exec.$O: lib/exec.c include/nvbc.h include/nvvm.h include/nvexec.h

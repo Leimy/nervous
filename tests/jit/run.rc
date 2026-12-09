@@ -6,9 +6,6 @@ mkdir $work || exit scratch
 fn fail { echo 'AVL JIT check failed:' $* 'in' $work >[1=2]; exit jit-check }
 for(f in boxed lookup)
 	./nervous -L lib -c tests/jit/$f.nv >$work/$f.nvb || fail compile $f
-eligible=0
-if(~ $objtype arm64 && test -e '#c/jitprobe' && grep -s '^jitlab1 [0-9]+$' '#c/jitprobe')
-	eligible=1
 fn check {
 	file=$1
 	entry=$2
@@ -26,7 +23,7 @@ fn check {
 		cmp $work/stock.cost $work/$mode.cost || fail accounting $file $mode
 		if(~ $objtype arm64 && ! ~ $mode stock){
 			want='0 sites, 0 descents'
-			if(~ $mode on && ~ $eligible 1 && ~ $p 1 && ~ $#* 0)want='[1-9][0-9]* sites, [1-9][0-9]* descents'
+			if(~ $mode on && ~ $p 1 && ~ $#* 0)want='[1-9][0-9]* sites, [1-9][0-9]* descents'
 			grep -s '^stats: AVL JIT '^$want^'$' $work/$mode.stats || fail activity $file $mode
 		}
 	}

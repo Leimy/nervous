@@ -12,6 +12,10 @@
 #include "../../include/nvproc.h"
 #include "../../include/nvsched.h"
 
+#ifdef NVNATIVE
+#include "../../include/nvnative.h"
+#endif
+
 #include "modules.h"
 #include "repl.h"
 
@@ -467,7 +471,7 @@ void
 main(int argc, char **argv)
 {
 	char *file, *src, *stressenv, *offloadenv, *parg;
-	char *libdir = nil;
+	char *libdir = nil, *gridkeep = nil;
 	int mode, gcstress;
 	vlong heaplimit, gcoffload, worklimit, nsched;
 	long n;
@@ -525,6 +529,7 @@ main(int argc, char **argv)
 	}
 	ARGBEGIN{
 	case 'i': mode = 'i'; break;
+	case 'K': gridkeep = EARGF(usage()); break;
 	case 'L': libdir = EARGF(usage()); break;
 	case 's': stats = 1; break;
 	case 'G': gcstress = 1; break;
@@ -576,6 +581,7 @@ main(int argc, char **argv)
 	case 'X': mode = 'X'; file = EARGF(usage()); break;
 	default: usage();
 	}ARGEND
+	if(gridkeep != nil && mode != 'c') usage();
 	if(mode=='i'){
 		if(file!=nil || argc!=0 || nsched!=1 || input || output || files || ports || peerfd >= 0 || stats || gcoffload!=0)
 			usage();
@@ -609,6 +615,9 @@ main(int argc, char **argv)
 			nvmodulefree(m);
 			exits("verify");
 		}
+#ifdef NVNATIVE
+		if(nvnativeprepare(m, err, sizeof err) < 0) sysfatal("%s", err);
+#endif
 		if(mode == 'X')
 			runscheduled(m, argc, argv, heaplimit, gcstress, gcoffload, worklimit, (int)nsched, stats, input, output, files, ports, peerfd);
 		Binit(&bout, 1, OWRITE);
@@ -659,13 +668,16 @@ main(int argc, char **argv)
 	Binit(&bout, 1, OWRITE);
 	if(mode == 'c' || mode == 'r'){
 		nvlinksource(pr,file,libdir);
-		m = nvcompile(pr, err, sizeof err);
+		m = nvcompilegrid(pr, gridkeep, err, sizeof err);
 		if(m == nil){
 			Bterm(&bout);
 			fprint(2, "%s\n", err);
 			programfree(pr);
 			exits("compile");
 		}
+#ifdef NVNATIVE
+		if(nvnativeprepare(m, err, sizeof err) < 0) sysfatal("%s", err);
+#endif
 		if(mode == 'c'){
 			nvdisasm(&bout, m);
 			nvmodulefree(m);

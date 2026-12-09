@@ -343,7 +343,7 @@ HEADER='''/* Generated from symbolic bytecode. No native term or pointer escapes
 #include "nvvm.h"
 #include "nvexec.h"
 #include "nvnative.h"
-typedef char NvNativePackABI[(NV_NATIVE_ABI == 2) ? 1 : -1];
+typedef char NvNativePackABI[(NV_NATIVE_ABI == 3) ? 1 : -1];
 #define SMALL(t) (((t)&NvTagmask)==NvTagint)
 #define BOX(t,k) (NvBoxed(t) && NvHdrkind(NvBoxptr(t)[0])==(k))
 #define FORM(t,k,n) (NvBoxed(t) && NvBoxptr(t)[0]==NvHdr((k),(n)))

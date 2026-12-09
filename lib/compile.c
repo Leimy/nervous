@@ -1694,8 +1694,10 @@ validatemodule(NvModule *m, char *err, int nerr)
 	return 0;
 }
 
+#include "gridopt.h"
+
 NvModule *
-nvcompile(Program *program, char *err, int nerr)
+nvcompilegrid(Program *program, char *keep, char *err, int nerr)
 {
 	Compiler c;
 	NvModule *m;
@@ -1723,9 +1725,16 @@ nvcompile(Program *program, char *err, int nerr)
 	}
 	for(i = 0; i < m->nfunc; i++)
 		if(m->func[i].ninsn == 0){ snprint(err,nerr,"empty compiled function"); nvmodulefree(m); return nil; }
+	if(keep != nil && gridspecialize(m, keep) < 0){ snprint(err,nerr,"out_of_memory"); nvmodulefree(m); return nil; }
 	if(validatemodule(m, err, nerr) < 0){
 		nvmodulefree(m);
 		return nil;
 	}
 	return m;
+}
+
+NvModule *
+nvcompile(Program *program, char *err, int nerr)
+{
+	return nvcompilegrid(program, nil, err, nerr);
 }

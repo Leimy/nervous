@@ -19,10 +19,16 @@ fn build {
         for(source in $NATIVESRC){
             image=$work/m^$#images^.nvb
             rc tools/native/bytecode.rc $source >$image || exit bytecode
+            switch($source){
+            case *.nv
+                keep=`{$NATIVEPYTHON tools/native/roots.py $image}
+                if(! ~ $#keep 1)exit recognition
+                ./nervous -L lib -K $keep -c $source >$image^.grid || exit specialize
+            }
             images=($images $image)
         }
         pack=$work/loops.c
-        $NATIVEPYTHON tools/native/generate.py -o $pack $images || exit generate
+        $NATIVEPYTHON tools/native/generate.py --grid -o $pack $images || exit generate
     }
     $CC $CFLAGS -Iinclude -o $work/loops.$O $pack || exit compile
     objects=()
@@ -38,6 +44,9 @@ fn build {
     mv $exe nervous-native || exit publish
     if(~ $"checks check){
         rc tests/native/run.rc fair && rc tests/native/oracle.rc $pack || exit checks
+        if(~ $"NATIVEGRIDCHECK 1 || ~ examples/soft_serve.nv $NATIVESRC){
+            rc tests/native/grid.rc || exit grid-check
+        }
     }
     exit ''
 }

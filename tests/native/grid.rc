@@ -1,0 +1,43 @@
+#!/bin/rc
+# Forest and Soft Serve are selected as source inputs to this check.
+rfork e
+w=/tmp/nervous-native-grid-$pid
+mkdir $w || exit scratch
+fn check {
+ for(src in foggy_forest soft_serve){
+  file=examples/$src^.nv
+  ./nervous -L lib -c $file >$w/base &&
+   ./nervous-native -L lib -c $file >$w/selected &&
+   ./nervous-native -b $w/base >$w/saved &&
+   cmp $w/selected $w/saved || exit inconsistent
+  ./nervous-native -b $w/selected >$w/again && cmp $w/selected $w/again || exit unstable
+  for(side in base selected){
+   awk '/^func / {name=$2; n=0} / binbyteat / {n++} /^end$/ {print name,n}' $w/$side >$w/$side^.counts
+  }
+  site=scan
+  if(~ $src soft_serve)site=tile
+  awk -v 'site='^$site 'NR==FNR {old[$1]=$2; next} {if ($2 != old[$1]+($1==site)) bad=1; if ($1==site) found++} END {exit bad || found!=1}' $w/base.counts $w/selected.counts || exit grid-sites
+ }
+ ./nervous -L lib -c tests/native/grid-edges.nv >$w/ordinary &&
+ ./nervous -L lib -K ',,' -c tests/native/grid-edges.nv >$w/checked || exit edge-compile
+ if(cmp -s $w/ordinary $w/checked)exit missing-specialization
+ ./nervous -X $w/ordinary main >$w/want || exit edge-control
+ for(flag in normal stress){
+  opts=()
+  if(~ $flag stress)opts=(-G)
+  ./nervous $opts -X $w/checked main >$w/out && cmp $w/want $w/out || exit edge-result
+ }
+ # A project can supply its own bytegrid with the same exported names.
+ mkdir $w/custom && cp lib/*.nv $w/custom || exit custom-library
+ echo 'import bytegrid; fn main() { bytegrid.get(${1, 1, "A"}, 0, 0) }' >$w/custom/client.nv
+ sed 's/ok, byte}/changed, byte}/' lib/bytegrid.nv >$w/custom/bytegrid.nv
+ ./nervous -c $w/custom/client.nv >$w/plain &&
+  ./nervous -K ',,' -c $w/custom/client.nv >$w/customized &&
+  cmp $w/plain $w/customized || exit custom-specialization
+ exit ''
+}
+@{check}
+result=$status
+if(! ~ $result ''){ echo 'grid regression artifacts:' $w >[1=2]; exit $result }
+rm -r $w
+echo ok - checked grid reads preserve Forest loops and specialize scan and tile

@@ -10,8 +10,8 @@
 
 /* Bind only after verification. Compare serialized fields; atom IDs,
  * resolved calls and loop descriptors are filled separately at run time. */
-DerivedFunc*
-nvnativeimage(NvModule *m)
+static DerivedImage*
+matchimage(NvModule *m)
 {
 	DerivedImage *p;
 	DerivedFunc *s;
@@ -43,9 +43,48 @@ nvnativeimage(NvModule *m)
 				break;
 		}
 		if(j == m->nfunc)
-			return p->functions;
+			return p;
 	}
 	return nil;
+}
+
+DerivedFunc*
+nvnativeimage(NvModule *m)
+{
+	DerivedImage *image;
+
+	image = matchimage(m);
+	return image == nil ? nil : image->functions;
+}
+
+/* Called while the CLI still owns the freshly loaded module exclusively. */
+int
+nvnativeprepare(NvModule *m, char *err, int nerr)
+{
+	DerivedImage *image;
+	DerivedFunc *src, *dst;
+	NvFunc *f;
+	NvInsn *code;
+	int i;
+
+	image = matchimage(m);
+	if(image == nil || image->replacement == 0)
+		return 0;
+	src = image->functions;
+	dst = nvnativeimages[image->replacement-1].functions;
+	for(i=0; i<m->nfunc; i++){
+		if(src[i].insn == dst[i].insn && src[i].nreg == dst[i].nreg)
+			continue;
+		f = &m->func[i];
+		code = malloc(dst[i].ninsn * sizeof *code);
+		if(code == nil){ snprint(err,nerr,"out_of_memory"); return -1; }
+		memmove(code, dst[i].insn, dst[i].ninsn * sizeof *code);
+		free(f->insn);
+		f->insn = code;
+		f->ninsn = dst[i].ninsn;
+		f->nreg = dst[i].nreg;
+	}
+	return nvverify(m, err, nerr);
 }
 
 /* The leaf allocates nothing and commits only complete recur iterations.

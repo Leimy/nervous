@@ -1,0 +1,5 @@
+zombie amd64
+/bin/6c
+/bin/6l
+../on:  amd64 plan 9 executable
+../off: amd64 plan 9 executable

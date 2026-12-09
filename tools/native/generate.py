@@ -126,17 +126,36 @@ def c_constant(item):
     return f'{{K{kind}, 0, "{value}"}}'
 
 
-def generate(paths, output):
+def image_pairs(paths, grid):
+    for path in paths:
+        original = read_image(path)
+        candidate = path.with_name(path.name + ".grid")
+        if grid and candidate.exists():
+            updated = read_image(candidate)
+            if updated != original:
+                # Require identical generated leaves, including inlined helpers.
+                def leaves(image):
+                    return {d["function_index"]: (c, d) for c, d in lower(*image, 0)}
+                before, after = leaves(original), leaves(updated)
+                if (original[0] == updated[0] and
+                    [f.name for f in original[1]] == [f.name for f in updated[1]] and
+                    all(after.get(i) == leaf for i, leaf in before.items())):
+                    yield path, original, True, True
+                    yield candidate, updated, True, False
+                    continue
+        yield path, original, False, False
+
+
+def generate(paths, output, grid=False):
     output.write(HEADER)
     entries, images, bodies = [], [], {}
-    for number, path in enumerate(paths):
-        pool, functions = read_image(path)
+    for number, (path, (pool, functions), retain, replace) in enumerate(image_pairs(paths, grid)):
         try:
             regions = list(lower(pool, functions, number))
         except (IndexError, KeyError, ValueError) as error:
             raise ValueError(f"{path}: invalid operands; use nervous -b to verify the module") from error
         print(f"{path}: {len(regions)} native loop(s)", file=sys.stderr)
-        if not regions:
+        if not regions and not retain:
             continue
         chosen = {}
         for source, desc in regions:
@@ -161,7 +180,7 @@ def generate(paths, output):
             index, entry = chosen.get(f.index, (-1, 0))
             rows.append(f'{{"{f.name}", {f.nreg}, {len(f.code)}, {index}, {entry}, {bodies[f.code]}}}')
         output.write(array(f"static DerivedFunc {funcs_name}", rows))
-        images.append(f"{{{len(pool)}, {len(functions)}, {pool_name}, {funcs_name}}}")
+        images.append(f"{{{len(pool)}, {len(functions)}, {pool_name}, {funcs_name}, {len(images)+2 if replace else 0}}}")
     output.write(array("DerivedEntry nvnativeentries", entries))
     output.write(array("DerivedImage nvnativeimages", images))
     output.write(f"int nvnnativeimages = {len(images)};\n")
@@ -170,6 +189,7 @@ def generate(paths, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-o", "--output", required=True, type=Path)
+    parser.add_argument("--grid", action="store_true", help="consider compiler-generated .grid companions")
     parser.add_argument("modules", nargs="+", type=Path)
     opt = parser.parse_args()
     if any(p.resolve() == opt.output.resolve() for p in opt.modules):
@@ -178,7 +198,7 @@ def main():
     try:
         with NamedTemporaryFile(mode="w", dir=opt.output.parent, encoding="ascii", delete=False) as f:
             temp = Path(f.name)
-            generate(opt.modules, f)
+            generate(opt.modules, f, opt.grid)
         temp.replace(opt.output)
     except (OSError, ValueError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")

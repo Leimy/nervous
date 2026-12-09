@@ -538,7 +538,21 @@ It accepts the same commands and saved bytecode as
 For scheduled execution,
 .B \-s
 also reports completed native batches and iterations.
-The module loader checks the entire verified image before enabling its loops.
+For source inputs the pack builder also specializes checked three-argument
+bytegrid.get calls outside functions selected for native loops.
+The internal compiler option
+.BI \-K " indices"
+is used with
+.B \-c
+for this second pass.
+Indices are comma-delimited function numbers with a leading and trailing
+comma; two commas select an empty exclusion list.
+The module loader checks the entire verified image before selecting its code.
+Use
+.B nervous-native
+with
+.B \-c
+to export the selected bytecode for another executor.
 Changed or unselected modules use the interpreter.
 See
 .B tools/native/README.md
@@ -547,13 +561,16 @@ for build options and examples.
 .B mk jit
 builds a separate
 .B nervous-jit
-launcher. Request the AVL lookup compiler for one invocation from rc:
+launcher. Before enabling it or running mk jit-check on ARM64, verify that the
+kernel includes the segflush page-rounding fix (9front commit 4caf6c1b
+or equivalent). An older kernel can panic during code publication.
+Request the AVL lookup compiler for one invocation from rc:
 .EX
 nervous_avljit=1 ./nervous-jit -s -p 1 -L lib -r tests/jit/boxed.nv main
 .EE
 The example returns 1920. On the tested ARM64 kernel, the AVL JIT
 statistics line reports sites and completed native tree descents.
-An unset switch, an ordinary kernel, multiple schedulers, and forced
+An unset switch, multiple schedulers, and forced
 GC use the interpreter. Other architectures build the stock launcher.
 Run
 .B mk jit-check

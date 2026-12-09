@@ -48,7 +48,7 @@ For a split build without the 9vz wrapper, produce one verified image per progra
 
 ## How the runtime uses a loop
 
-The loader verifies the module first, then compares its complete image to the prelinked tables. A matching list-test backedge can enter a generated leaf from ordinary dispatch. The leaf carries arguments in locals, checks term representation and bounds, and commits only complete iterations within the remaining reduction budget. When the next iteration exceeds the remaining reductions but fits a fresh slice, the actor yields at its loop header. It retains the arguments and traversal-work remainder from completed iterations. The scheduler can run another actor and retry the saved header on its next dispatch. Only completed work is charged. An iteration too expensive for the full grant can progress instruction by instruction. Unsupported paths also continue in ordinary dispatch. A pending collector request, forced collection, or explicit heap or work limit also returns control to the interpreter. The stock bytecode format and calling convention apply throughout. Regenerate previously emitted C packs for native ABI 2. [Generator](generate.py) · [Runtime entry](../../lib/native.c)
+The loader verifies the module first, then compares its complete image to the prelinked tables. A matching list-test backedge can enter a generated leaf from ordinary dispatch. The leaf carries arguments in locals, checks term representation and bounds, and commits only complete iterations within the remaining reduction budget. When the next iteration exceeds the remaining reductions but fits a fresh slice, the actor yields at its loop header. It retains the arguments and traversal-work remainder from completed iterations. The scheduler can run another actor and retry the saved header on its next dispatch. Only completed work is charged. An iteration too expensive for the full grant can progress instruction by instruction. Unsupported paths also continue in ordinary dispatch. A pending collector request, forced collection, or explicit heap or work limit also returns control to the interpreter. The stock bytecode format and calling convention apply throughout. Regenerate previously emitted C packs for native ABI 3. [Generator](generate.py) · [Runtime entry](../../lib/native.c)
 
 ## Reproduce the regression
 
@@ -68,3 +68,29 @@ mk tests && @{rfork n; bind nervous-native nervous && rc tests/run.rc}
 ```
 
 The full ordinary suite passed on limb using both the stock and native launchers. The native checks passed all 24 budget boundaries and handled 49 forced collector requests. A separate rebuild selecting only the arithmetic example produced zero native iterations on Sonar and preserved its answer. `mk clean` removes both executables and their object files.
+
+## Checked grid reads in source packs
+
+Both native build routes first compile each selected source to ordinary verified
+bytecode. They ask the native loop generator which functions it recognizes,
+then compile the source again with those functions excluded from grid-read
+specialization. The pack accepts the second image only if all original
+generated leaves, including their metadata and inlined helper code, still
+match. The compiler specializes eligible three-argument bytegrid.get calls
+against the linked helper definitions. Guard failures call the original
+helper, including for row-backed grids and short storage.
+
+The native launcher recognizes the original image from source or saved
+bytecode, applies the selected function bodies before execution, and verifies
+the result. Use nervous-native -L lib -c examples/soft_serve.nv to export the
+selected bytecode for another executor. Saved modules supplied directly to
+the pack builder retain their bytecode. The ordinary compiler emits its usual
+image. Regenerate C registries for native ABI 3.
+
+Include examples/soft_serve.nv alongside the Forest, Sonar and fairness inputs
+when running the native checks to exercise automatic selection, saved-image
+replay and repeated loading. Forest preserves corners and tilted and
+specializes scan. Soft Serve specializes tile even though it has no prelinked
+loop.
+
+[ARM64 acceptance measurements and individual trials](../../bench/runs/native-loops/checked-grid/README.md)

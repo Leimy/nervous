@@ -1,0 +1,43 @@
+6c -FTVw -o cmd/nervous/repl.6 cmd/nervous/repl.c
+6c -FTVw -o cmd/nervous/modules.6 cmd/nervous/modules.c
+6c -FTVw -o cmd/nervous/main.6 cmd/nervous/main.c
+6c -FTVw -o lib/alloc.6 lib/alloc.c
+6c -FTVw -o lib/ast.6 lib/ast.c
+6c -FTVw -o lib/bcread.6 lib/bcread.c
+6c -FTVw -o lib/bytecode.6 lib/bytecode.c
+6c -FTVw -o lib/compile.6 lib/compile.c
+6c -FTVw -o lib/exec.6 lib/exec.c
+6c -FTVw -o lib/format.6 lib/format.c
+6c -FTVw -o lib/gc.6 lib/gc.c
+6c -FTVw -o lib/lex.6 lib/lex.c
+6c -FTVw -o lib/parse.6 lib/parse.c
+6c -FTVw -o lib/patbc.6 lib/patbc.c
+6c -FTVw -o lib/patcompile.6 lib/patcompile.c
+6c -FTVw -o lib/pattern.6 lib/pattern.c
+6c -FTVw -o lib/process.6 lib/process.c
+6c -FTVw -o lib/port.6 lib/port.c
+6c -FTVw -o lib/sched.6 lib/sched.c
+6c -FTVw -o lib/value.6 lib/value.c
+6c -FTVw -o lib/verify.6 lib/verify.c
+6c -FTVw -o lib/vm.6 lib/vm.c
+6c -FTVw -DNVNATIVE -o cmd/nervous/native-main.6 cmd/nervous/main.c
+6c -FTVw -DNVNATIVE -o lib/native-exec.6 lib/exec.c
+6c -FTVw -DNVNATIVE -o lib/native-verify.6 lib/verify.c
+6c -FTVw -o lib/native.6 lib/native.c
+warning: lib/exec.c:827 used and not set: divisor 
+warning: lib/exec.c:1612 32-bit unsigned complement zero-extended to 64 bits
+warning: lib/value.c:196 32-bit unsigned complement zero-extended to 64 bits
+6l $LDFLAGS -o nervous cmd/nervous/repl.6 cmd/nervous/modules.6 cmd/nervous/main.6 lib/alloc.6 lib/ast.6 lib/bcread.6 lib/bytecode.6 lib/compile.6 lib/exec.6 lib/format.6 lib/gc.6 lib/lex.6 lib/parse.6 lib/patbc.6 lib/patcompile.6 lib/pattern.6 lib/process.6 lib/port.6 lib/sched.6 lib/value.6 lib/verify.6 lib/vm.6
+warning: lib/exec.c:827 used and not set: divisor 
+warning: lib/exec.c:1612 32-bit unsigned complement zero-extended to 64 bits
+rc tools/native/build.rc check
+ok - forest from source and saved bytecode
+ok - sonar-sample from source and saved bytecode
+ok - sonar-repeat from source and saved bytecode
+ok - changed-helper from source and saved bytecode
+ok - sonar-G from source and saved bytecode
+ok - sonar-H from source and saved bytecode
+ok - sonar-w from source and saved bytecode
+ok - competing-actor from source and saved bytecode
+ok - native loop: 24 budget boundaries, 8 budget resumes across GC, zero-commit retry, tiny-grant progress, 49 forced GC requests
+ok - checked grid reads preserve Forest loops and specialize scan and tile
