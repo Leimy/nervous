@@ -1,0 +1,23 @@
+import bytegrid;
+
+fn read(grid, x) {
+    match bytegrid.get(grid, x, 0) {
+        'none => -1;
+        ${'ok, 46} => 1000;
+        ${'ok, byte} => byte
+    }
+}
+
+fn escape(grid) {
+    result = bytegrid.get(grid, 1, 0);
+    match result {
+        ${'ok, byte} => ${byte, result};
+        other => other
+    }
+}
+
+fn main() {
+    flat = ${2, 1, ".A"};
+    ${'ok, rows} = bytegrid.add_row(bytegrid.new(), ".A");
+    ${read(flat, 0), read(flat, 1), read(flat, 2), read(rows, 0), read(rows, 1), escape(flat)}
+}

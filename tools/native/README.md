@@ -94,3 +94,12 @@ specializes scan. Soft Serve specializes tile even though it has no prelinked
 loop.
 
 [ARM64 acceptance measurements and individual trials](../../bench/runs/native-loops/checked-grid/README.md)
+
+When a checked bytegrid.get result feeds a recognized ok-pattern match,
+the successful flat-grid read supplies the byte directly to its arm.
+A literal-byte arm may precede the general byte arm. The compiler keeps
+the result tuple when the arm can observe it or the continuation is
+unsupported. Bounds and representation failures still take the library path.
+
+Direct-byte matching reduced Day 9 launch-to-exit time by 4.0–4.4% on limb
+and 2.7–2.9% on zombie. [Paired measurements](../../bench/runs/native-loops/direct-byte/README.md)

@@ -27,6 +27,14 @@ fn check {
   if(~ $flag stress)opts=(-G)
   ./nervous $opts -X $w/checked main >$w/out && cmp $w/want $w/out || exit edge-result
  }
+ ./nervous -L lib -K ',,' -c tests/native/grid-match.nv >$w/match || exit match-compile
+ # Between the checked byte read and its guard-failure target there must
+ # be no tuple construction in the two-arm match.
+ awk '/^func /{active=($2=="read")} active && / binbyteat /{slow=$NF; seen=1; next}
+      active && seen && $1+0 < slow && / tuple /{bad=1}
+      END{exit !seen || bad}' $w/match || exit match-tuple
+ echo '${1000, 65, -1, 1000, 65, ${65, ${''ok, 65}}}' >$w/match-want
+ ./nervous -X $w/match main >$w/match-out && cmp $w/match-want $w/match-out || exit match-answer
  # A project can supply its own bytegrid with the same exported names.
  mkdir $w/custom && cp lib/*.nv $w/custom || exit custom-library
  echo 'import bytegrid; fn main() { bytegrid.get(${1, 1, "A"}, 0, 0) }' >$w/custom/client.nv
