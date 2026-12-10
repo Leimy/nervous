@@ -1,0 +1,27 @@
+#!/bin/rc
+rfork e
+root=$1
+probe=$root/tests/multicore/ownerprobe
+d=/tmp/nervous-owner-regress-$pid
+mkdir $d && cd $d || exit scratch
+for(mode in killvm killlauncher){
+	$root/nervous -J -p 4 -o 4096 -r $root/tests/multicore/del.nv main >$mode.log >[2=1] &
+	child=$apid
+	$probe snapshot $d/$mode.log 3 >$mode.members || exit snapshot
+	members=`{cat $mode.members}
+	$probe $mode $members && $probe gone $members || exit orphans
+	wait $child
+}
+# Prove the execed native driver (which has pruned its VM fds) is covered.
+cp $root/tests/port/driver ./driver || exit driver
+$root/nervous -J -p 4 -P -L $root/lib -r $root/tests/port/open.nv stall >port.log >[2=1] &
+child=$apid
+for(i in `{seq 1 100}){if(! test -s driver.pid)sleep 0.02}
+test -s driver.pid && $probe snapshot $d/port.log 4 >port.members || exit port-snapshot
+members=`{cat port.members}
+driver=`{cat driver.pid}
+~ $driver $members || exit driver-outside-group
+$probe killvm $members && $probe gone $members || exit port-orphan
+wait $child
+cd / && rm -r $d || exit cleanup
+echo ok - hard death of the VM or launcher takes down the guarded service

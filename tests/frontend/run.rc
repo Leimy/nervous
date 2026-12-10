@@ -209,6 +209,13 @@ faulted arithmetic-loop-overflow arithmetic-loop.nv overflow overflow
 ran early-exit early-exit.nv main arithmetic-loop.out
 ran register-calls register-calls.nv main arithmetic-loop.out
 grep -s '^[0-9]+: callregs ' $tmp/bc || fail register-call-codegen
+awk '/^const /{c[n++]=$3} $2=="callregs" && c[$4]=="total"{hit++}
+     $2=="callregs" && c[$4]=="mixed"{bad++} END{if(hit!=2 || bad)exit 1}' $tmp/bc || fail register-call-clauses
+# Wildcards can fit the tuple entry even when all incoming registers cannot.
+awk 'BEGIN {printf "fn wide("; for(i=0;i<250;i++)printf "%s_",i?", ":""; print ") { 1 + 2 + 3 + 4 + 5 + 6 + 7 }"; print "fn main() { 42 }"}' >$tmp/wide.nv
+$bin -r $tmp/wide.nv main >$tmp/result || fail register-call-pressure
+echo 42 >$tmp/expected-wide
+cmp $tmp/expected-wide $tmp/result || fail register-call-pressure-result
 for(offload in 0 1){
 	$bin -G -o $offload -X $tmp/bc main >$tmp/out || fail register-call-collection
 	cmp -s $tmp/out $testdir/arithmetic-loop.out || fail register-call-result

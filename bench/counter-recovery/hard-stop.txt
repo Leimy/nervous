@@ -1,0 +1,14 @@
+withheld Rwrite id=17:1 tag=18 count=14
+cat: write error copying wire: mount rpc error
+lock: rc  # status=pending
+sending op 17:1 add 1
+17:1 ok
+ok
+lock: can't open counter.lock read/write: 'counter.lock' file locked
+     25 before
+     25 target/counter.journal
+     50 total
+journal-identical
+scheduler: interrupted
+lock: rc  # status=run
+      0 rescued.survivors

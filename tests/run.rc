@@ -288,6 +288,7 @@ for(p in 1 2 4){
 }
 $testroot/multicore/stoptest || exit shutdown
 rc $testroot/multicore/del.rc || exit del
+rc $testroot/multicore/owner.rc $root || exit service-owner
 $testroot/multicore/exitstormtest $testroot/multicore/exitstorm.nv || exit exitstorm-accounting
 echo ok - multicore: per-sender order, PID stability across steals, and exit under a send storm at -p 1/2/4
 

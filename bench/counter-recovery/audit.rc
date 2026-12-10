@@ -1,0 +1,11 @@
+#!/bin/rc
+rfork e
+cd $1 || exit directory
+stage=$2
+log=`{pwd}^/^$stage^.log
+for(p in `{ps | awk '$NF=="nervous" || $NF=="lock" || $NF=="nvport" {print $2}'}){
+	if(test -e /proc/$p && awk -v 'path='^$log '$NF == path { found=1 } END { exit !found }' /proc/$p/fd >[2]/dev/null){
+		echo owned $p `{cat /proc/$p/noteid}
+	}
+}
+exit ''

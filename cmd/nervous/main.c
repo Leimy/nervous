@@ -19,6 +19,8 @@
 #include "modules.h"
 #include "repl.h"
 
+extern int nvguardstart(void);
+
 static char *version = "nervous frontend 4";
 
 /*
@@ -46,7 +48,7 @@ interrupt(void *ureg, char *note)
 static void
 usage(void)
 {
-	fprint(2, "usage: nervous [-sGIODP] [-U fd] [-L directory] [-H heapwords] [-o words] [-w visits] [-p schedulers] [-i | -a file | -A v2file | -b bytecode | -c source | -f file | -F v2file | -r source entry [args...] | -x bytecode entry [args...] | -t bytecode entry [args...] | -X bytecode entry [args...]]\n");
+	fprint(2, "usage: nervous [-sGIODPJ] [-U fd] [-L directory] [-H heapwords] [-o words] [-w visits] [-p schedulers] [-i | -a file | -A v2file | -b bytecode | -c source | -f file | -F v2file | -r source entry [args...] | -x bytecode entry [args...] | -t bytecode entry [args...] | -X bytecode entry [args...]]\n");
 	exits("usage");
 }
 
@@ -472,7 +474,7 @@ main(int argc, char **argv)
 {
 	char *file, *src, *stressenv, *offloadenv, *parg;
 	char *libdir = nil, *gridkeep = nil;
-	int mode, gcstress;
+	int mode, gcstress, guarded = 0;
 	vlong heaplimit, gcoffload, worklimit, nsched;
 	long n;
 	Parser p;
@@ -532,6 +534,7 @@ main(int argc, char **argv)
 	case 'K': gridkeep = EARGF(usage()); break;
 	case 'L': libdir = EARGF(usage()); break;
 	case 's': stats = 1; break;
+	case 'J': guarded = 1; break;
 	case 'G': gcstress = 1; break;
 	case 'P': ports = 1; break;
 	case 'D': files = 1; break;
@@ -581,6 +584,10 @@ main(int argc, char **argv)
 	case 'X': mode = 'X'; file = EARGF(usage()); break;
 	default: usage();
 	}ARGEND
+	if(guarded){
+		if(mode!='r' && mode!='X') usage();
+		nvownerwitness = nvguardstart();
+	}
 	if(gridkeep != nil && mode != 'c') usage();
 	if(mode=='i'){
 		if(file!=nil || argc!=0 || nsched!=1 || input || output || files || ports || peerfd >= 0 || stats || gcoffload!=0)

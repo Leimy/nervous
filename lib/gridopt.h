@@ -6,18 +6,25 @@ struct GridConst { int pc, field, kind; char *value; };
 #include "gridshape.h"
 
 static int
-gridmatch(NvModule *m, NvFunc *f, NvInsn *shape, int n, GridConst *refs, int nr)
+gridmatchform(NvModule *m, NvFunc *f, NvInsn *shape, int n, GridConst *refs, int nr, int regs)
 {
 	int i, index;
-	NvInsn in;
+	NvInsn in, want;
 	NvConst *k;
 
 	if(f->ninsn < n) return 0;
 	for(i=0; i<n; i++){
 		in = f->insn[i];
-		if(shape[i].a == -1) in.a = -1;
-		if(shape[i].b == -1) in.b = -1;
-		if(memcmp(&in, &shape[i], sizeof in) != 0) return 0;
+		want = shape[i];
+		/* A register call shortens the row-map fallback by one instruction.
+		 * The uniform byte_at entry adds one arity-failure target. Keep
+		 * both layouts exact, including all guards and constant values. */
+		if(regs && shape == getshape && (i == 0 || i == 4)) want.c--;
+		if(regs && shape == getshape && i == 8) want.a--;
+		if(regs && shape == byteshape && i == 0) want.c++;
+		if(want.a == -1) in.a = -1;
+		if(want.b == -1) in.b = -1;
+		if(memcmp(&in, &want, sizeof in) != 0) return 0;
 	}
 	for(i=0; i<nr; i++){
 		in = f->insn[refs[i].pc];
@@ -30,6 +37,12 @@ gridmatch(NvModule *m, NvFunc *f, NvInsn *shape, int n, GridConst *refs, int nr)
 		}else if(strcmp(k->text, refs[i].value) != 0) return 0;
 	}
 	return 1;
+}
+
+static int
+gridmatch(NvModule *m, NvFunc *f, NvInsn *shape, int n, GridConst *refs, int nr)
+{
+	return gridmatchform(m,f,shape,n,refs,nr,0) || gridmatchform(m,f,shape,n,refs,nr,1);
 }
 
 /* Prove that the remainder of this arm never observes the whole result.
@@ -68,6 +81,9 @@ gridbody(NvFunc *f, int pc, int result, int *budget)
 			break;
 		case Otuple:
 			if(result >= in.b && result-in.b < in.c) return 0;
+			break;
+		case Ocallregs:
+			if(result >= in.c && result-in.c < in.d) return 0;
 			break;
 		case Ocall:
 			if(in.c == result) return 0;

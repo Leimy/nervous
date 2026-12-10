@@ -1,0 +1,10 @@
+killgroup gone 2837860 2837855 2837861 2837865 2837866 2837863 2837882 2837868 2837862 2837883
+ok m1 dropped committed reply, same address after restart, one increment
+killvm gone 2838798 2838793 2838799 2838822 2838803 2838821 2838808 2838806 2838800 2838801
+ok m2 dropped committed reply, same address after restart, one increment
+killlauncher gone 2839725 2839720 2839726 2839728 2839729 2839731 2839727 2839732 2839748 2839747
+ok m3 dropped committed reply, same address after restart, one increment
+killgroup gone 2840659 2840654 2840660 2840667 2840679 2840664 2840665 2840661 2840680 2840662
+ok m4 dropped committed reply, same address after restart, one increment
+interrupt gone 2841587 2841582 2841588 2841589 2841594 2841606 2841590 2841607 2841593 2841591
+ok m5 dropped committed reply, same address after restart, one increment

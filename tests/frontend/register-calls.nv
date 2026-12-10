@@ -2,6 +2,8 @@
 fn main() {
     box = ${'token, <<1:8, 2:8, 3:8>>, 2305843009213693952};
     64 = depth(64, box);
+    13 = total([2, 4], 7);
+    6 = mixed(5) + mixed(0, 1);
     'ok
 }
 
@@ -38,3 +40,10 @@ fn fair() {
     170000 = work(10000, p, 0);
     receive { 'ran => 'ok; after 0 => exit 'starved }
 }
+
+// No self-tail call. Register entry must preserve clause order and guards.
+fn total([], acc) { acc }
+fn total([x | xs], acc) when is_int(x) { x + total(xs, acc) }
+fn total(_, _) { 0 }
+fn mixed(x) { x }
+fn mixed(x, y) { x + y }

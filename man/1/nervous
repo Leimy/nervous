@@ -4,7 +4,7 @@ nervous \- compile and run Nervous, a concurrent language and register virtual m
 .SH SYNOPSIS
 .B nervous
 [
-.B \-sGIODP
+.B \-sGIODPJ
 ]
 [
 .B \-U
@@ -109,6 +109,23 @@ or EOF ends the session.
 .PP
 The common flags, meaningful whenever a program actually executes
 (\fB\-r\fR, \fB\-x\fR, \fB\-t\fR, \fB\-X\fR), are:
+.TP
+.B \-J
+Guard a service started with
+.B \-r
+or
+.BR \-X .
+The launcher waits for the VM and forwards interrupt to it.
+The VM and its runtime helpers inherit a private note group.
+A separate watcher sleeps on a pipe until the launcher dies or the VM exits.
+It terminates remaining members and verifies that runtime helpers have released
+their inherited lifetime descriptor. This includes a blocked native port
+driver in the service group. An external program that deliberately starts
+another note group is outside this guarantee. The watcher needs permission
+to read service note IDs and control service processes in
+.BR /proc .
+There are two extra waiting processes per guarded VM. Ordinary invocations
+keep their existing process layout. The counter9p launcher enables this option.
 .TP
 .B \-I
 Under

@@ -67,7 +67,20 @@ fn three(a,b,c) {
     ${'ok,1}=intmap.get(m,1); ${'ok,2}=intmap.get(m,2); ${'ok,3}=intmap.get(m,3);
     'ok
 }
+// Two passes over a permuted key set exercise both growth and replacements.
+fn mixed_puts(m, 62) { m }
+fn mixed_puts(m, i) {
+    k = i * 13 % 31;
+    before = intmap.get(m, k);
+    next = intmap.put(m, k, i);
+    verify(next);
+    ${'ok, actual} = intmap.get(next, k);
+    'true = actual == i;
+    'true = intmap.get(m, k) == before;
+    mixed_puts(next, i + 1)
+}
 fn maps() {
+    mixed_puts(intmap.new(), 0);
     'ok=three(1,2,3); 'ok=three(3,2,1); 'ok=three(3,1,2); 'ok=three(1,3,2);
     m=fill(intmap.new(),127);
     'ok=check(m,127);

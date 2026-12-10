@@ -1,0 +1,66 @@
+#!/bin/rc
+rfork e
+if(! ~ $"projectroot '') root=$projectroot
+if not root=/usr/dave/work/nervous
+d=$1
+host=$2
+name=$3
+failuremode=$4
+if(~ $"failuremode '')failuremode=interrupt
+p=$d/$name
+mkdir $p && cd $p && mkdir spectator mnt || exit setup
+fn await {
+	for(i in `{seq 1 1000}){
+		if(test -s $1) exit ''
+		if(test -e peer.done) exit peer-exited
+		sleep 0.02
+	}
+	exit timeout
+}
+fn event {echo $1 `{$d/observe} >>events}
+fn checks {
+	@{await first.bound} && @{await other.bound} || exit addresses
+	a=tcp!^`{cat first.bound}
+	b=tcp!^`{cat other.bound}
+	srv -n -m $b healthy $p/spectator || exit sibling-mount
+	rc $root/examples/counter-client.rc $p/client init 17 || exit init
+	srv $a upstream && srv -e 'exec $root/tests/io/countercut /srv/upstream 17:1 >[2]$p/cut.log' relay && mount -n /srv/relay $p/mnt || exit target-mount
+	~ `{cat mnt/value} 0 || exit initial
+	@{$d/observe spectator/value >samples >[2]observer.log && echo ok >reader-ok} &
+	reader=$apid
+	@{await samples} && sleep 3 && event issue || exit start
+	if(rc $root/examples/counter-client.rc $p/client $p/mnt add 1 >first.out >[2]first.err) exit unexpected-ack
+	event lost
+	grep -s 'mount rpc error' first.err && grep -s 'withheld Rwrite id=17:1 ' cut.log && test -d client/outbox.pending.17.1.add.1 || exit cut
+	unmount $p/mnt && rm /srv/relay /srv/upstream || exit release
+	echo cut >cut
+	@{await stopped} || exit stop
+	event restart
+	echo start >restart
+	@{await second.bound} && cmp first.bound second.bound || exit endpoint
+	event discovered
+	srv -n -m $a new $p/mnt && ~ `{cat mnt/value} 1 || exit recovered-value
+	event read
+	rc $root/examples/counter-client.rc $p/client $p/mnt resume >resume.out || exit retry
+	event ack
+	grep -s '^17:1 ok$' resume.out && ~ `{cat mnt/value} 1 && test -d client/outbox.ready.17.1.ok || exit duplicate
+	echo yes >confirmed
+	@{await journal} && sleep 3 && echo end >reader-stop || exit journal
+	wait $reader
+	test ! -s observer.log && test -s samples && test -s reader-ok || exit observer
+	unmount $p/mnt && unmount $p/spectator && echo end >finished || exit unmount
+}
+@{cd / && rcpu -h $host -c rc /mnt/term^$d/peer.rc $d $name $host $failuremode </dev/null >$p/peer.log >[2=1]; if(~ $status '') echo ok >$p/peer.done; if not echo failed >$p/peer.done} &
+peerpid=$apid
+<[4]/srv/clone {
+	board=`{read <[0=4]}
+	<[4=]@{rfork n && bind -c /srv/$board /srv && checks}
+	result=$status
+}
+if(! ~ $result ''){echo failed >abort; echo end >reader-stop; echo end >finished}
+wait $peerpid
+if(! ~ $result ''){echo failure $name $result >[1=2]; cat peer.log >[1=2]; exit $result}
+~ `{cat peer.done} ok || exit peer
+if(! ~ `{cat journal} unchanged)exit journal
+cat verified
+echo ok $name dropped committed reply, same address after restart, one increment

@@ -15,5 +15,5 @@ if(! test -e counter.lock){touch counter.lock || exit lock-file}
 exec lock counter.lock rc -c '
     if(! test -e counter.journal){touch counter.journal || exit journal-file}
     if(! test -e counter.pending){touch counter.pending || exit checkpoint-file}
-    exec $root/nervous $args -L $root/lib -r $root/examples/counter9p.nv $entry
+    exec $root/nervous -J $args -L $root/lib -r $root/examples/counter9p.nv $entry
 '

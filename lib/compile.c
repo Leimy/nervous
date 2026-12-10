@@ -1523,9 +1523,10 @@ markrecur(Fcomp *f, Expr *e)
 	return loops;
 }
 
-/* Discover the existing unpacked entries before emitting any forward calls. */
+/* Previous call layout, retained when materializing every argument would
+ * exhaust a bytecode resource that the tuple entry does not need. */
 static int
-regarity(Fn *source)
+loopregarity(Fn *source)
 {
 	Fcomp f;
 	NvFunc target;
@@ -1541,6 +1542,20 @@ regarity(Fn *source)
 	f.func = &target;
 	f.looparity = n;
 	return markrecur(&f, source->clauses->body) ? n : 0;
+}
+
+/* External tuple callers and register callers share the clause matcher. */
+static int
+regarity(Fn *source)
+{
+	Clause *cl;
+	int n;
+	if(source->clauses == nil) return 0;
+	n = exprcount(source->clauses->patterns);
+	if(n == 0 || n >= NvMaxreg) return 0;
+	for(cl = source->clauses->next; cl != nil; cl = cl->next)
+		if(exprcount(cl->patterns) != n) return 0;
+	return n;
 }
 
 static int
@@ -1596,6 +1611,8 @@ compilefunction(Compiler *c, Fn *source, NvFunc *out)
 	f.looparity = source->clauses != nil && source->clauses->next == nil ?
 		exprcount(source->clauses->patterns) : -1;
 	memset(f.entry, -1, sizeof f.entry);
+	if(source->regarity > 0)
+		f.entry[source->regarity] = -2;
 	for(cl = source->clauses; cl != nil; cl = cl->next)
 		markrecur(&f, cl->body);
 	for(i = 0; i < NvMaxreg; i++)
@@ -1696,8 +1713,8 @@ validatemodule(NvModule *m, char *err, int nerr)
 
 #include "gridopt.h"
 
-NvModule *
-nvcompilegrid(Program *program, char *keep, char *err, int nerr)
+static NvModule *
+compilelayout(Program *program, char *keep, int extended, char *err, int nerr)
 {
 	Compiler c;
 	NvModule *m;
@@ -1711,7 +1728,7 @@ nvcompilegrid(Program *program, char *keep, char *err, int nerr)
 	c.module = m;
 	c.functions = program->fns;
 	for(f = program->fns; f != nil; f = f->next)
-		f->regarity = regarity(f);
+		f->regarity = extended ? regarity(f) : loopregarity(f);
 	c.err = err;
 	c.nerr = nerr;
 	for(f = program->fns; f != nil; f = f->next){
@@ -1730,6 +1747,23 @@ nvcompilegrid(Program *program, char *keep, char *err, int nerr)
 		nvmodulefree(m);
 		return nil;
 	}
+	return m;
+}
+
+NvModule *
+nvcompilegrid(Program *program, char *keep, char *err, int nerr)
+{
+	NvModule *m;
+	char diag[256];
+
+	m = compilelayout(program, keep, 1, diag, sizeof diag);
+	/* In particular, wildcard arguments used to need no projection.
+	 * Rebuild the entire module so forward call sites and entries agree. */
+	if(m == nil && (strstr(diag, "register limit exceeded") != nil ||
+	   strstr(diag, "instruction limit exceeded") != nil ||
+	   strstr(diag, "constant limit exceeded") != nil))
+		return compilelayout(program, keep, 0, err, nerr);
+	snprint(err, nerr, "%s", diag);
 	return m;
 }
 

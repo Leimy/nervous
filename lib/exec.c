@@ -886,6 +886,7 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 {
 	NvInsn *in, *header;
 	NvConst *k;
+	NvTerm t;
 	uvlong used;
 	vlong a, b, v;
 	int j;
@@ -912,6 +913,41 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 			break;
 		case Omove:
 			r[in->a] = r[in->b];
+			break;
+		case Otestarity:
+#ifdef NVAVLJIT
+			/* Let the opt-in executor offer its lookup site first. */
+			if(in-f->insn == 6) goto done;
+#endif
+			t = r[in->a];
+			if(!NvBoxed(t) || NvHdrkind(NvBoxptr(t)[0]) != Btuple ||
+			   NvHdrlen(NvBoxptr(t)[0]) != in->b){
+				in = f->insn+in->c;
+				continue;
+			}
+			break;
+		case Otestlist:
+#ifdef NVNATIVE
+			if(f->loop.kind == LoopNative && in == f->insn+f->loop.pc) goto done;
+#endif
+			t = r[in->a];
+			if(!NvBoxed(t) || NvHdrkind(NvBoxptr(t)[0]) != Blist ||
+			   NvHdrlen(NvBoxptr(t)[0]) != in->b){
+				in = f->insn+in->c;
+				continue;
+			}
+			break;
+		case Ogetelem:
+			t = r[in->b];
+			if(!NvBoxed(t) || NvHdrkind(NvBoxptr(t)[0]) != Btuple ||
+			   in->c >= NvHdrlen(NvBoxptr(t)[0])) goto done;
+			r[in->a] = NvBoxptr(t)[1+in->c];
+			break;
+		case Olistget:
+			t = r[in->b];
+			if(!NvBoxed(t) || NvHdrkind(NvBoxptr(t)[0]) != Blist ||
+			   NvHdrlen(NvBoxptr(t)[0]) != 2) goto done;
+			r[in->a] = NvBoxptr(t)[1+in->c];
 			break;
 		case Oadd: case Osub: case Omul: case Odiv: case Orem:
 		case Olt: case Ole: case Ogt: case Oge:

@@ -4,6 +4,7 @@ BIN=$home/bin/$objtype
 
 TARG=nervous
 OFILES=\
+	cmd/nervous/owner.$O\
 	cmd/nervous/repl.$O\
 	cmd/nervous/modules.$O\
 	cmd/nervous/main.$O\
@@ -91,7 +92,7 @@ latency: bench/latency.$O lib/alloc.$O lib/ast.$O lib/lex.$O lib/parse.$O lib/pa
 bench/latency.$O: bench/latency.c include/nervous.h include/nvbc.h include/nvvm.h include/nvexec.h include/nvproc.h include/nvsched.h include/nvcompile.h
 	$CC $CFLAGS -o bench/latency.$O bench/latency.c
 
-tests:V: all tests/process/timercheck tests/port/driver tests/io/countercut tests/io/ninepsessions tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/multicore/stoptest tests/multicore/delprobe exitstormtest patterntest parsepatterntest patternbctest patterncompiletest processtest exectest schedtest iotest r2test memorytest automatictest offloadtest
+tests:V: all tests/multicore/ownerprobe tests/process/timercheck tests/port/driver tests/io/countercut tests/io/ninepsessions tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/multicore/stoptest tests/multicore/delprobe exitstormtest patterntest parsepatterntest patternbctest patterncompiletest processtest exectest schedtest iotest r2test memorytest automatictest offloadtest
 
 automatictest: tests/memory/autotest.$O lib/alloc.$O lib/ast.$O lib/lex.$O lib/parse.$O lib/patcompile.$O lib/patbc.$O lib/compile.$O lib/verify.$O lib/pattern.$O lib/process.$O lib/sched.$O lib/port.$O lib/value.$O lib/vm.$O lib/exec.$O lib/bytecode.$O tests/memory/gc-fail.$O
 	$LD $LDFLAGS -o tests/memory/autotest $prereq
@@ -248,6 +249,9 @@ tests/pattern/bctest.$O: tests/pattern/bctest.c include/nvbc.h include/nvvm.h in
 tests/pattern/compiletest.$O: tests/pattern/compiletest.c include/nervous.h include/nvbc.h include/nvvm.h include/nvcompile.h
 	$CC $CFLAGS -o tests/pattern/compiletest.$O tests/pattern/compiletest.c
 
+cmd/nervous/owner.$O: cmd/nervous/owner.c
+	$CC $CFLAGS -o $target $prereq
+
 cmd/nervous/repl.$O: cmd/nervous/repl.c cmd/nervous/modules.h cmd/nervous/repl.h $HFILES
 	$CC $CFLAGS -o $target cmd/nervous/repl.c
 
@@ -326,7 +330,13 @@ tests/port/driver.$O: tests/port/driver.c
 clean:V:
 	rm -f nervous-native nervous-jit
 	rm -f tests/*/*.[$OS]
-	rm -f tests/process/timercheck nvport cmd/nvport/main.$O tests/port/driver tests/io/countercut tests/io/ninepsessions tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/multicore/stoptest tests/multicore/delprobe tests/multicore/exitstormtest cmd/nervous/*.[$OS] lib/*.[$OS] tests/pattern/ptest tests/pattern/parsetest tests/pattern/bctest tests/pattern/compiletest tests/process/ptest tests/process/exectest tests/process/schedtest tests/process/iotest tests/process/r2test tests/memory/gctest tests/memory/autotest tests/memory/offloadtest bench/perftest.$O bench/perftest bench/largelive.$O bench/largelive bench/latency.$O bench/latency bench/benchcmp.$O bench/benchcmp bench/scale.$O bench/scale $TARG
+	rm -f tests/multicore/ownerprobe tests/process/timercheck nvport cmd/nvport/main.$O tests/port/driver tests/io/countercut tests/io/ninepsessions tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/multicore/stoptest tests/multicore/delprobe tests/multicore/exitstormtest cmd/nervous/*.[$OS] lib/*.[$OS] tests/pattern/ptest tests/pattern/parsetest tests/pattern/bctest tests/pattern/compiletest tests/process/ptest tests/process/exectest tests/process/schedtest tests/process/iotest tests/process/r2test tests/memory/gctest tests/memory/autotest tests/memory/offloadtest bench/perftest.$O bench/perftest bench/largelive.$O bench/largelive bench/latency.$O bench/latency bench/benchcmp.$O bench/benchcmp bench/scale.$O bench/scale $TARG
 
 install:V: $TARG nvport
 	cp $TARG $BIN/
+
+tests/multicore/ownerprobe: tests/multicore/ownerprobe.$O
+	$LD $LDFLAGS -o $target $prereq
+
+tests/multicore/ownerprobe.$O: tests/multicore/ownerprobe.c
+	$CC $CFLAGS -o $target $prereq

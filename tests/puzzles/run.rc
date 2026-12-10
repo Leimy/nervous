@@ -210,4 +210,13 @@ for(mode in source bytecode){
     check_word_pass $tmp/word_pass_max.in eaccdeac main || exit word-pass-max-$mode
 }
 echo ok - Word Pass parts 1 and 2, seed boundary and maximum position from source and saved bytecode
+$bin -L $root/lib -c $root/examples/frozen_lake.nv >$tmp/lake.nvb || exit lake-compile
+check_sample frozen_lake $tmp/lake.nvb $root/tests/puzzles/frozen-lake.in 48384 main || exit $status
+echo '@...S@...S' >$tmp/shared-lake.in
+check_sample frozen_lake $tmp/lake.nvb $tmp/shared-lake.in 8 main || exit $status
+check_sample frozen_lake $tmp/lake.nvb $root/tests/puzzles/frozen-lake.in 11424 part2 || exit $status
+check_sample frozen_lake $tmp/lake.nvb $tmp/shared-lake.in 4 part2 || exit $status
+echo '@@SS' >$tmp/train-lake.in
+check_sample frozen_lake $tmp/lake.nvb $tmp/train-lake.in 2 part2 || exit $status
+echo ok - frozen lake regions and shared-corridor reassignment from source and saved bytecode
 exit ''

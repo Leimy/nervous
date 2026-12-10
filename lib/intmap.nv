@@ -7,11 +7,21 @@ fn lookup(${k,v,_,left,right},key) {
     if key==k { ${'ok,v} } else if key<k { lookup(left,key) } else { lookup(right,key) }
 }
 export fn put(tree,key,value) when is_int(key) { insert(tree,key,value) }
+// Insertion can only preserve a child's height or raise it by one. If the
+// new child is still shorter than its parent, the parent keeps its height
+// and is already balanced. Rebuild just that node on the way up.
 fn insert('empty,key,value) { ${key,value,1,'empty,'empty} }
 fn insert(${k,v,h,left,right},key,value) {
     if key==k { ${k,value,h,left,right} }
-    else if key<k { balance(k,v,insert(left,key,value),right) }
-    else { balance(k,v,left,insert(right,key,value)) }
+    else if key < k {
+        next = insert(left, key, value);
+        ${_, _, nh, _, _} = next;
+        if nh < h { ${k, v, h, next, right} } else { balance(k, v, next, right) }
+    } else {
+        next = insert(right, key, value);
+        ${_, _, nh, _, _} = next;
+        if nh < h { ${k, v, h, left, next} } else { balance(k, v, left, next) }
+    }
 }
 fn height('empty) { 0 }
 fn height(${_,_,h,_,_}) { h }

@@ -1,0 +1,5 @@
+</$objtype/mkfile
+observe: observe.$O
+	$LD -o $target $prereq
+observe.$O: observe.c
+	$CC -o $target $prereq

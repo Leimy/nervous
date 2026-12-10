@@ -1,0 +1,86 @@
+#!/bin/rc
+rfork e
+root=$1
+name=$2
+addr=$3
+failuremode=$4
+local=/mnt/term^$root/$name
+d=$root/$name
+cd $root && mkdir $d && mkdir $d/sibling $d/target || exit setup
+fn await {
+	for(i in `{seq 1 2000}){
+		if(test -e $local/$1) exit ''
+		if(test -e $local/abort) exit abort
+		sleep 0.02
+	}
+	exit timeout
+}
+fn start {
+	tag=$1; state=$2; listen=$3
+	echo -n $listen >$d/$tag.addr
+	rc -c 'rfork s && cat /proc/$pid/noteid >$d/$tag.group && exec rc examples/counter9p.rc -tcp $d/$state' <$d/$tag.addr >$d/$tag.bound >[2]$d/$tag.log &
+	p=$apid
+	echo $p >$d/$tag.pid
+	for(i in `{seq 1 200}){
+		if(test -s $d/$tag.bound) {cat $d/$tag.bound >$local/$tag.bound; exit $status}
+		if(! test -e /proc/$p) exit start
+		sleep 0.02
+	}
+	exit bind-timeout
+}
+fn stop {
+	tag=$1
+	if(! test -s $d/$tag.pid) exit ''
+	p=`{cat $d/$tag.pid}
+	if(! test -e /proc/$p) exit ''
+	g=`{cat $d/$tag.group}
+	if(~ $#g 1 && ! ~ $g `{cat /proc/$pid/noteid} && ~ $g `{cat /proc/$p/noteid}){
+		mode=interrupt
+		if(~ $tag first)mode=$failuremode
+		members=()
+		if(~ $tag first){
+			$root/tests/multicore/ownerprobe snapshot $d/$tag.log 2 >$local/members || exit identity
+			members=`{cat $local/members}
+		}
+		switch($mode){
+		case killvm killlauncher
+			$root/tests/multicore/ownerprobe $mode $members || exit kill
+		case killgroup
+			echo -n kill >/proc/$p/notepg || exit kill-group
+		case interrupt
+			echo -n interrupt >/proc/$p/notepg || exit stop
+		case *
+			exit mode
+		}
+		if(~ $tag first){
+			$root/tests/multicore/ownerprobe gone $members || exit orphan
+			echo $mode gone $members >$local/verified
+		}
+	}
+	if not exit group-mismatch
+	for(i in `{seq 1 100}){
+		if(! test -e /proc/$p){
+			rc /mnt/term^$root/audit.rc $d $tag >$d/$tag.survivors || exit audit
+			if(test -s $d/$tag.survivors) exit orphan
+			exit ''
+		}
+		sleep 0.02
+	}
+	exit stop-timeout
+}
+fn trial {
+	@{start other sibling $addr^'!0'} && @{start first target $addr^'!0'} || exit launch
+	# A missing process is fine during cleanup, but cannot prove fault injection.
+	@{await cut} && @{stop first} && test -s $local/verified || exit stop-first
+	cp $d/target/counter.journal $d/before && ~ `{wc -c <$d/before} 25 || exit record
+	echo stopped >$local/stopped
+	@{await restart} && @{start second target `{cat $d/first.bound}} || exit restart
+	@{await confirmed} && cmp $d/before $d/target/counter.journal || exit second-record
+	echo unchanged >$local/journal
+	@{await finished}
+}
+@{trial}
+result=$status
+for(tag in second first other) @{stop $tag} || exit cleanup
+if(! ~ $result '') exit $result
+exit ''

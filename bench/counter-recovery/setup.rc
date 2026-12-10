@@ -1,0 +1,11 @@
+#!/bin/rc
+rfork e
+d=$1
+switch($2){
+case build
+	mkdir $d && cd $d && cp /mnt/term^$d/src.tgz . && tar xzf src.tgz && mk all tests/multicore/ownerprobe >build.log >[2=1] || exit build
+case clean
+	cd $d && test -s src.tgz && test -f build.log && cd / && rm -r $d || exit cleanup
+case *
+	exit usage
+}

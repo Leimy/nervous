@@ -53,3 +53,20 @@ Call `ninep.serve_tcp(files, address, entries, output, duration)` to set a posit
 The regression splits A's `Twrite` in half on an established session. B mounts on a separate connection, reads and updates the same counter, then sees A's completed update. It keeps B mounted while A sends a malformed frame and six further clients connect and disconnect. A second case occupies all four slots, advances four partial writes across the header boundary, and mounts a fifth client while the original sockets are still held open. It checks that all four sockets expire, the counter advances from 0 to 1, and the fifth mount can read again after sitting idle longer than the deadline. A third case keeps four kernel mounts idle, times the refusal of a fifth, checks all four still see an update, then releases one slot and retries the mount successfully. The simultaneous-client regression checks for two prompt refusals and one local alarm, then makes a bounded retry after a slot opens. A separate case dials the fifth first and uses ordinary kernel mounts for the sixth and seventh. Both must fail during negotiation within a second, while all four mounts remain usable. Unmounting one must admit the original fifth connection within a second, and its update must be visible on the three surviving mounts. [Session regressions](../tests/io/ninep-sessions.rc)
 
 [Read-only example](../examples/hello9p.nv) · [Counter and rc instructions](../examples/README.md#mount-an-actor-backed-counter) · [Module source](../lib/ninep.nv)
+
+## Service process lifetime
+
+`examples/counter9p.rc` runs the server with `nervous -J` in both duplex
+and TCP mode. An interrupt goes to the VM's ordinary shutdown path. Hard
+death of the launcher or VM causes an independent watcher to terminate
+the service's remaining host processes. The counter keeps its exclusive
+state lock. Start another instance with the same state directory after
+the old generation exits. A client with a pending write can then remount
+and resume the same operation ID. When operating the counter through the
+9front lock utility, use the private launch note group to stop the whole
+service. Killing only that utility does not signal its children.
+
+The guard supervises one local service generation. Restart policy, durable
+receipts, and the client's outbox remain separate responsibilities.
+The [two-node recovery regression](../bench/counter-recovery/README.md#guarded-service-ownership)
+exercises these together against a live sibling service.

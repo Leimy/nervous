@@ -339,6 +339,9 @@ struct NvScheduler {
 	char rootfault[128];
 };
 
+/* Private helper note groups for ordinary runs; guarded runs inherit the VM group. */
+extern int nvownerwitness;
+#define NvHelpernote (nvownerwitness < 0 ? RFNOTEG : 0)
 int nvschedinit(NvScheduler *, NvModule *, NvLimits *, uvlong, uvlong, char *, int);
 /*
  * M10-T01 (D087): configure n scheduler procs, 1..NvMaxsched. nvschedinit

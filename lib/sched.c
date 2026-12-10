@@ -238,7 +238,7 @@ starthelper(NvScheduler *s, NvDevice *dev, int exclude, int exclude2, char *err,
 	fd = dev->fd;
 	if(pipe(p)<0)
 		goto bad;
-	pid = rfork(RFPROC|RFMEM|RFFDG|RFNOTEG|RFNOWAIT);
+	pid = rfork(RFPROC|RFMEM|RFFDG|NvHelpernote|RFNOWAIT);
 	if(pid == 0){
 		close(p[0]);
 		if(exclude>=0) close(exclude);
@@ -2303,7 +2303,7 @@ starttimer(NvSched *sc)
 	qunlock(&timerinitlock);
 	if(timerlabel == nil)
 		return -1;
-	pid = rfork(RFPROC|RFMEM|RFNOWAIT|RFNOTEG);
+	pid = rfork(RFPROC|RFMEM|RFNOWAIT|NvHelpernote);
 	if(pid == 0)
 		timerproc(sc);
 	sc->timerpid = pid;

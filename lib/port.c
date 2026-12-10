@@ -9,6 +9,8 @@
 #include "../include/nvproc.h"
 #include "../include/nvsched.h"
 
+int nvownerwitness = -1;
+
 int
 nvportargs(NvPort *p, NvTerm path, NvTerm args)
 {
@@ -77,7 +79,7 @@ prunefds(int keep1, int keep2, int keep3)
 	if(n<0) return -1;
 	for(i=0; i<n; i++){
 		fd = strtol(dirs[i].name,&end,10);
-		if(*end==0 && fd!=2 && fd!=keep1 && fd!=keep2 && fd!=keep3)
+		if(*end==0 && fd!=2 && fd!=keep1 && fd!=keep2 && fd!=keep3 && fd!=nvownerwitness)
 			close(fd);
 	}
 	free(dirs);
@@ -99,10 +101,12 @@ supervise(NvPort *p, int stream, int eventfd, int witness, long *wake)
 		s += strlen(s)+1;
 	}
 	av[i] = nil;
-	pid = rfork(RFPROC|RFFDG|RFNOTEG);
+	pid = rfork(RFPROC|RFFDG|NvHelpernote);
 	if(pid==0){
 		notify(nil);
 		close(witness);
+		/* The native driver stays in the group. No private VM fd crosses exec. */
+		if(nvownerwitness >= 0) close(nvownerwitness);
 		if(dup(stream,0)<0 || dup(stream,1)<0) _exits("port dup");
 		if(stream>1) close(stream);
 		if(eventfd>=0){
@@ -148,7 +152,7 @@ nvportlaunch(NvPort *p, int stream, int eventfd, long *wake)
 	if(pipe(join)<0) return -1;
 	aswapl(&p->cancel,0);
 	aswapl(&p->exited,0);
-	pid = rfork(RFPROC|RFMEM|RFFDG|RFNOTEG|RFNOWAIT);
+	pid = rfork(RFPROC|RFMEM|RFFDG|NvHelpernote|RFNOWAIT);
 	if(pid==0){
 		notify(nil);
 		close(join[0]);
