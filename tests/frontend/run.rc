@@ -250,6 +250,11 @@ golden process-format -f process.nv process.fmt
 golden timeout-format -f timeout.nv timeout.fmt
 # D060: `when` guards on function and match clauses, negative literal patterns.
 golden guard-format -f guard.nv guard.fmt
+ran guard-branch guard-branch.nv main guard-and.out
+for(op in guardlt guardle guardgt guardge guardeq guardne){
+    grep -s '^[0-9]+: '^$op^' ' $tmp/bc || fail guard-branch-lowering
+}
+faulted guard-branch-body guard-branch.nv body_fault divide_by_zero
 ran guard-and guard-and.nv main guard-and.out
 awk '/^func / {fn=$2} fn=="choose" && /: testge / {n++}
     END {if(n!=1)exit 1}' $tmp/bc || fail guard-and-lowering

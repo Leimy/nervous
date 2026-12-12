@@ -42,6 +42,12 @@ testlt left right fail-target
 testle left right fail-target
 testgt left right fail-target
 testge left right fail-target
+guardlt left right fail-target
+guardle left right fail-target
+guardgt left right fail-target
+guardge left right fail-target
+guardeq left right fail-target
+guardne left right fail-target
 testarity src arity fail-target
 getelem dst tuple index
 add dst left right
@@ -94,6 +100,15 @@ Function constants retain symbolic names in the saved module. Module setup resol
 `callregs` pushes a normal return frame and passes `count` consecutive caller registers into callee registers X1 through Xcount. X0 starts uninitialized. The verifier checks that the callee begins with an arity test on X0 and the matching ordered tuple projections. Register entry skips those instructions and begins at the next PC, including any constant loads, patterns and guards. Definite-initialization analysis covers both entries. Each argument stays rooted in the caller through any collection or stack growth needed to push the new frame.
 
 The compiler emits this instruction for non-tail calls when every clause of the callee has the same positive arity and it matches the call. Clause patterns and guards still run in source order. Mixed-arity functions keep tuple calls. If the expanded entries exceed a register, instruction, or constant limit, the compiler retries the module with the earlier self-tail-call eligibility rule. Ordinary calls, spawns and external entry points can still use the tuple entry of the same function. Older saved modules run on the updated executor. Reading a saved `callregs` requires the updated VM. [Prime-count measurements](../bench/runs/register-calls/README.md)
+
+For a single comparison in a clause guard, the compiler emits a guarded branch.
+A true comparison falls through. A false result or a comparison fault takes the
+clause-failure edge. Operands are evaluated left to right. Expressions that emit
+code are evaluated inside the ordinary guard handler before the comparison.
+Ordering uses the same numeric semantics and quantum-splittable two reductions
+as the corresponding ordering branch. A nonnumeric pair fails in one reduction.
+Equality and inequality charge term visits, and a traversal limit rejects either
+guard. These opcodes require an updated reader; previously saved modules still run.
 
 For a direct numeric ordering condition in an `if`, the compiler evaluates both operands once, left to right, and emits `testlt`, `testle`, `testgt` or `testge`. The instruction falls through on true and jumps to its target on false. It writes no register. It uses the same integer and binary64 ordering as the value-producing comparison, including exact comparison between integers and floats. A nonnumeric operand faults with `badarith` after one reduction.
 

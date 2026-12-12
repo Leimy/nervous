@@ -125,7 +125,8 @@ class Compiler:
         op,a = f.fn.code[f.pc]
         r = f.regs
         lines = []
-        ordering = {'testlt':'<','testgt':'>','testle':'<=','testge':'>='}
+        ordering = {'testlt':'<','testgt':'>','testle':'<=','testge':'>=',
+                    'guardlt':'<','guardgt':'>','guardle':'<=','guardge':'>='}
         p = replace(p,cost=p.cost+(2 if op in ordering else 1))
 
         def nextcode(pc=None, regs=r, guard=f.guard):
@@ -214,10 +215,11 @@ class Compiler:
         elif op in ordering:
             x=self.small(r[a[0]],lines,facts); y=self.small(r[a[1]],lines,facts)
             out=test(f'({x}) {ordering[op]} ({y})',a[2],fast_only=f.guard)
-        elif op=='testeq':
+        elif op in ('testeq','guardeq','guardne'):
             x=self.small(r[a[0]],lines,facts); y=self.small(r[a[1]],lines,facts)
             p=replace(p,visits=p.visits+1)
-            out=test(f'({x})==({y})',a[2])
+            symbol = '!=' if op == 'guardne' else '=='
+            out=test(f'({x}){symbol}({y})',a[2])
         elif op=='testint':
             x=self.small(r[a[0]],lines,facts); k,num=self.pool[a[1]]
             if k!='int': raise SideExit

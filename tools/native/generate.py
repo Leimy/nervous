@@ -22,6 +22,7 @@ OPERANDS = {
         "listnil binalloc binremget binend",
         "binjoin floatbits bitsfloat recur loadk move tailcall recvbegin recvnext demonitor "
         "monitor print eprint bintestbinary binskip",
+        "guardlt guardle guardgt guardge guardeq guardne "
         "testlt testle testgt testge eqpair cons testlist listget tuple call testatom testint "
         "testfloat testeq testarity getelem add sub mul div rem lt le gt ge send spawn "
         "spawn_monitor istype binappend binintget binbinget",

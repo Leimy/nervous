@@ -92,6 +92,7 @@ alarm 90 rc $testroot/io/counter-restart.rc $root $tmp/counter-restart || exit c
 rc $testroot/io/fmt.rc $root $tmp/fmt || exit formatted-output
 rc $testroot/process/list_terms.rc $root $tmp/lists || exit lists
 rc $testroot/puzzles/run.rc $root $tmp/puzzles || exit puzzles
+rc $testroot/service/budget.rc $root $tmp/service-budget || exit service-budget
 rc $testroot/queue/run.rc $root $tmp/queue || exit build-queue
 rc $testroot/repl/run.rc $root $tmp/repl || exit repl
 

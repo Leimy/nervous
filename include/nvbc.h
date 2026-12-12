@@ -108,6 +108,8 @@ enum {
 	Olistnil, Ocons, Otestlist, Olistget,
 	Oeqpair, /* replace a with a == {atom constant b, small integer constant c} */
 	Obinbyteat, /* a=dst b=binary c=byte offset d=mismatch target */
+	/* Guard comparisons branch on false or a comparison fault. */
+	Oguardlt, Oguardle, Oguardgt, Oguardge, Oguardeq, Oguardne,
 	Nopcode,
 };
 

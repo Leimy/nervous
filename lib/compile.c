@@ -905,10 +905,36 @@ guardok(Fcomp *f, Expr *e)
 static int
 compileguard(Fcomp *f, Expr *g, int *guardpc, int *testpc)
 {
-	int miss, reason, r, ktrue;
+	int miss, reason, r, ktrue, op, left, right;
 
 	if(guardok(f, g) < 0)
 		return -1;
+	/* The final comparison can take its own clause-failure edge. Keep
+	 * operand evaluation protected if it can emit any instructions. */
+	if(g->kind == Ebinary){
+		op = orderop(g->text);
+		if(op >= 0)
+			op = Oguardlt + (op-Olt);
+		else if(strcmp(g->text, "==") == 0)
+			op = Oguardeq;
+		else if(strcmp(g->text, "!=") == 0)
+			op = Oguardne;
+		if(op >= 0){
+			*guardpc = -1;
+			if(g->left->kind != Evar || g->right->kind != Evar){
+				*guardpc = emit(f, Oguard, 0, 0, 0);
+				if(*guardpc < 0) return -1;
+			}
+			left = compileexpr(f, g->left, 0);
+			if(left < 0) return -1;
+			right = compileexpr(f, g->right, 0);
+			if(right < 0) return -1;
+			if(*guardpc >= 0 && emit(f, Oguardend, 0, 0, 0) < 0)
+				return -1;
+			*testpc = emit(f, op, left, right, 0);
+			return *testpc < 0 ? -1 : 0;
+		}
+	}
 	*guardpc = emit(f, Oguard, 0, 0, 0);
 	if(*guardpc < 0)
 		return -1;

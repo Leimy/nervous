@@ -12,6 +12,8 @@ A process has one owner. Local scheduling and receive use owner shards. A cross-
 
 ## Services and distribution
 
+A local operator can use `nvrestart` to restart a guarded service after failure. It waits for command exit and enforces a rolling restart budget. The durable counter can reuse its address and journal across generations. [M34 recovery checks](../milestones/34-local-service-restart.md)
+
 Actor monitors, static source modules, message-based file and TCP I/O, and supervised external drivers support local services. Named nodes share TCP sessions and expose registered actors through monitored proxies. The build queue uses these facilities to dispatch isolated jobs. [Distribution](distribution.md) · [9P services](ninep.md) · [Queue acceptance](../milestones/29-build-queue.md)
 
 Named peers can also use `node.stream` over pinned SSH. On zombie, one persistent `aux/listen1` starts a receiver for each incoming connection. The receiver starts a Nervous backend after authentication. A disconnect invalidates proxies from that session. The client can stay running, open a fresh stream and look up the services again. [M33 acceptance](../milestones/33-authenticated-streams.md) · [Receiver manual](../man/1/nvssh-accept)

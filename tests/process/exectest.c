@@ -634,6 +634,15 @@ worktests(void)
 	nvexecfree(&exec);
 	print("ok - work ceiling faults system_limit at exactly max+1 visits\n");
 
+	/* Refusing an equality traversal must reject both == and != guards. */
+	for(insn[2].op=Oguardeq; insn[2].op<=Oguardne; insn[2].op++){
+		if(nvexecinit(&exec,&m,"w",arg,0,nil,0,nil,0)<0) fail("guard equality init");
+		nvexecsetworklimit(&exec, 100);
+		if(nvexecrun(&exec,1000)!=NvDone || !binisatom(exec.result->root,"ne") ||
+		   exec.reductions < 5+100/NvWorkunit)
+			fail("guard equality ceiling or work charge");
+		nvexecfree(&exec);
+	}
 	/* 4. The root return copy is counted and bounded too. */
 	memset(&m,0,sizeof m); memset(&f,0,sizeof f); memset(insn,0,sizeof insn);
 	f.name="ret"; f.nreg=2; f.ninsn=2; f.insn=insn;
@@ -656,7 +665,7 @@ worktests(void)
 
 /* A successful comparison and branch may straddle a scheduler quantum. */
 static void
-branchquanta(NvTerm arg)
+branchquanta(NvTerm arg, int op)
 {
 	NvInsn code[] = {
 		{Oloadk, 1, 0}, {Oloadk, 2, 1}, {Otestlt, 1, 2, 4},
@@ -670,6 +679,8 @@ branchquanta(NvTerm arg)
 
 	memset(k, 0, sizeof k);
 	k[0].kind = k[1].kind = Kint;
+	memset(&f, 0, sizeof f);
+	code[2].op = op;
 	f.name = "branch";
 	f.nreg = 3;
 	f.ninsn = nelem(code);
@@ -696,7 +707,12 @@ branchquanta(NvTerm arg)
 	code[2].a = 0; /* The entry argument is a tuple. */
 	if(nvexecinit(&e, &m, "branch", arg, 0, nil, 0, nil, 0) < 0)
 		fail("branch fault init");
-	if(nvexecrun(&e, 5) != NvFault || e.reductions != 3 || strcmp(e.fault, "badarith") != 0)
+	if(op == Oguardlt){
+		if(nvexecrun(&e, 3) != NvYield || e.reductions != 3 ||
+		   nvexecrun(&e, 1) != NvDone || e.reductions != 4 ||
+		   nvtermint(e.result->root) != k[1].ival)
+			fail("guard order fault charge");
+	}else if(nvexecrun(&e, 5) != NvFault || e.reductions != 3 || strcmp(e.fault, "badarith") != 0)
 		fail("branch fault charge");
 	nvexecfree(&e);
 	print("ok - numeric branches preserve split quanta and fault cost\n");
@@ -705,7 +721,7 @@ branchquanta(NvTerm arg)
 /* Compare scheduler-visible equality costs with the ordinary (traced)
  * executor. Both outcomes occur in a loop that crosses work-unit boundaries. */
 static void
-equalityquanta(NvTerm arg)
+equalityquanta(NvTerm arg, int op)
 {
 	NvInsn code[] = {
 		{Oloadk,1,0}, {Oloadk,2,1}, {Oloadk,3,2}, {Osub,1,1,2},
@@ -718,6 +734,11 @@ equalityquanta(NvTerm arg)
 	int q, st;
 
 	memset(k,0,sizeof k);
+	code[4].op=op;
+	if(op==Oguardne){
+		code[5]=(NvInsn){Ojump,3,0,0,0};
+		code[6]=(NvInsn){Oreturn,1,0,0,0};
+	}
 	k[0].ival=77;
 	k[1].ival=1;
 	for(q=1;q<=24;q++){
@@ -1094,8 +1115,11 @@ main(void)
 	print("ok - execution resumes across quanta\n");
 	/* nvexecfree owns and frees exec.result since we never took it. */
 	nvexecfree(&exec);
-	branchquanta(arg);
-	equalityquanta(arg);
+	branchquanta(arg, Otestlt);
+	branchquanta(arg, Oguardlt);
+	equalityquanta(arg, Otesteq);
+	equalityquanta(arg, Oguardeq);
+	equalityquanta(arg, Oguardne);
 	searchoracle(arg);
 	frameoracle(arg);
 	pairoracle(arg);

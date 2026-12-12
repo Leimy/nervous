@@ -1,0 +1,153 @@
+// Advent of Code 2026, Day 12. A door is 4 * offset + side.
+// Sides are west, north, east, south. Opposite doors share an offset.
+import lines;
+import bytegrid;
+import fifo;
+import intmap;
+
+fn diagram(reader, grid) {
+    match lines.readline(reader) {
+        'eof => grid;
+        ${'ok, <<>>} => grid;
+        ${'ok, row} => {
+            ${'ok, next} = bytegrid.add_row(grid, row);
+            diagram(reader, next)
+        }
+    }
+}
+
+fn read_rooms(reader, rooms) {
+    match lines.readline(reader) {
+        'eof => rooms;
+        ${'ok, <<>>} => read_rooms(reader, rooms);
+        ${'ok, <<_:6/binary, name:8, _/binary>>} => {
+            ${'ok, <<>>} = lines.readline(reader);
+            plan = diagram(reader, bytegrid.new());
+            floor = diagram(reader, bytegrid.new());
+            read_rooms(reader, [${name, plan, floor} | rooms])
+        }
+    }
+}
+
+// A floor cell has four doors at zero distance from each other.
+fn tile($., _) {
+    [${0, [${1, 0}, ${2, 0}, ${3, 0}]},
+     ${1, [${0, 0}, ${2, 0}, ${3, 0}]},
+     ${2, [${0, 0}, ${1, 0}, ${3, 0}]},
+     ${3, [${0, 0}, ${1, 0}, ${2, 0}]}]
+}
+fn tile($#, _) { [] }
+fn tile(name, rooms) {
+    ${'ok, doors} = intmap.get(rooms, name);
+    doors
+}
+
+fn neighbor(cell, 0, n) { if cell % n == 0 { -1 } else { cell - 1 } }
+fn neighbor(cell, 1, n) { if cell < n { -1 } else { cell - n } }
+fn neighbor(cell, 2, n) { if cell % n == n - 1 { -1 } else { cell + 1 } }
+fn neighbor(cell, 3, n) { if cell + n >= n * n { -1 } else { cell + n } }
+
+fn edges([], _) { [] }
+fn edges([${p, paths} | rest], port) {
+    if p == port { paths } else { edges(rest, port) }
+}
+
+// Relax incoming doors until no distance improves. Crossing one seam costs
+// one step. Store the best distance to each exterior exit separately.
+fn offer(key, distance, ${queue, seen, exits}) {
+    match intmap.get(seen, key) {
+        ${'ok, old} when old <= distance => ${queue, seen, exits};
+        _ => ${fifo.push(queue, ${key, distance}), intmap.put(seen, key, distance), exits}
+    }
+}
+fn outside(port, distance, ${queue, seen, exits}) {
+    match intmap.get(exits, port) {
+        ${'ok, old} when old <= distance => ${queue, seen, exits};
+        _ => ${queue, seen, intmap.put(exits, port, distance)}
+    }
+}
+fn advance([], _, _, _, _, state) { state }
+fn advance([${p, cost} | rest], cell, distance, n, stride, state) {
+    side = p % 4;
+    dest = neighbor(cell, side, n);
+    next = if dest < 0 {
+        offset = if side % 2 == 0 { cell / n } else { cell % n };
+        outside(offset * stride + p, distance + cost, state)
+    } else {
+        opposite = if side < 2 { p + 2 } else { p - 2 };
+        offer(dest * stride + opposite, distance + cost + 1, state)
+    };
+    advance(rest, cell, distance, n, stride, next)
+}
+fn search(${grid, rooms, n, stride}, ${queue, seen, exits}) {
+    match fifo.pop(queue) {
+        'empty => exits;
+        ${'ok, ${key, distance}, rest} => {
+            cell = key / stride;
+            ${'ok, name} = bytegrid.get(grid, cell);
+            paths = edges(tile(name, rooms), key % stride);
+            next = advance(paths, cell, distance, n, stride, ${rest, seen, exits});
+            search(${grid, rooms, n, stride}, next)
+        }
+    }
+}
+fn collect(iter, source, paths) {
+    match intmap.next(iter) {
+        'end => paths;
+        ${p, d, rest} when p == source => collect(rest, source, paths);
+        ${p, d, rest} => collect(rest, source, [${p, d} | paths])
+    }
+}
+fn starts([], _, _, summary) { summary }
+fn starts([${p, _} | rest], cell, ${grid, rooms, n, stride}, summary) {
+    side = p % 4;
+    context = ${grid, rooms, n, stride};
+    next = if neighbor(cell, side, n) < 0 {
+        offset = if side % 2 == 0 { cell / n } else { cell % n };
+        source = offset * stride + p;
+        state = offer(cell * stride + p, 0, ${fifo.new(), intmap.new(), intmap.new()});
+        exits = search(context, state);
+        match collect(intmap.iterator(exits), source, []) {
+            [] => summary;
+            paths => [${source, paths} | summary]
+        }
+    } else { summary };
+    starts(rest, cell, context, next)
+}
+fn boundary(cell, ${grid, rooms, n, stride}, summary) {
+    if cell >= n * n { summary } else {
+        context = ${grid, rooms, n, stride};
+        ${'ok, name} = bytegrid.get(grid, cell);
+        next = starts(tile(name, rooms), cell, context, summary);
+        step = if cell >= n and cell < n * (n - 1) and cell % n == 0 { n - 1 } else { 1 };
+        boundary(cell + step, context, next)
+    }
+}
+fn layer([], _, _, _, acc) { acc }
+fn layer([${name, plan, floor} | rest], level, stride, rooms, acc) {
+    grid = if level == 0 { floor } else { plan };
+    doors = boundary(0, ${grid, rooms, bytegrid.width(grid), stride}, []);
+    layer(rest, level, stride, rooms, intmap.put(acc, name, doors))
+}
+fn right([], best) { best }
+fn right([${p, d} | rest], best) {
+    if p % 4 == 2 and (best == 'none or d < best) { right(rest, d) }
+    else { right(rest, best) }
+}
+fn shortest([], best) { best }
+fn shortest([${p, paths} | rest], best) {
+    if p % 4 == 0 { shortest(rest, right(paths, best)) }
+    else { shortest(rest, best) }
+}
+fn expand(rooms, n, level, stride, prev) {
+    next = layer(rooms, level, stride, prev, intmap.new());
+    if level == 9 { shortest(tile($T, next), 'none) }
+    else { expand(rooms, n, level + 1, stride * n, next) }
+}
+fn main(input) {
+    reader = lines.open(input);
+    rooms = read_rooms(reader, []);
+    lines.close(reader);
+    [${_, plan, _} | _] = rooms;
+    expand(rooms, bytegrid.width(plan), 0, 4, intmap.new())
+}

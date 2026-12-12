@@ -1,8 +1,10 @@
 # Resume work on Nervous
 
-The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M33 is the latest accepted numbered milestone. [Milestone and task ledger](STATUS.md)
+The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M34 is the latest accepted numbered milestone. [Milestone and task ledger](STATUS.md)
 
 ## Last acceptance
+
+- **M34, limb and zombie.** Zombie restarts the counter locally after VM death. Limb resumes the write whose reply was lost. The value remains 1. A corrupt journal exhausts the restart budget. [Commands and acceptance](milestones/34-local-service-restart.md)
 
 - **Opt-in native loops, limb (arm64).** Build selected source or saved modules into `nervous-native`. Forest now resumes budget-limited pairs on the next slice. All 865,270 pairs ran natively on limb in 22.12 ms with exact reduction accounting. The regression covers a competing actor, a moving GC between slices and one-reduction grants. [Matched timings](bench/runs/native-loops/budget-resume/README.md) [Build and regression commands](tools/native/README.md)
 

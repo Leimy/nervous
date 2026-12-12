@@ -192,6 +192,30 @@ Each step appends a reversed slice of the growing string. The solver traces each
 
 Use `<input8` for your own password. [Solution](word_pass.nv) · [Sample](../tests/puzzles/word_pass.in) · [Puzzle](https://adventofcode.com/2026/day/8)
 
+### 2026 Day 11 · Sprawling Warehouse
+
+Part One starts the accumulator at item number 2026 and reads one instruction at a time. Each comparison uses the accumulator value before that instruction. The sample ends at location 3545.
+
+```rc
+./nervous -I -L lib -r examples/sprawling_warehouse.nv main <input11
+```
+
+Part Two counts the starting locations that finish at item 2026. Initially every integer has one origin. Each instruction moves ranges of equal counts and adds their counts wherever the ranges overlap. A strict guard introduces at most two new boundaries, so the solver can cover negative and positive locations in a single pass through the program. The sample has 40 locations.
+
+```rc
+./nervous -I -L lib -r examples/sprawling_warehouse.nv part2 <input11
+```
+
+### 2026 Day 12 · Unfathomable Workshop
+
+Each room records the shortest paths between its exterior doors. Combining these distances across adjacent rooms costs one extra step per crossing. The solver builds the mundane rooms first, then combines nine layers of plans for the initial deployment and eight recursive expansions. The sample takes 19472200 steps.
+
+```rc
+./nervous -I -L lib -r examples/unfathomable_workshop.nv main <input12
+```
+
+[Solution](unfathomable_workshop.nv) · [Sample](../tests/puzzles/workshop.in) · [Puzzle](https://adventofcode.com/2026/day/12)
+
 ### 2022 Day 12 · Hill Climbing Algorithm
 
 ```rc

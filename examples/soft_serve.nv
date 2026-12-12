@@ -1,0 +1,146 @@
+// Advent of Code 2026, Day 9. Direction bits are north=1, east=2, south=4, west=8.
+import bytegrid;
+import intmap;
+
+fn mask($|) { 5 }
+fn mask($-) { 10 }
+fn mask($F) { 6 }
+fn mask($7) { 12 }
+fn mask($L) { 3 }
+fn mask($J) { 9 }
+fn mask($#) { 0 }
+fn mask($.) { -1 }
+
+fn cost(5) { 2 }
+fn cost(10) { 3 }
+fn cost(6) { 5 }
+fn cost(12) { 7 }
+fn cost(3) { 11 }
+fn cost(9) { 13 }
+fn cost(_) { 0 }
+
+fn tile(grid, known, x, y) {
+    match bytegrid.get(grid, x, y) {
+        'none => 0;
+        ${'ok, $.} => match intmap.get(known, y * bytegrid.width(grid) + x) {
+            ${'ok, m} => m;
+            'none => -1
+        };
+        ${'ok, b} => mask(b)
+    }
+}
+
+// A neighbor either requires this connection, forbids it, or is unresolved.
+fn edge(-1, _) { -1 }
+fn edge(m, opposite) { (m / opposite) % 2 }
+fn choose(n, e, s, w) {
+    required = positive(n) + positive(e) * 2 + positive(s) * 4 + positive(w) * 8;
+    possible = allowed(n) + allowed(e) * 2 + allowed(s) * 4 + allowed(w) * 8;
+    if cost(required) > 0 { required }
+    else { if cost(possible) > 0 { possible } else { -1 } }
+}
+fn positive(1) { 1 }
+fn positive(_) { 0 }
+fn allowed(0) { 0 }
+fn allowed(_) { 1 }
+
+fn scan(grid, known, i, total, changed) {
+    width = bytegrid.width(grid);
+    if i == width * bytegrid.height(grid) {
+        if changed { scan(grid, known, 0, 0, 'false) } else { total }
+    } else {
+        x = i % width;
+        y = i / width;
+        old = tile(grid, known, x, y);
+        factor = 1 + y + 1000 * x;
+        if old >= 0 { scan(grid, known, i + 1, total + cost(old) * factor, changed) }
+        else {
+            m = choose(edge(tile(grid, known, x, y - 1), 4), edge(tile(grid, known, x + 1, y), 8),
+                edge(tile(grid, known, x, y + 1), 1), edge(tile(grid, known, x - 1, y), 2));
+            if m < 0 { scan(grid, known, i + 1, total, changed) }
+            else { scan(grid, intmap.put(known, i, m), i + 1, total + cost(m) * factor, 'true) }
+        }
+    }
+}
+
+fn main(input) {
+    match bytegrid.read(input) {
+        ${'ok, grid} => scan(grid, intmap.new(), 0, 0, 'false);
+        err => err
+    }
+}
+
+// Part two. Follow a required wire to its far endpoint. Joining the
+// endpoints would seal this component before the remaining tiles join it.
+fn step(1, w) { 0 - w }
+fn step(2, _) { 1 }
+fn step(4, w) { w }
+fn step(8, _) { -1 }
+fn back(1) { 4 }
+fn back(2) { 8 }
+fn back(4) { 1 }
+fn back(8) { 2 }
+
+fn trace(grid, known, i, dir, w, left) {
+    j = i + step(dir, w);
+    m = tile(grid, known, j % w, j / w);
+    if left == 1 { -1 }
+    else { if m < 0 { j } else { trace(grid, known, j, m - back(dir), w, left - 1) } }
+}
+fn exclude(edge_state, neighbor, endpoint) {
+    if neighbor == endpoint { 0 } else { edge_state }
+}
+fn repair(grid, known, i, w, count, n, e, s, west) {
+    direct = choose(n, e, s, west);
+    if direct >= 0 { direct } else {
+        dir = positive(n) + 2 * positive(e) + 4 * positive(s) + 8 * positive(west);
+        if dir == 0 { -1 } else {
+            endpoint = trace(grid, known, i, dir, w, count - 1);
+            if endpoint < 0 { -1 } else {
+                choose(exclude(n, i - w, endpoint), exclude(e, i + 1, endpoint),
+                    exclude(s, i + w, endpoint), exclude(west, i - 1, endpoint))
+            }
+        }
+    }
+}
+fn count_tiles(grid, i, end, count) {
+    if i == end { count } else {
+        added = if bytegrid.get(grid, i) == ${'ok, $#} { 0 } else { 1 };
+        count_tiles(grid, i + 1, end, count + added)
+    }
+}
+fn circuit(grid, known, i, w, end, count, total, missing, changed) {
+    if i == end {
+        if missing == 0 { total } else {
+            if changed { circuit(grid, known, 0, w, end, count, 0, 0, 'false) }
+            else { ${'unresolved, missing} }
+        }
+    } else {
+        x = i % w;
+        y = i / w;
+        old = tile(grid, known, x, y);
+        m = if old >= 0 { old } else {
+            repair(grid, known, i, w, count, edge(tile(grid, known, x, y - 1), 4),
+                edge(tile(grid, known, x + 1, y), 8), edge(tile(grid, known, x, y + 1), 1),
+                edge(tile(grid, known, x - 1, y), 2))
+        };
+        next = total + cost(m) * (1 + y + 1000 * x);
+        if old < 0 and m >= 0 {
+            circuit(grid, intmap.put(known, i, m), i + 1, w, end, count, next, missing, 'true)
+        } else {
+            extra = if m < 0 { 1 } else { 0 };
+            circuit(grid, known, i + 1, w, end, count, next, missing + extra, changed)
+        }
+    }
+}
+
+fn part2(input) {
+    match bytegrid.read(input) {
+        ${'ok, grid} => {
+            w = bytegrid.width(grid);
+            end = w * bytegrid.height(grid);
+            circuit(grid, intmap.new(), 0, w, end, count_tiles(grid, 0, end, 0), 0, 0, 'false)
+        };
+        err => err
+    }
+}

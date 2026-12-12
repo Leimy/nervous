@@ -1,0 +1,330 @@
+// A unit of flow is one robot. Each edge costs one instruction.
+// Following an existing edge backwards cancels a move and costs minus one.
+import bytegrid;
+import fifo;
+import intmap;
+import lines;
+
+fn amount(map, key) {
+    match intmap.get(map, key) { ${'ok, n} => n; 'none => 0 }
+}
+
+fn visit([], _, _, _, _, queue, paths) { ${queue, paths} }
+fn visit([to | rest], grid, flow, from, distance, queue, paths) {
+    ${'ok, tile} = bytegrid.get(grid, to);
+    if tile == $# { visit(rest, grid, flow, from, distance, queue, paths) } else {
+        size = bytegrid.width(grid) * bytegrid.height(grid);
+        step = if amount(flow, to * size + from) > 0 { -1 } else { 1 };
+        cost = distance + step;
+        better = match intmap.get(paths, to) {
+            ${'ok, ${old, _}} => cost < old;
+            'none => 'true
+        };
+        if better {
+            visit(rest, grid, flow, from, distance, fifo.push(queue, to),
+                intmap.put(paths, to, ${cost, from}))
+        } else { visit(rest, grid, flow, from, distance, queue, paths) }
+    }
+}
+
+fn search(grid, flow, queue, paths) {
+    match fifo.pop(queue) {
+        'empty => paths;
+        ${'ok, cell, rest} => {
+            ${'ok, ${distance, _}} = intmap.get(paths, cell);
+            ${next, updated} = visit(bytegrid.neighbors_list(grid, cell),
+                grid, flow, cell, distance, rest, paths);
+            search(grid, flow, next, updated)
+        }
+    }
+}
+
+fn nearest([], _, _, best) { best }
+fn nearest([cell | rest], paths, used, best) {
+    choice = match intmap.get(paths, cell) {
+        ${'ok, ${cost, _}} => if amount(used, cell) == 0 {
+            match best {
+                'none => ${cost, cell};
+                ${old, _} when cost < old => ${cost, cell};
+                _ => best
+            }
+        } else { best };
+        _ => best
+    };
+    nearest(rest, paths, used, choice)
+}
+
+fn augment(flow, paths, cell, start, size) {
+    if cell == start { flow } else {
+        ${'ok, ${_, from}} = intmap.get(paths, cell);
+        back = cell * size + from;
+        edge = from * size + cell;
+        count = amount(flow, back);
+        next = if count > 0 { intmap.put(flow, back, count - 1) }
+            else { intmap.put(flow, edge, amount(flow, edge) + 1) };
+        augment(next, paths, from, start, size)
+    }
+}
+
+fn solve([], _, _, _, _, total) { total }
+fn solve([start | rest], shelters, grid, flow, used, total) {
+    paths = search(grid, flow, fifo.push(fifo.new(), start),
+        intmap.put(intmap.new(), start, ${0, start}));
+    match nearest(shelters, paths, used, 'none) {
+        'none => ${'error, 'unreachable};
+        ${cost, goal} => solve(rest, shelters, grid,
+            augment(flow, paths, goal, start, bytegrid.width(grid) * bytegrid.height(grid)),
+            intmap.put(used, goal, 1), total + cost)
+    }
+}
+
+fn locate(grid, cell, robots, shelters) {
+    match bytegrid.get(grid, cell) {
+        'none => solve(robots, shelters, grid, intmap.new(), intmap.new(), 0);
+        ${'ok, $@} => locate(grid, cell + 1, [cell | robots], shelters);
+        ${'ok, $S} => locate(grid, cell + 1, robots, [cell | shelters]);
+        ${'ok, b} when b == $# or b == $. => locate(grid, cell + 1, robots, shelters);
+        _ => ${'error, 'bad_tile}
+    }
+}
+
+fn finish(grid, product, mode) {
+    if bytegrid.height(grid) == 0 { product } else {
+        flat = ${bytegrid.width(grid), bytegrid.height(grid), bytegrid.cells(grid)};
+        cost = if mode == 1 { locate(flat, 0, [], []) } else { broadcast(flat) };
+        match cost {
+            n when is_int(n) => product * n;
+            err => err
+        }
+    }
+}
+
+fn regions(reader, grid, product, mode) {
+    match lines.readline(reader) {
+        'eof => finish(grid, product, mode);
+        ${'ok, <<>>} => match finish(grid, product, mode) {
+            n when is_int(n) => regions(reader, bytegrid.new(), n, mode);
+            err => err
+        };
+        ${'ok, row} => match bytegrid.add_row(grid, row) {
+            ${'ok, next} => regions(reader, next, product, mode);
+            err => err
+        };
+        err => err
+    }
+}
+
+fn run(input, mode) {
+    reader = lines.open(input);
+    result = regions(reader, bytegrid.new(), 1, mode);
+    lines.close(reader);
+    result
+}
+
+fn main(input) { run(input, 1) }
+fn part2(input) { run(input, 2) }
+
+// Number each shelter's chamber from zero in breadth-first order. Distances
+// to the shelter give an admissible lower bound on remaining broadcasts.
+fn scan(grid, i, starts, goals) {
+    match bytegrid.get(grid, i) {
+        'none => ${starts, goals};
+        ${'ok, $@} => scan(grid, i + 1, [i | starts], goals);
+        ${'ok, $S} => scan(grid, i + 1, starts, [i | goals]);
+        _ => scan(grid, i + 1, starts, goals)
+    }
+}
+fn discover([], _, _, n, q, cells) { ${n, q, cells} }
+fn discover([i | rest], g, d, n, q, cells) {
+    match intmap.get(cells, i) {
+        'none => match bytegrid.get(g, i) {
+            ${'ok, c} when c != $# => discover(rest, g, d, n + 1, fifo.push(q, i),
+                intmap.put(cells, i, ${n, d}));
+            _ => discover(rest, g, d, n, q, cells)
+        };
+        _ => discover(rest, g, d, n, q, cells)
+    }
+}
+fn chamber(g, q, n, cells) {
+    match fifo.pop(q) {
+        'empty => ${n, cells};
+        ${'ok, i, rest} => {
+            ${'ok, ${_, d}} = intmap.get(cells, i);
+            ${count, next, updated} = discover(bytegrid.neighbors_list(g, i), g,
+                d + 1, n, rest, cells);
+            chamber(g, next, count, updated)
+        }
+    }
+}
+fn stepid(cells, i, fallback) {
+    match intmap.get(cells, i) { ${'ok, ${id, _}} => id; _ => fallback }
+}
+// Each table entry contains four local destinations and a distance.
+// Sixteen-bit fields cover the chambers in this puzzle.
+fn pack(iter, cells, w, rows) {
+    match intmap.next(iter) {
+        'end => binary_join(rows);
+        ${id, ${i, d}, rest} => {
+            a = if i % w == w - 1 { id } else { stepid(cells, i + 1, id) };
+            b = if i % w == 0 { id } else { stepid(cells, i - 1, id) };
+            c = stepid(cells, i + w, id);
+            e = stepid(cells, i - w, id);
+            // Reverse ID order in the binary because rows are prepended.
+            pack(rest, cells, w, ${<<a:16, b:16, c:16, e:16, d:16>>, rows})
+        }
+    }
+}
+fn invert(iter, ids) {
+    match intmap.next(iter) {
+        'end => ids;
+        ${i, ${id, d}, rest} => invert(rest, intmap.put(ids, id, ${i, d}))
+    }
+}
+fn find_robot([], _, found) { found }
+fn find_robot([i | rest], cells, found) {
+    match intmap.get(cells, i) {
+        'none => find_robot(rest, cells, found);
+        ${'ok, ${id, _}} when found == 'none => find_robot(rest, cells, id);
+        _ => 'shared
+    }
+}
+fn without([], _, kept) { kept }
+fn without([p | rest], cells, kept) {
+    match intmap.get(cells, p) {
+        'none => without(rest, cells, [p | kept]);
+        _ => without(rest, cells, kept)
+    }
+}
+fn tables([], [_ | _], _, _, _, _) { 'unsupported }
+fn tables([], [], _, tabs, pos, _) { ${tabs, pos} }
+fn tables([s | rest], starts, g, tabs, pos, radix) {
+    ${n, cells} = chamber(g, fifo.push(fifo.new(), s), 1,
+        intmap.put(intmap.new(), s, ${0, 0}));
+    match find_robot(starts, cells, 'none) {
+        id when is_int(id) and n <= 65535 and radix <= 1152921504606846975 / n => {
+            ids = invert(intmap.iterator(cells), intmap.new());
+            bytes = pack(intmap.iterator(ids), cells, bytegrid.width(g), 'end);
+            tables(rest, without(starts, cells, []), g, [${n, bytes} | tabs], [id | pos], radix * n)
+        };
+        _ => 'unsupported
+    }
+}
+
+// Probe the visited map with just the mixed-radix key. Most broadcast
+// candidates have already been reached at equal or lower cost.
+fn move_key([], [], _, key) { key }
+fn move_key([${n, bytes} | ts], [p | ps], dir, key) {
+    k = (n - 1 - p) * 10 + dir * 2;
+    <<_:k/binary, dest:16, _/binary>> = bytes;
+    move_key(ts, ps, dir, key * n + dest)
+}
+
+// Decode accepted keys from the least significant digit. Prepending each
+// position restores table order. The longest individual trip bounds A*.
+fn unpack([], _, pos, h) { ${pos, h} }
+fn unpack([${n, bytes} | ts], key, pos, h) {
+    dest = key % n;
+    j = (n - 1 - dest) * 10 + 8;
+    <<_:j/binary, dist:16, _/binary>> = bytes;
+    bound = if dist > h { dist } else { h };
+    unpack(ts, key / n, [dest | pos], bound)
+}
+fn backwards([], acc) { acc }
+fn backwards([t | ts], acc) { backwards(ts, [t | acc]) }
+fn push_dirs(4, _, _, _, open, best, added) { ${open, best, added} }
+fn push_dirs(dir, both, pos, g, open, best, added) {
+    ${tabs, reverse} = both;
+    key = move_key(tabs, pos, dir, 0);
+    better = match intmap.get(best, key) { 'none => 'true; ${'ok, old} => g < old };
+    if better {
+        ${next, h} = unpack(reverse, key, [], 0);
+        f = g + h;
+        stack = match intmap.get(open, f) { 'none => []; ${'ok, xs} => xs };
+        push_dirs(dir + 1, both, pos, g, intmap.put(open, f, [${next, key, g} | stack]),
+            intmap.put(best, key, g), added + 1)
+    } else { push_dirs(dir + 1, both, pos, g, open, best, added) }
+}
+fn astar(tabs, f, open, best, count) {
+    if count == 0 { 'unreachable } else {
+        match intmap.get(open, f) {
+            ${'ok, [${pos, key, g} | tail]} => if key == 0 { g } else {
+                current = intmap.put(open, f, tail);
+                ${'ok, low} = intmap.get(best, key);
+                if low < g { astar(tabs, f, current, best, count - 1) } else {
+                    ${next, seen, added} = push_dirs(0, tabs, pos, g + 1, current, best, 0);
+                    astar(tabs, f, next, seen, count - 1 + added)
+                }
+            };
+            _ => astar(tabs, f + 1, open, best, count)
+        }
+    }
+}
+fn broadcast(g) {
+    ${starts, goals} = scan(g, 0, [], []);
+    match tables(goals, starts, g, [], [], 1) {
+        ${tabs, pos} => {
+            key = encode(tabs, pos, 0);
+            open = intmap.put(intmap.new(), 0, [${pos, key, 0}]);
+            astar(${tabs, backwards(tabs, [])}, 0, open, intmap.put(intmap.new(), key, 0), 1)
+        };
+        _ => joint(g, fifo.push(fifo.new(), ${starts, 0}), mark(starts, intmap.new()))
+    }
+}
+
+fn encode([], [], key) { key }
+fn encode([${n, _} | ts], [p | ps], key) { encode(ts, ps, key * n + p) }
+
+// Shared chambers need simultaneous collision checks. An adjacent line
+// of robots can advance together if its leading robot has room.
+fn contains([], _) { 'false }
+fn contains([x | ps], p) { if x == p { 'true } else { contains(ps, p) } }
+fn clear_ahead(g, cell, all, step) {
+    ${delta, horizontal} = step;
+    next = cell + delta;
+    w = bytegrid.width(g);
+    edge = (delta == 1 and cell % w == w - 1) or (delta == -1 and cell % w == 0);
+    if horizontal and edge { 'false }
+    else { match bytegrid.get(g, next) {
+        ${'ok, c} when c != $# => if contains(all, next) {
+            clear_ahead(g, next, all, step)
+        } else { 'true };
+        _ => 'false
+    } }
+}
+fn shift([], _, _, _) { [] }
+fn shift([p | ps], all, g, step) {
+    ${delta, _} = step;
+    dest = if clear_ahead(g, p, all, step) { p + delta } else { p };
+    [dest | shift(ps, all, g, step)]
+}
+fn sheltered([], _) { 'true }
+fn sheltered([p | ps], g) {
+    match bytegrid.get(g, p) { ${'ok, $S} => sheltered(ps, g); _ => 'false }
+}
+// A trie of cell IDs avoids a fixed-width key for large joint states.
+fn known([], _) { 'true }
+fn known([p | ps], trie) {
+    match intmap.get(trie, p) { 'none => 'false; ${'ok, child} => known(ps, child) }
+}
+fn mark([], trie) { trie }
+fn mark([p | ps], trie) {
+    child = match intmap.get(trie, p) { 'none => intmap.new(); ${'ok, node} => node };
+    intmap.put(trie, p, mark(ps, child))
+}
+fn enqueue_dirs([], _, _, _, q, seen) { ${q, seen} }
+fn enqueue_dirs([d | ds], g, ps, depth, q, seen) {
+    next = shift(ps, ps, g, d);
+    if known(next, seen) { enqueue_dirs(ds, g, ps, depth, q, seen) } else {
+        enqueue_dirs(ds, g, ps, depth, fifo.push(q, ${next, depth}), mark(next, seen))
+    }
+}
+fn joint(g, q, seen) {
+    match fifo.pop(q) {
+        'empty => 'unreachable;
+        ${'ok, ${ps, d}, rest} => if sheltered(ps, g) { d } else {
+            w = bytegrid.width(g);
+            ${next, visited} = enqueue_dirs([${1, 'true}, ${-1, 'true}, ${w, 'false}, ${0 - w, 'false}], g, ps, d + 1, rest, seen);
+            joint(g, next, visited)
+        }
+    }
+}

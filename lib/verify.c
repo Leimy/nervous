@@ -103,6 +103,8 @@ verifyinsn(NvModule *m, NvFunc *f, int pc, NvInsn *i, char *err, int nerr)
 	case Otestint:
 		if(!regok(f,i->a) || !constok(m,i->b,Kint) || !targetok(f,i->c)) return bad(err,nerr,f,pc,"bad testint operand");
 		break;
+	case Oguardlt: case Oguardle: case Oguardgt: case Oguardge:
+	case Oguardeq: case Oguardne:
 	case Otestlt: case Otestle: case Otestgt: case Otestge:
 		if(!regok(f,i->a) || !regok(f,i->b) || !targetok(f,i->c)) return bad(err,nerr,f,pc,"bad ordering branch operand");
 		break;
@@ -223,6 +225,8 @@ guardop(int op)
 {
 	switch(op){
 	case Oloadk: case Ofloatbits: case Obitsfloat: case Omove: case Otuple: case Ojump:
+	case Oguardlt: case Oguardle: case Oguardgt: case Oguardge:
+	case Oguardeq: case Oguardne:
 	case Otestlt: case Otestle: case Otestgt: case Otestge:
 	case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestlist: case Otestarity:
 	case Olistnil: case Olistget: case Ogetelem: case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
@@ -315,6 +319,8 @@ verifyguards(NvFunc *f, char *err, int nerr)
 				goto fail;
 			fall = i->op == Orecvwaitdeadline;
 			break;
+		case Oguardlt: case Oguardle: case Oguardgt: case Oguardge:
+		case Oguardeq: case Oguardne:
 		case Otestlt: case Otestle: case Otestgt: case Otestge:
 		case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestlist: case Otestarity:
 		case Obinbinget:
@@ -398,6 +404,8 @@ checkreads(NvFunc *f, int pc, NvInsn *i, ulong *s, char *err, int nerr)
 		return readreg(f, pc, s, i->b, err, nerr);
 	case Oreturn: case Oeqpair: case Otestatom: case Otestint: case Otestfloat: case Otestlist: case Otestarity: case Oexit:
 		return readreg(f, pc, s, i->a, err, nerr);
+	case Oguardlt: case Oguardle: case Oguardgt: case Oguardge:
+	case Oguardeq: case Oguardne:
 	case Otestlt: case Otestle: case Otestgt: case Otestge:
 	case Otesteq:
 		if(readreg(f, pc, s, i->a, err, nerr) < 0)
@@ -540,6 +548,8 @@ verifyflow(NvFunc *f, int nargs, char *err, int nerr)
 			edge(f, i->a, out, in, seen, queued, queue, &qt, &nq);
 			fall = 0;
 			break;
+		case Oguardlt: case Oguardle: case Oguardgt: case Oguardge:
+		case Oguardeq: case Oguardne:
 		case Otestlt: case Otestle: case Otestgt: case Otestge:
 		case Otestatom: case Otestint: case Otestfloat: case Otesteq: case Otestlist: case Otestarity:
 			edge(f, i->c, out, in, seen, queued, queue, &qt, &nq);

@@ -1,6 +1,8 @@
 #!/bin/rc
 # Run from the project root. One state directory identifies one counter.
 rfork e
+# Recreate address input on every generation, including after stdin EOF.
+if(~ $#* 3 && ~ $1 -tcp) exec rc $0 -tcp $2 < <{echo -n $3}
 args=(-U 0 -D)
 entry=main
 if(~ $1 -tcp){
@@ -8,7 +10,7 @@ if(~ $1 -tcp){
     args=(-I -O -D)
     entry=listen
 }
-if(! ~ $#* 1){ echo 'usage: rc examples/counter9p.rc [-tcp] state-directory' >[1=2]; exit usage }
+if(! ~ $#* 1){ echo 'usage: rc examples/counter9p.rc [-tcp] state-directory [address]' >[1=2]; exit usage }
 root=`{pwd}
 cd $1 || exit state-directory
 if(! test -e counter.lock){touch counter.lock || exit lock-file}

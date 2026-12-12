@@ -25,7 +25,8 @@ def percentile(values, p):
 buckets = defaultdict(list)
 durations = defaultdict(list)
 for trial, e in sorted(events.items()):
-    names = ["issue", "lost", "restart", "discovered", "read", "ack"]
+    trigger = "faultrequest" if "faultrequest" in e else "restart"
+    names = ["issue", "lost", trigger, "discovered", "read", "ack"]
     assert list(e) == names and sorted(e.values()) == list(e.values())
     samples = rows[trial]
     assert samples[0][1] < e["issue"]-2500000 and samples[-1][3] > e["ack"]+2500000
@@ -35,7 +36,7 @@ for trial, e in sorted(events.items()):
             assert due - samples[j-1][1] == 20000 and samples[j-1][3] <= start
         key = "before" if due < e["issue"] else "during" if due < e["ack"] else "after"
         buckets[key].append((end-due, end-start))
-    for a,b in [("issue","lost"), ("lost","read"), ("restart","read"), ("restart","ack"), ("read","ack")]:
+    for a,b in [("issue","lost"), ("lost","read"), (trigger,"read"), (trigger,"ack"), ("read","ack")]:
         durations[a+" to "+b].append((e[b]-e[a])/1000)
 
 for key, v in durations.items():

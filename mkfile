@@ -30,7 +30,7 @@ OFILES=\
 
 HFILES=include/nervous.h include/nvalloc.h include/nvbc.h include/nvvm.h include/nvexec.h include/nvpat.h include/nvpatbc.h include/nvcompile.h include/nvproc.h include/nvsched.h
 
-all:V: $TARG nvport
+all:V: $TARG nvport nvrestart
 
 jit:V: nervous
 	rc tools/jit/build.rc
@@ -315,6 +315,12 @@ lib/verify.$O: lib/verify.c include/nvbc.h
 lib/vm.$O: lib/vm.c include/nvbc.h include/nvvm.h include/nvexec.h
 	$CC $CFLAGS -o lib/vm.$O lib/vm.c
 
+nvrestart: cmd/nervous/restart.$O cmd/nervous/owner.$O
+	$LD $LDFLAGS -o $target $prereq
+
+cmd/nervous/restart.$O: cmd/nervous/restart.c
+	$CC $CFLAGS -o $target $prereq
+
 nvport: cmd/nvport/main.$O
 	$LD $LDFLAGS -o $target $prereq
 
@@ -328,12 +334,12 @@ tests/port/driver.$O: tests/port/driver.c
 	$CC $CFLAGS -o $target $prereq
 
 clean:V:
-	rm -f nervous-native nervous-jit
+	rm -f nervous-native nervous-jit nvrestart
 	rm -f tests/*/*.[$OS]
 	rm -f tests/multicore/ownerprobe tests/process/timercheck nvport cmd/nvport/main.$O tests/port/driver tests/io/countercut tests/io/ninepsessions tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/multicore/stoptest tests/multicore/delprobe tests/multicore/exitstormtest cmd/nervous/*.[$OS] lib/*.[$OS] tests/pattern/ptest tests/pattern/parsetest tests/pattern/bctest tests/pattern/compiletest tests/process/ptest tests/process/exectest tests/process/schedtest tests/process/iotest tests/process/r2test tests/memory/gctest tests/memory/autotest tests/memory/offloadtest bench/perftest.$O bench/perftest bench/largelive.$O bench/largelive bench/latency.$O bench/latency bench/benchcmp.$O bench/benchcmp bench/scale.$O bench/scale $TARG
 
-install:V: $TARG nvport
-	cp $TARG $BIN/
+install:V: $TARG nvport nvrestart
+	cp $TARG nvrestart $BIN/
 
 tests/multicore/ownerprobe: tests/multicore/ownerprobe.$O
 	$LD $LDFLAGS -o $target $prereq

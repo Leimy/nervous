@@ -219,4 +219,23 @@ check_sample frozen_lake $tmp/lake.nvb $tmp/shared-lake.in 4 part2 || exit $stat
 echo '@@SS' >$tmp/train-lake.in
 check_sample frozen_lake $tmp/lake.nvb $tmp/train-lake.in 2 part2 || exit $status
 echo ok - frozen lake regions and shared-corridor reassignment from source and saved bytecode
+$bin -L $root/lib -c $root/examples/sprawling_warehouse.nv >$tmp/warehouse.nvb || exit warehouse-compile
+check_sample sprawling_warehouse $tmp/warehouse.nvb $root/tests/puzzles/warehouse.in 3545 main || exit $status
+# Strict comparisons must skip both instructions at equality.
+echo 'acc = acc + 1 if acc < 2026
+acc = -7 - acc if acc > 2026' >$tmp/warehouse-equal.in
+check_sample sprawling_warehouse $tmp/warehouse.nvb $tmp/warehouse-equal.in 2026 main || exit $status
+echo ok - Sprawling Warehouse sample and strict guards from source and saved bytecode
+check_sample sprawling_warehouse $tmp/warehouse.nvb $root/tests/puzzles/warehouse.in 40 part2 || exit $status
+check_sample sprawling_warehouse $tmp/warehouse.nvb $tmp/warehouse-equal.in 2 part2 || exit $status
+# Both -2026 and 2026 reach the target after reflecting negative locations.
+echo 'acc = 0 - acc if acc < 0' >$tmp/warehouse-fold.in
+check_sample sprawling_warehouse $tmp/warehouse.nvb $tmp/warehouse-fold.in 2 part2 || exit $status
+# Moving 2026 and everything above it up one leaves a gap at 2026.
+echo 'acc = acc + 1 if acc > 2025' >$tmp/warehouse-gap.in
+check_sample sprawling_warehouse $tmp/warehouse.nvb $tmp/warehouse-gap.in 0 part2 || exit $status
+echo ok - Sprawling Warehouse origin counts, negative locations and unreachable item from source and saved bytecode
+$bin -L $root/lib -c $root/examples/unfathomable_workshop.nv >$tmp/workshop.nvb || exit workshop-compile
+check_sample unfathomable_workshop $tmp/workshop.nvb $root/tests/puzzles/workshop.in 19472200 main || exit $status
+echo ok - Unfathomable Workshop recursive shortest path from source and saved bytecode
 exit ''

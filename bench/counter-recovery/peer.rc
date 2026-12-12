@@ -79,8 +79,12 @@ fn trial {
 	echo unchanged >$local/journal
 	@{await finished}
 }
-@{trial}
+if(~ $failuremode auto){
+	. /mnt/term^$root/auto-peer.rc || exit fixture
+	@{autotrial}
+}
+if not @{trial}
 result=$status
-for(tag in second first other) @{stop $tag} || exit cleanup
+for(tag in managed second first other) @{stop $tag} || exit cleanup
 if(! ~ $result '') exit $result
 exit ''

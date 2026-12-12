@@ -2,6 +2,8 @@
 
 ## Current position
 
+M34 adds budgeted local service restart. Zombie can recover a crashed counter on the same address while limb retains and replays its pending update. [M34 acceptance](milestones/34-local-service-restart.md)
+
 M33 is complete. The full native regression suite passed on limb (arm64) and zombie (amd64). One client VM on limb recovered from a TCP hangup by opening a new pinned SSH session and looking up both counters again. The LAN regression covers key rollover, retired-key rejection and reconnect to the same persistent listener on zombie. [M33 results](milestones/33-authenticated-streams.md)
 
 M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptance](milestones/32-lists.md) · [Using lists](docs/collections.md#lists)
@@ -42,6 +44,7 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 | 31 Grid collections | complete | M30 | [Foggy Forest, flat grid reads and two-host validation](milestones/31-grid-collections.md) |
 | 32 Immutable proper lists | complete | M31 | [Source, bytecode, local actor and two-host validation](milestones/32-lists.md) |
 | 33 Authenticated node streams | complete | M25, M27 | [Hybrid SSH, peer identity and persistent listener deployment](milestones/33-authenticated-streams.md) |
+| 34 Local service restart | complete | Guarded service ownership | [Automatic recovery and bounded startup failures](milestones/34-local-service-restart.md) |
 
 ## Task ledger
 
@@ -63,6 +66,7 @@ T04q’s two proposed optimizations landed in later work. Arithmetic reuses the 
 |---|---|
 | Language and bytecode | `lib/lex.c`, `lib/parse.c`, `lib/compile.c`, `lib/verify.c`, `lib/bcread.c` |
 | Launcher, modules and REPL | `cmd/nervous/main.c`, `cmd/nervous/modules.c`, `cmd/nervous/repl.c` |
+| Local service restart and ownership | `cmd/nervous/restart.c`, `cmd/nervous/owner.c`, [operator manual](man/1/nvrestart) |
 | Terms, execution and collection | `lib/value.c`, `lib/exec.c`, `lib/pattern.c`, `lib/gc.c` |
 | Process ownership, deadlines and scheduling | `lib/process.c`, `lib/sched.c`, `include/nvproc.h`, `include/nvsched.h` |
 | Message I/O, drivers and node sessions | `lib/io.nv`, `lib/port.c`, `lib/port.nv`, `lib/tcp.nv`, `lib/node_session.nv` |

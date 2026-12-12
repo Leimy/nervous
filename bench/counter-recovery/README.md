@@ -157,3 +157,17 @@ native port driver. The hard group fault targets the private rc launch group
 containing the external 9front lock command. The single-process faults
 target Nervous's launcher and actual VM. Terminating only an unrelated
 parent shell or only the external lock utility is not a service stop.
+
+## Automatic local restart
+
+From the built project root on limb, run one trial with a fresh output path.
+
+```rc
+rc bench/counter-recovery/run.rc 192.168.1.6 /tmp/auto-counter-$pid auto
+```
+
+The peer starts one local `nvrestart` on zombie. The fixture waits for limb to confirm the lost reply, snapshots the single journal record, then kills the actual counter VM. No client or test command starts the replacement. The fixture observes generation two announcing the original address. The client remounts, reads 1, resumes its outbox, gets `17:1 ok`, and reads 1 again. It checks that the journal bytes match. It then interrupts the supervisor, verifies the replacement exits, and exercises startup failure against a separate corrupt journal.
+
+On December 11, 2026, an arm64 limb client and an amd64 zombie server passed all of these checks. The target VM changed from PID 2886900 to 2887293 under the same launcher, PID 2886878. The old group disappeared. The first generation failed, the second ran, and operator stop ended the second. Two allowed retries gave three `invalid_counter_journal` failures and no bound address in the startup test.
+
+The independent sibling answered all 331 scheduled reads. From limb's request to inject the crash, it took 236 ms to the first mounted read of 1 and 272 ms to the replay acknowledgement. These timings include fault injection, restart, polling and remount. This single trial checks behavior and supplies no latency bound. [Raw observations](auto-limb-zombie.txt) · [Supervisor manual](../../man/1/nvrestart).

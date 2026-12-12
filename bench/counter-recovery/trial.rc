@@ -33,10 +33,13 @@ fn checks {
 	event lost
 	grep -s 'mount rpc error' first.err && grep -s 'withheld Rwrite id=17:1 ' cut.log && test -d client/outbox.pending.17.1.add.1 || exit cut
 	unmount $p/mnt && rm /srv/relay /srv/upstream || exit release
+	if(~ $failuremode auto) event faultrequest
 	echo cut >cut
-	@{await stopped} || exit stop
-	event restart
-	echo start >restart
+	if(! ~ $failuremode auto){
+		@{await stopped} || exit stop
+		event restart
+		echo start >restart
+	}
 	@{await second.bound} && cmp first.bound second.bound || exit endpoint
 	event discovered
 	srv -n -m $a new $p/mnt && ~ `{cat mnt/value} 1 || exit recovered-value
@@ -62,5 +65,6 @@ wait $peerpid
 if(! ~ $result ''){echo failure $name $result >[1=2]; cat peer.log >[1=2]; exit $result}
 ~ `{cat peer.done} ok || exit peer
 if(! ~ `{cat journal} unchanged)exit journal
-cat verified
+cat verified || exit no-evidence
+if(~ $failuremode auto){cat supervisor.log && cat budget.log || exit missing-auto-result}
 echo ok $name dropped committed reply, same address after restart, one increment

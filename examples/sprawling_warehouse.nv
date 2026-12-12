@@ -1,0 +1,102 @@
+// Advent of Code 2026, Day 11. Each instruction translates or reflects acc.
+import byteparse;
+import decimal;
+import lines;
+
+fn guard_spec([]) { 'always }
+fn guard_spec(["if", "acc", "<", limit]) { threshold("<", limit) }
+fn guard_spec(["if", "acc", ">", limit]) { threshold(">", limit) }
+fn guard_spec(_) { ${'error, 'invalid_condition} }
+fn threshold(cmp, limit) {
+    match decimal.parse(limit) { ${'ok, n} => ${cmp, n}; err => err }
+}
+
+fn instruction(kind, operand, words) {
+    match decimal.parse(operand) {
+        ${'ok, x} => match guard_spec(words) {
+            ${'error, why} => ${'error, why};
+            guard => ${'ok, ${kind, x}, guard}
+        };
+        err => err
+    }
+}
+fn parse(["acc", "=", "acc", "+", x | rest]) { instruction('add, x, rest) }
+fn parse(["acc", "=", x, "-", "acc" | rest]) { instruction('subtract, x, rest) }
+fn parse(_) { ${'error, 'invalid_instruction} }
+
+fn enabled('always, _) { 'true }
+fn enabled(${"<", y}, acc) { acc < y }
+fn enabled(${">", y}, acc) { acc > y }
+fn apply(${'add, x}, acc) { acc + x }
+fn apply(${'subtract, x}, acc) { x - acc }
+
+// Part Two represents the number of origins of each accumulator value by
+// its two tail counts and its jumps. A jump (k, d) adds d from k onward.
+// Translating a jump moves its edge. Reflection swaps its two sides:
+// integers below k map to integers starting at x - k + 1.
+fn move_jump(_, _, 0, out) { out }
+fn move_jump(${'add, x}, k, d, out) { [${k + x, d} | out] }
+fn move_jump(${'subtract, x}, k, d, out) { [${x - k + 1, 0 - d} | out] }
+
+fn tails(${'add, _}, low, high) { ${low, high} }
+fn tails(${'subtract, _}, low, high) { ${high, low} }
+
+fn move_all([], _, out) { out }
+fn move_all([${k, d} | rest], op, out) {
+    move_all(rest, op, move_jump(op, k, d, out))
+}
+
+// Split the counts at cut. Each old jump belongs to exactly one side.
+// Stopping the left half and starting the right half adds two opposite
+// jumps of the count just below cut. The right half keeps any jump at cut.
+fn move_halves([], cut, left, right, below, out) {
+    move_jump(right, cut, below, move_jump(left, cut, 0 - below, out))
+}
+fn move_halves([${k, d} | rest], cut, left, right, below, out) {
+    if k < cut {
+        move_halves(rest, cut, left, right, below + d, move_jump(left, k, d, out))
+    } else {
+        move_halves(rest, cut, left, right, below, move_jump(right, k, d, out))
+    }
+}
+fn split(${low, high, jumps}, cut, left, right) {
+    ${a, b} = tails(left, low, 0);
+    ${c, d} = tails(right, 0, high);
+    ${a + c, b + d, move_halves(jumps, cut, left, right, low, [])}
+}
+fn counts(${low, high, jumps}, op, 'always) {
+    ${a, b} = tails(op, low, high);
+    ${a, b, move_all(jumps, op, [])}
+}
+fn counts(state, op, ${"<", y}) { split(state, y, op, ${'add, 0}) }
+fn counts(state, op, ${">", y}) { split(state, y + 1, ${'add, 0}, op) }
+
+fn count_at([], _, n) { n }
+fn count_at([${k, d} | rest], target, n) {
+    count_at(rest, target, if k <= target { n + d } else { n })
+}
+fn finish('location, acc) { acc }
+fn finish('origins, ${low, _, jumps}) { count_at(jumps, 2026, low) }
+
+fn step('location, acc, op, guard) { if enabled(guard, acc) { apply(op, acc) } else { acc } }
+fn step('origins, state, op, guard) { counts(state, op, guard) }
+
+fn run(reader, mode, state) {
+    match lines.readline(reader) {
+        'eof => finish(mode, state);
+        ${'ok, line} => match parse(byteparse.fields_list(line)) {
+            ${'ok, op, guard} => run(reader, mode, step(mode, state, op, guard));
+            err => err
+        };
+        err => err
+    }
+}
+fn solve(input, mode, initial) {
+    reader = lines.open(input);
+    result = run(reader, mode, initial);
+    lines.close(reader);
+    result
+}
+fn main(input) { solve(input, 'location, 2026) }
+// Initially every integer is the accumulator value of exactly one location.
+fn part2(input) { solve(input, 'origins, ${1, 1, []}) }

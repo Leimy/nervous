@@ -3,7 +3,10 @@
 rfork e
 if(! ~ $#* 2 3 || ! ~ $2 /* || test -e $2) exit usage
 modes=(interrupt interrupt interrupt interrupt interrupt)
+trials=(m1 m2 m3 m4 m5)
 switch($"3){
+case auto
+	modes=(auto); trials=(m1)
 case mixed
 	modes=(killgroup killvm killlauncher killgroup interrupt)
 case '' interrupt
@@ -19,13 +22,13 @@ projectroot=$root
 kit=$root/bench/counter-recovery
 d=/tmp/nervous-counter-lan-$pid
 mkdir $d && cp $kit/*.rc $kit/mkfile $kit/observe.c $d || exit scratch
-tar czf $d/src.tgz mkfile include/*.h cmd/nervous/*.c cmd/nervous/*.h cmd/nvport/*.c lib/*.c lib/*.h lib/*.nv tests/multicore/ownerprobe.c examples/counter9p.nv examples/counter9p.rc || exit archive
+tar czf $d/src.tgz mkfile include/*.h cmd/nervous/*.c cmd/nervous/*.h cmd/nvport/*.c lib/*.c lib/*.h lib/*.nv tests/service/*.rc tests/multicore/ownerprobe.c examples/counter9p.nv examples/counter9p.rc || exit archive
 fn remote {
 	@{cd / && rcpu -h $host -c rc /mnt/term^$d/setup.rc $d $1} </dev/null
 }
 remote build || exit build
 cd $d && mk observe || exit observer-build
-for(t in m1 m2 m3 m4 m5){
+for(t in $trials){
 	rc trial.rc $d $host $t $modes(1) || {echo retained $d on both systems >[1=2]; exit trial}
 	awk -v 't='^$t '{print t,"event",$0}' $t/events >>measurements
 	awk -v 't='^$t '{print t,"sample",$0}' $t/samples >>measurements

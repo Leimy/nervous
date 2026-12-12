@@ -66,7 +66,10 @@ and resume the same operation ID. When operating the counter through the
 9front lock utility, use the private launch note group to stop the whole
 service. Killing only that utility does not signal its children.
 
-The guard supervises one local service generation. Restart policy, durable
-receipts, and the client's outbox remain separate responsibilities.
+The guard supervises one local service generation. Run the TCP counter under
+[nvrestart](../man/1/nvrestart) with an explicit address to restart it locally
+on failure. Each launch gets a fresh copy of the address on stdin. Readiness
+comes from the bound address on stdout. The application journal and client
+outbox handle replay across generations. [Automatic restart regression](../milestones/34-local-service-restart.md).
 The [two-node recovery regression](../bench/counter-recovery/README.md#guarded-service-ownership)
 exercises these together against a live sibling service.

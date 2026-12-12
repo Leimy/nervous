@@ -976,6 +976,7 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 			if(v < NvMinsmall || v > NvMaxsmall) goto done;
 			r[in->a] = ((NvTerm)v << 2) | NvTagint;
 			break;
+		case Oguardeq: case Oguardne:
 		case Otesteq:
 			if((r[in->a] & NvTagmask) != NvTagint || (r[in->b] & NvTagmask) != NvTagint)
 				goto done;
@@ -984,24 +985,24 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 				e->work.count = 0;
 				used++;
 			}
-			if(r[in->a] != r[in->b]){
+			if((r[in->a] == r[in->b]) == (in->op == Oguardne)){
 				in = f->insn + in->c;
 				continue;
 			}
 			break;
-		case Otestlt:
+		case Oguardlt: case Otestlt:
 			a = r[in->a]; b = r[in->b];
 			j = a < b;
 			goto orderbranch;
-		case Otestle:
+		case Oguardle: case Otestle:
 			a = r[in->a]; b = r[in->b];
 			j = a <= b;
 			goto orderbranch;
-		case Otestgt:
+		case Oguardgt: case Otestgt:
 			a = r[in->a]; b = r[in->b];
 			j = a > b;
 			goto orderbranch;
-		case Otestge:
+		case Oguardge: case Otestge:
 			a = r[in->a]; b = r[in->b];
 			j = a >= b;
 		orderbranch:
@@ -1246,11 +1247,12 @@ run(NvExec *e, uvlong quantum, uvlong used)
 			if(eq < 0) return fault(e,"system_limit");
 			regs[insn->a] = eq ? cachedtrue : cachedfalse;
 			setpc(e, pc+1); break;
+		case Oguardeq: case Oguardne:
 		case Otesteq:
 			/* D080: visits are charged below; over the ceiling is system_limit. */
 			eq = nvtermequalw(regs[insn->a], regs[insn->b], &e->work);
-			if(eq < 0) return fault(e,"system_limit");
-			setpc(e, eq ? pc+1 : insn->c); break;
+			if(eq < 0 && insn->op == Otesteq) return fault(e,"system_limit");
+			setpc(e, eq == (insn->op != Oguardne) ? pc+1 : insn->c); break;
 		case Otestarity:
 #ifdef NVAVLJIT
 			if(pc == 6){
@@ -1287,9 +1289,17 @@ run(NvExec *e, uvlong quantum, uvlong used)
 			if(boolatom(truth, &v) < 0) return fault(e,"bad_constant");
 			regs[insn->a] = v;
 			setpc(e, pc+1); break;
+		case Oguardlt: case Oguardle: case Oguardgt: case Oguardge:
+			truth = ordertruth(Olt + (insn->op-Oguardlt), regs[insn->a], regs[insn->b]);
+			if(truth < 0){
+				setpc(e, insn->c);
+				break;
+			}
+			goto orderresult;
 		case Otestlt: case Otestle: case Otestgt: case Otestge:
 			truth = ordertruth(Olt + (insn->op-Otestlt), regs[insn->a], regs[insn->b]);
 			if(truth < 0) return fault(e,"badarith");
+		orderresult:
 			setpc(e, truth ? pc+1 : insn->c);
 			if(used == quantum)
 				e->branchpending = 1;
