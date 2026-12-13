@@ -21,7 +21,7 @@ fn check {
 		cmp $work/out $work/want || fail answer $file $mode
 		awk '/^stats: dispatches /{print $5; n++} END{if(n!=1)exit 1}' $work/$mode.stats >$work/$mode.cost || fail reductions
 		cmp $work/stock.cost $work/$mode.cost || fail accounting $file $mode
-		if(~ $objtype arm64 && ! ~ $mode stock){
+		if(~ $objtype arm64 amd64 && ! ~ $mode stock){
 			want='0 sites, 0 descents'
 			if(~ $mode on && ~ $p 1 && ~ $#* 0)want='[1-9][0-9]* sites, [1-9][0-9]* descents'
 			grep -s '^stats: AVL JIT '^$want^'$' $work/$mode.stats || fail activity $file $mode
@@ -37,4 +37,5 @@ check lookup main '${260610, 1042440}'
 check lookup deep '${''ok, 3999}'
 p=2
 check boxed main 1920
+rc tests/jit/loop.rc $work || fail loops
 rm -r $work || exit cleanup

@@ -1,0 +1,24 @@
+#!/bin/rc
+# From a scratch directory, pass absolute paths to the old and new trees.
+rfork e
+if(! ~ $#* 2)exit usage
+old=$1
+r=$2
+if(! ~ $old /* || ! ~ $r /*)exit absolute-paths
+test -f $old/lib/loopjit.c && test -f $r/lib/loopjit.c || exit tree
+work=`{pwd}^/run
+mkdir $work || exit scratch
+cd $old && tar cf $work/src.tar cmd include lib tools mkfile || exit copy
+cd $work && tar xf src.tar && rm src.tar || exit extract
+awk '/state = nvmachinerun/{print " start = nsec();"} {print} /state = nvmachinerun/{print " fprint(2, \"elapsed %lld\\n\", nsec()-start);"}' cmd/nervous/main.c >timer.c &&
+cp timer.c cmd/nervous/main.c && mk clean && mk jit && mv nervous-jit before || exit baseline
+# Use the new runtime without the selector rules for the resume arm.
+cp $r/include/nvexec.h include && cp $r/lib/exec.c lib || exit copy
+awk '/^\/\* Resolve a straight-line return/{skip=1}
+     /^atomis\(int k, char \*name\)/{skip=0; print "static int"}
+     !skip{if(index($0, "|| choice(c,")) print "\t\t\tif(c->chain == nil && projection(c, site, p, in))"; else print}' $r/lib/loopjit.c >lib/loopjit.c
+mk jit && mv nervous-jit resume || exit resume
+sed 's/shortgrant && e->sched != nil/0/' $r/lib/loopjit.c >lib/loopjit.c
+grep -s 'if\(0\)' lib/loopjit.c || exit choice-control
+mk jit && mv nervous-jit choose || exit choose
+cp $r/lib/loopjit.c lib && mk jit && mv nervous-jit both || exit both

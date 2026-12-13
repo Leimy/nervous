@@ -1,0 +1,32 @@
+#!/bin/rc
+rfork e
+nervous_gcstress=0
+nervous_avljit=0
+nervous_disableloops=0
+nervous_gcoffload=0
+if(test -e trials)exit existing-trials
+fn trial {
+	bin=./nervous-jit
+	nervous_loopjit=1
+	if(~ $1 off)nervous_loopjit=0
+	if(~ $1 before)bin=./prior
+	expect=327
+	if(~ $job part2)expect=1242
+	$bin -p 1 -s -I -X ../forest.nvb $job <../forest.in >ans >[2]stats || exit forest
+	~ `{cat ans} $expect || exit answer
+	row=`{awk '/^elapsed /{ns=$2} /^stats: loop JIT /{sites=$4; batches=$6; red=$8} /^stats: dispatches /{dispatch=$3;total=$5} /^stats: GC /{gc=$3} END{gsub(/,/,"",dispatch); if(ns>0)print ns,dispatch,total,gc,sites,batches,red}' stats}
+	~ $#row 7 || exit counters
+	echo $block $job $1 $expect $row >>trials
+}
+for(block in `{seq 0 24}){
+	switch(`{echo $block | awk '{print $1%6}'}){
+	case 0; order=(off before on)
+	case 1; order=(on before off)
+	case 2; order=(before on off)
+	case 3; order=(off on before)
+	case 4; order=(before off on)
+	case 5; order=(on off before)
+	}
+	for(job in main part2)for(mode in $order)trial $mode || exit trial
+}
+wc trials

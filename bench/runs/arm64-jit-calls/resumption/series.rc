@@ -1,0 +1,35 @@
+#!/bin/rc
+rfork e
+nervous_loopjit=1
+nervous_avljit=0
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+if(test -e trials)exit existing-trials
+fn trial {
+	bin=./^$1
+	switch($job){
+	case main part2
+		expect=327
+		if(~ $job part2)expect=1242
+		$bin -p 1 -s -I -X ../forest.nvb $job <../input >ans >[2]stats || exit forest
+	case sonar
+		expect='${262144, 264192}'
+		$bin -p 1 -s -X ../sonar.nvb main >ans >[2]stats || exit sonar
+	}
+	echo $expect >want
+	cmp ans want || exit answer
+	row=`{awk '/^elapsed /{ns=$2} /^stats: loop JIT /{sites=$4; batches=$6; red=$8} /^stats: JIT slices /{paused=$4; resumed=$6} /^stats: dispatches /{dispatch=$3;total=$5} /^stats: GC /{gc=$3} END{gsub(/,/,"",dispatch); if(ns>0)print ns,dispatch,total,gc,sites,batches,red,paused+0,resumed+0}' stats}
+	~ $#row 9 || exit counters
+	echo $round $job $1 $row >>trials
+}
+for(round in `{seq 0 24}){
+	switch(`{echo $round | awk '{print $1%4}'}){
+	case 0; order=(before resume both choose)
+	case 1; order=(resume choose before both)
+	case 2; order=(choose both resume before)
+	case 3; order=(both before choose resume)
+	}
+	for(job in main part2 sonar) for(mode in $order) trial $mode || exit trial
+}
+wc trials

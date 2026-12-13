@@ -118,6 +118,9 @@ struct NvExec {
 	 */
 	int guardfail;
 	int countedloops; /* enable only for verified code images */
+	/* Scheduled loop JIT only. Verified recur index plus one, consumed
+	 * once on redispatch. The PC and all roots stay in the VM frame. */
+	int loopresume;
 	int branchpending; /* second reduction of a successful ordering branch at a quantum boundary */
 	/*
 	 * D076: binary pattern-match state. binsubj is the register index of

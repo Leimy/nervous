@@ -273,7 +273,7 @@ lib/bcread.$O: lib/bcread.c include/nvbc.h
 lib/bytecode.$O: lib/bytecode.c include/nvbc.h
 	$CC $CFLAGS -o lib/bytecode.$O lib/bytecode.c
 
-lib/compile.$O: lib/compile.c lib/gridopt.h lib/gridshape.h include/nervous.h include/nvbc.h include/nvvm.h include/nvpat.h include/nvpatbc.h include/nvcompile.h include/nvalloc.h
+lib/compile.$O: lib/compile.c lib/gridopt.h lib/gridmatch.h lib/gridshape.h include/nervous.h include/nvbc.h include/nvvm.h include/nvpat.h include/nvpatbc.h include/nvcompile.h include/nvalloc.h
 	$CC $CFLAGS -o lib/compile.$O lib/compile.c
 
 lib/exec.$O: lib/exec.c include/nvbc.h include/nvvm.h include/nvexec.h

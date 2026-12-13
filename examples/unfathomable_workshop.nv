@@ -60,12 +60,14 @@ fn offer(key, distance, ${queue, seen, exits}) {
         _ => ${fifo.push(queue, ${key, distance}), intmap.put(seen, key, distance), exits}
     }
 }
+
 fn outside(port, distance, ${queue, seen, exits}) {
     match intmap.get(exits, port) {
         ${'ok, old} when old <= distance => ${queue, seen, exits};
         _ => ${queue, seen, intmap.put(exits, port, distance)}
     }
 }
+
 fn advance([], _, _, _, _, state) { state }
 fn advance([${p, cost} | rest], cell, distance, n, stride, state) {
     side = p % 4;
@@ -79,6 +81,7 @@ fn advance([${p, cost} | rest], cell, distance, n, stride, state) {
     };
     advance(rest, cell, distance, n, stride, next)
 }
+
 fn search(${grid, rooms, n, stride}, ${queue, seen, exits}) {
     match fifo.pop(queue) {
         'empty => exits;
@@ -91,6 +94,7 @@ fn search(${grid, rooms, n, stride}, ${queue, seen, exits}) {
         }
     }
 }
+
 fn collect(iter, source, paths) {
     match intmap.next(iter) {
         'end => paths;
@@ -98,6 +102,7 @@ fn collect(iter, source, paths) {
         ${p, d, rest} => collect(rest, source, [${p, d} | paths])
     }
 }
+
 fn starts([], _, _, summary) { summary }
 fn starts([${p, _} | rest], cell, ${grid, rooms, n, stride}, summary) {
     side = p % 4;
@@ -114,6 +119,7 @@ fn starts([${p, _} | rest], cell, ${grid, rooms, n, stride}, summary) {
     } else { summary };
     starts(rest, cell, context, next)
 }
+
 fn boundary(cell, ${grid, rooms, n, stride}, summary) {
     if cell >= n * n { summary } else {
         context = ${grid, rooms, n, stride};
@@ -123,12 +129,14 @@ fn boundary(cell, ${grid, rooms, n, stride}, summary) {
         boundary(cell + step, context, next)
     }
 }
+
 fn layer([], _, _, _, acc) { acc }
 fn layer([${name, plan, floor} | rest], level, stride, rooms, acc) {
     grid = if level == 0 { floor } else { plan };
     doors = boundary(0, ${grid, rooms, bytegrid.width(grid), stride}, []);
     layer(rest, level, stride, rooms, intmap.put(acc, name, doors))
 }
+
 fn right([], best) { best }
 fn right([${p, d} | rest], best) {
     if p % 4 == 2 and (best == 'none or d < best) { right(rest, d) }
@@ -139,11 +147,13 @@ fn shortest([${p, paths} | rest], best) {
     if p % 4 == 0 { shortest(rest, right(paths, best)) }
     else { shortest(rest, best) }
 }
+
 fn expand(rooms, n, level, stride, prev) {
     next = layer(rooms, level, stride, prev, intmap.new());
     if level == 9 { shortest(tile($T, next), 'none) }
     else { expand(rooms, n, level + 1, stride * n, next) }
 }
+
 fn main(input) {
     reader = lines.open(input);
     rooms = read_rooms(reader, []);

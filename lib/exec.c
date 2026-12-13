@@ -387,11 +387,44 @@ ordertruth(int op, NvTerm a, NvTerm b)
 	return op == Olt ? cmp<0 : op == Ole ? cmp<=0 : op == Ogt ? cmp>0 : cmp>=0;
 }
 
+/* Some 9front targets enable overflow traps by default. Let the
+ * operation produce an IEEE result so the VM can fault just this actor.
+ * Restore the caller's status before re-enabling its overflow trap. */
+static char*
+floatresult(int op, double x, double y, vlong *out)
+{
+	ulong fcr, fsr;
+	double z;
+
+	if(op != Oadd && op != Osub && op != Omul && op != Odiv)
+		return "badarith";
+	if(op == Odiv && y == 0.0)
+		return "divide_by_zero";
+	fcr = getfcr();
+	fsr = 0;
+	if(fcr & FPOVFL){
+		fsr = getfsr();
+		setfcr(fcr & ~FPOVFL);
+	}
+	switch(op){
+	case Oadd: z = x+y; break;
+	case Osub: z = x-y; break;
+	case Omul: z = x*y; break;
+	default: z = x/y; break; /* Odiv */
+	}
+	memmove(out, &z, sizeof z);
+	if(fcr & FPOVFL){
+		setfsr(fsr);
+		setfcr(fcr);
+	}
+	return NvFloatFinite(*out) ? nil : "overflow";
+}
+
 static char *
 arithresult(NvExec *e, NvInsn *in, vlong *out, int *real)
 {
 	NvTerm *r;
-	double x, y, z;
+	double x, y;
 	int ka, kb;
 	vlong a, b;
 
@@ -403,19 +436,7 @@ arithresult(NvExec *e, NvInsn *in, vlong *out, int *real)
 		if((ka!=Vint && ka!=Vfloat) || (kb!=Vint && kb!=Vfloat)) return "badarith";
 		x = number(r[in->b],ka);
 		y = number(r[in->c],kb);
-		switch(in->op){
-		case Oadd: z = x+y; break;
-		case Osub: z = x-y; break;
-		case Omul: z = x*y; break;
-		case Odiv:
-			if(y == 0.0) return "divide_by_zero";
-			z = x/y;
-			break;
-		default: return "badarith";
-		}
-		memmove(out,&z,sizeof z);
-		if(!NvFloatFinite(*out)) return "overflow";
-		return nil;
+		return floatresult(in->op, x, y, out);
 	}
 	if(ka != Vint || kb != Vint) return "badarith";
 	a = nvtermint(r[in->b]); b = nvtermint(r[in->c]);
@@ -1026,10 +1047,27 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 			in = f->insn + in->a;
 			continue;
 		case Orecur:
+#ifdef NVAVLJIT
+			if(nvloopready(e, f, in))
+				goto done;
+#endif
 			r[0] = NvNil;
 			for(j = 1+in->b; j < f->nreg; j++)
 				r[j] = NvNil;
+#ifdef NVAVLJIT
+			{
+				int resume;
+
+				used += nvlooprun(e, f, in, r, budget-used-1, &resume);
+				in = f->insn + resume;
+				if(e->loopresume){
+					used++; /* the recur that entered the batch */
+					goto done;
+				}
+			}
+#else
 			in = f->insn + in->a;
+#endif
 			/* Frame entry can reach a verified loop from its preheader. */
 			if(in == header){
 				used++; /* charge recur before offering the remaining quantum */
@@ -1046,6 +1084,59 @@ done:
 	setpc(e, in-f->insn);
 	return used;
 }
+
+#ifdef NVAVLJIT
+/* prepare checked the outer call. The JIT reserved capacity for the
+ * whole chain before entry, so materialization cannot grow the stack. */
+static uvlong
+compiledcall(NvExec *e, NvInsn *in, NvTerm *r, ulong pc, uvlong budget)
+{
+	NvJitCall state;
+	NvJitFrame *frame;
+	NvTerm *dst;
+	uvlong charge;
+	int depth, i, j, live;
+	ulong caller;
+
+	live = in->op == Orecur;
+	charge = nvloopcall(e, in, r+(live ? 1 : in->c), budget, &state);
+	if(charge == 0)
+		return 0;
+	if(!live)
+		setpc(e, pc+1);
+	depth = state.r[1][0];
+	if(depth == 0){
+		if(live){
+			caller = e->stack[e->fp+NvFramecaller];
+			e->stack[caller+NvFramehdr+e->stack[e->fp+NvFramedst]] = state.r[0][1];
+			e->sp = e->fp;
+			e->fp = caller;
+			e->nframe--;
+		}else
+			r[in->a] = state.r[0][1];
+		return charge;
+	}
+	for(i = 0; i < depth; i++){
+		frame = &state.map[i];
+		if(!live || i != 0){
+			if(pushframe(e, frame->fn, NvNil, e->fp, i == 0 ? in->a : frame->dst) < 0)
+				sysfatal("JIT stack reservation");
+			e->nframe++;
+		}
+		dst = curregs(e);
+		if(i+1 == depth){
+			memmove(dst+1, state.r[i]+1, frame->arity*sizeof *dst);
+			setpc(e, frame->arity+1);
+		}else{
+			for(j = 1; j < JitRegs; j++)
+				if(frame->live & (1<<j))
+					dst[j] = state.r[i][j];
+			setpc(e, frame->pc);
+		}
+	}
+	return charge;
+}
+#endif
 
 static int
 run(NvExec *e, uvlong quantum, uvlong used)
@@ -1162,6 +1253,18 @@ run(NvExec *e, uvlong quantum, uvlong used)
 				regs[insn->c], callerfp, insn->a);
 			goto called;
 		case Ocallregs:
+#ifdef NVAVLJIT
+			{
+				uvlong charge;
+
+				charge = compiledcall(e, insn, regs, pc, quantum-used);
+				if(charge){
+					used += charge;
+					e->reductions += charge;
+					goto framechanged;
+				}
+			}
+#endif
 			callerfp = e->fp;
 			rc = pushframe(e, e->module->konst[insn->b].call.index,
 				NvNil, callerfp, insn->a);
@@ -1183,6 +1286,25 @@ run(NvExec *e, uvlong quantum, uvlong used)
 			for(j = 1+insn->b; j < func->nreg; j++)
 				regs[j] = NvNil;
 			setpc(e, insn->a);
+#ifdef NVAVLJIT
+			{
+				uvlong charge;
+				int resume;
+
+				if(nvloopready(e, func, insn)){
+					charge = compiledcall(e, insn, regs, pc, quantum-used);
+					used += charge;
+					e->reductions += charge;
+					goto framechanged;
+				}
+				charge = nvlooprun(e, func, insn, regs, quantum-used, &resume);
+				setpc(e, resume);
+				used += charge;
+				e->reductions += charge;
+				if(e->loopresume)
+					return NvYield;
+			}
+#endif
 		fastdispatch:
 			if(used < quantum && !e->traceon && e->work.count < NvWorkunit){
 				uvlong executed;
@@ -1190,6 +1312,10 @@ run(NvExec *e, uvlong quantum, uvlong used)
 				executed = smallrun(e, func, regs, quantum-used);
 				used += executed;
 				e->reductions += executed;
+#ifdef NVAVLJIT
+				if(e->loopresume)
+					return NvYield;
+#endif
 			}
 			break;
 		case Otailcall:
@@ -1587,6 +1713,26 @@ nvexecrun(NvExec *e, uvlong quantum)
 	int state;
 
 	start = e->reductions;
+#ifdef NVAVLJIT
+	/* A suspended batch already charged recur and left its header in
+	 * the frame. Reacquire registers after any intervening collection.
+	 * An ineligible retry falls through with the original PC and grant. */
+	if(e->loopresume && quantum && e->state == NvYield && !e->gcpending){
+		int pc, resume;
+
+		f = curfunc(e);
+		pc = e->loopresume-1;
+		if(pc >= 0 && pc < f->ninsn && f->insn[pc].op == Orecur &&
+		   f->insn[pc].a == curpc(e)){
+			executed = nvlooprun(e, f, f->insn+pc, curregs(e), quantum, &resume);
+			setpc(e, resume);
+			e->reductions += executed;
+			if(e->loopresume)
+				return NvYield;
+		}else
+			e->loopresume = 0;
+	}
+#endif
 	for(;;){
 		used = e->reductions - start;
 		if(used >= quantum)
@@ -1600,6 +1746,10 @@ nvexecrun(NvExec *e, uvlong quantum)
 				executed = smallrun(e, f, curregs(e), quantum-used);
 				e->reductions += executed;
 				used += executed;
+#ifdef NVAVLJIT
+				if(e->loopresume)
+					return NvYield;
+#endif
 				if(used >= quantum) return e->state;
 			}
 		}

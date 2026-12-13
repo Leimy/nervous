@@ -2,6 +2,8 @@
 
 ## Language and execution
 
+The experimental ARM64 and AMD64 launcher can compile hot loops over tagged values, lists, tuples and binaries on one scheduler. It supports checked grid reads, short comparison helpers and up to three directly connected loop frames. A standalone loop can yield at a completed iteration and resume natively. Enable it with `nervous_loopjit=1` after `mk jit`. [Kernel requirement and usage](../tools/jit/README.md) · [M35 measurements](../milestones/35-arm64-loop-jit.md)
+
 The compiler turns chained `and` guards into short-circuit branches and recognizes a discarded prefix followed by a single byte and a discarded tail. The executor reads that byte with one bounds-checked instruction. [Bytecode contract](bytecode.md) · [Grid measurements on limb](../bench/runs/byte-lookup/README.md)
 
 The compiler emits readable, verified register bytecode. Calls can pass arguments in registers. Fast dispatch resumes after a register call or a non-root return with the remaining scheduler quantum. After a scheduler yield, a verified counted-loop function can also resume fast dispatch at its saved PC. Counted loops and early exits preserve scheduler accounting. Divisor searches can use one remainder operation for a pair of indices when parity excludes the even divisor. Checked integers and finite binary64 values work in compiled modules, mailboxes and the REPL. [Language semantics](semantics.md) · [Executor contract](bytecode.md) · [Frame re-entry validation](../bench/runs/register-calls/reentry/default-validation.txt) · [Scheduler re-entry validation](../bench/runs/quantum-reentry/README.md) · [Divisor-search measurements](../bench/runs/divisor-pairs/README.md)

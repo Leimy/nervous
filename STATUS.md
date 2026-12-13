@@ -2,6 +2,8 @@
 
 ## Current position
 
+M35 is an opt-in JIT on limb (ARM64) and zombie (AMD64). The single-scheduler launcher supports tagged values, checked grid reads, loop resumption and short integer comparison helpers. Forest Part Two took 6.55 ms on limb and 16.59 ms on zombie. Both backends matched 186,599 interpreter boundaries. [Scope, checks and timings](milestones/35-arm64-loop-jit.md)
+
 M34 adds budgeted local service restart. Zombie can recover a crashed counter on the same address while limb retains and replays its pending update. [M34 acceptance](milestones/34-local-service-restart.md)
 
 M33 is complete. The full native regression suite passed on limb (arm64) and zombie (amd64). One client VM on limb recovered from a TCP hangup by opening a new pinned SSH session and looking up both counters again. The LAN regression covers key rollover, retired-key rejection and reconnect to the same persistent listener on zombie. [M33 results](milestones/33-authenticated-streams.md)

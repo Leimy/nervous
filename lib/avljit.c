@@ -5,6 +5,7 @@
 #include "../include/nvvm.h"
 #include "../include/nvexec.h"
 #include "../include/nvavljit.h"
+#include "jitcode.h"
 
 enum { Hot = 1024, Maxsites = 8, Header = 3, Arity = 6 };
 
@@ -53,7 +54,7 @@ nvavlstop(int stats)
 	if(sites != nil){
 		for(i = 0; i < module->nfunc; i++)
 			if(sites[i].text != nil)
-				segdetach(sites[i].text);
+				nvjitfree(sites[i].text);
 		free(sites);
 	}
 	module = nil;
@@ -90,30 +91,42 @@ matches(NvFunc *f)
 static void*
 publish(NvFunc *f)
 {
-	/* ARM64 leaf, annotated in tools/jit/walk.s. Specialize the tuple
-	 * header comparison and the three field loads, preserving branch offsets. */
-	u32int words[] = {
-		0xf9400001, 0xf9400402, 0xf9400803, 0xd2800004, 0xb4000241,
-		0xf240043f, 0x54000201, 0xf9400025, 0xf11404bf, 0x540001a1,
-		0xf9400426, 0x924004c7, 0xf10004ff, 0x54000121, 0xeb06005f,
-		0x540000e0, 0xf9401027, 0xf9401428, 0x9a88b0e1, 0x91000484,
-		0xeb03009f, 0x54fffde3, 0xf9000001, 0xaa0403e0, 0xd65f03c0
+	/* Span in R0. A nonmatching key advances one edge per iteration.
+	 * The three field offsets come from the verified lookup body. */
+	enum { Loop = 4, Done = 23 };
+	JitOp ops[] = {
+		{Jload, 1, 0, 0},
+		{Jload, 2, 0, 1},
+		{Jload, 3, 0, 2},
+		{Jliteral, 4, 0, 0},
+		{Jcmpi, 1, 0, 0},
+		{Jbranch, Eq, 0, Done},
+		{Jtest, 1, 0, 0},
+		{Jbranch, Ne, 0, Done},
+		{Jload, 5, 1, 0},
+		{Jcmpi, 5, NvHdr(Btuple, 5), 0},
+		{Jbranch, Ne, 0, Done},
+		{Jload, 6, 1, 0},
+		{Jmask, 7, 6, 3},
+		{Jcmpi, 7, 1, 0},
+		{Jbranch, Ne, 0, Done},
+		{Jcmp, 2, 6, 0},
+		{Jbranch, Eq, 0, Done},
+		{Jload, 7, 1, 0},
+		{Jload, 8, 1, 0},
+		{Jselectlt, 1, 7, 8},
+		{Jaddi, 4, 4, 1},
+		{Jcmp, 4, 3, 0},
+		{Jbranch, Lo, 0, Loop},
+		{Jstore, 1, 0, 0},
+		{Jmove, 0, 4, 0},
+		{Jret, 0, 0, 0},
 	};
-	void *text;
 
-	words[8] = 0xf10000bf | (NvHdr(Btuple, 5)<<10);
-	words[10] = 0xf9400026 | ((1+f->insn[7].c)<<10);
-	words[16] = 0xf9400027 | ((1+f->insn[9].c)<<10);
-	words[17] = 0xf9400028 | ((1+f->insn[10].c)<<10);
-	text = segattach(SG_CEXEC, "memory", nil, 4096);
-	if(text == (void*)-1)
-		return nil;
-	memmove(text, words, sizeof words);
-	if(segflush(text, sizeof words) < 0){
-		segdetach(text);
-		return nil;
-	}
-	return text;
+	ops[11].d = 1+f->insn[7].c;
+	ops[17].d = 1+f->insn[9].c;
+	ops[18].d = 1+f->insn[10].c;
+	return nvjitgenerate(ops, nelem(ops));
 }
 
 uvlong

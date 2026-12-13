@@ -1,0 +1,104 @@
+#!/bin/rc
+rfork e
+work=$1
+nervous_avljit=0
+nervous_gcstress=0
+fn fail { echo 'loop JIT failed:' $* 'in' $work >[1=2]; exit loop-check }
+./nervous -L lib -c tests/jit/loops.nv >$work/loops.nvb || fail compile
+image=$work/loops.nvb
+fn compare {
+	entry=$1
+	answer=$2
+	shift 2
+	echo $answer >$work/want
+	for(mode in stock off on){
+		bin=./nervous-jit
+		nervous_loopjit=0
+		if(~ $mode stock)bin=./nervous
+		if(~ $mode on)nervous_loopjit=1
+		$bin -s -p $p $* -X $image $entry >$work/out >[2]$work/$mode.stats || fail run $entry $mode
+		cmp $work/want $work/out || fail answer $entry $mode
+		awk '/^stats: dispatches /{print $5; n++} END{if(n!=1)exit 1}' $work/$mode.stats >$work/$mode.cost || fail cost
+		cmp $work/stock.cost $work/$mode.cost || fail accounting $entry $mode
+		if(~ $objtype arm64 amd64 && ! ~ $mode stock){
+			want='0 batches, 0 reductions'
+			if(~ $mode on && ~ $p 1 && ~ $#* 0 && ! ~ $entry boxed)
+				want='[1-9][0-9]* batches, [1-9][0-9]* reductions'
+			grep -s '^stats: loop JIT .*sites, '^$want^'$' $work/$mode.stats || fail activity $entry $mode
+			if(~ $entry grid_fair point_fair main && ~ $mode on){
+				if(~ $p 1 && ~ $#* 0)
+					awk '/^stats: JIT slices / && $4>0 && $4==$6 {ok=1} END{exit !ok}' $work/on.stats || fail resume $entry
+				if not if(~ $p 1)
+					grep -s '^stats: JIT slices 0 paused, 0 resumed' $work/on.stats || fail stress $entry
+			}
+		}
+	}
+	echo ok - loop JIT $entry -p $p $*
+}
+p=1
+compare arithmetic 200010000
+compare multiply 333283335000
+compare scan 15000
+compare fair 15000
+compare calls 321600
+compare call_fair 482400
+compare point_fair 25005000
+compare grid_fair 256
+compare boundary 12416
+compare widen 2305843009213694051
+compare boxed 2305843009213694152
+compare arithmetic 200010000 -G
+compare calls 321600 -G
+compare point_fair 25005000 -G
+compare grid_fair 256 -G
+p=2
+compare grid_fair 256
+compare point_fair 25005000
+compare scan 15000
+compare calls 321600
+./nervous -c bench/sonar-list.nv >$work/sonar.nvb || fail sonar-compile
+image=$work/sonar.nvb
+p=1
+compare main '${262144, 264192}'
+if(! ~ $objtype arm64 amd64)exit ''
+O=7
+if(~ $objtype amd64)O=6
+CC=$O^c
+LD=$O^l
+$CC -FTVw -Iinclude -o $work/grants.$O tests/jit/grants.c &&
+$CC -FTVw -DNVAVLJIT -o $work/exec.$O lib/exec.c &&
+$CC -FTVw -o $work/avl.$O lib/avljit.c &&
+$CC -FTVw -o $work/arch.$O lib/jit$objtype.c &&
+$CC -FTVw -o $work/loop.$O lib/loopjit.c &&
+$LD -o $work/grants $work/^(grants exec avl loop arch)^.$O lib/^(bcread bytecode gc value verify vm)^.$O || fail oracle-build
+nervous_loopjit=1 $work/grants $work/loops.nvb slices done >[2]$work/grants.stats || fail slices
+grep -s '^stats: JIT slices .* [1-9][0-9]* resumed' $work/grants.stats || fail no-resume
+for(entry in swap_probe product_probe scan_probe boundary widen bad_index nested nested_fault nested_rows tagged allocate bad_field binary_slot wide_probe grid_probe grid_column grid_short choice_probe choice_boxed choice_fault){
+	stop=done
+	if(~ $entry bad_index nested_fault bad_field grid_short choice_fault)stop=fault
+	nervous_loopjit=1 $work/grants $work/loops.nvb $entry $stop >[2]$work/grants.stats || fail oracle $entry
+	grep -s '^stats: loop JIT .*sites, [1-9][0-9]* batches,' $work/grants.stats || fail oracle-activity $entry
+	if(~ $entry grid_probe grid_column grid_short)
+		grep -s '^stats: JIT code [1-9][0-9]* grid reads,' $work/grants.stats || fail grid $entry
+	if(~ $entry wide_probe)
+		grep -s '^stats: JIT code .* [1-9][0-9]* reloads$' $work/grants.stats || fail reload
+	if(~ $entry nested nested_rows)
+		grep -s '^stats: JIT calls [1-9][0-9]* returned,' $work/grants.stats || fail return $entry
+	if(~ $entry nested nested_fault nested_rows){
+		grep -s '^stats: JIT calls .*, [1-9][0-9]* inside child$' $work/grants.stats || fail child $entry
+	}
+}
+nervous_loopjit=1 $work/grants $work/loops.nvb nested limit >[2]$work/grants.stats || fail frame-limit
+grep -s '^stats: JIT calls 0 returned, 0 suspended' $work/grants.stats || fail bypass-limit
+
+# The row map must stay in the interpreter even after the site is hot.
+nervous_loopjit=1 $work/grants $work/loops.nvb grid_rows done >[2]$work/grants.stats || fail rows
+grep -s '^stats: loop JIT .* 0 batches, 0 reductions' $work/grants.stats || fail row-fallback
+# A helper with the same name and different bytecode must not be inlined.
+sed '/^func bytegrid.byte_at /,/^end/s/^8: move 6 3$/8: move 6 2/' $work/loops.nvb >$work/changed.nvb || fail rewrite
+nervous_loopjit=1 ./nervous-jit -p 1 -s -X $work/changed.nvb grid_fair >$work/out >[2]$work/on.stats || fail changed
+~ `{cat $work/out} 2 || fail changed-answer
+grep -s '^stats: JIT code 0 grid reads,' $work/on.stats || fail changed-helper
+
+nervous_loopjit=1 $work/grants $work/loops.nvb choice_other done >[2]$work/grants.stats || fail choice-other
+grep -s '^stats: loop JIT 0 sites, 0 batches, 0 reductions' $work/grants.stats || fail unexpected-selector

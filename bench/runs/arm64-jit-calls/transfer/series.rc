@@ -1,0 +1,28 @@
+rfork e
+nervous_gcstress=0
+nervous_avljit=0
+nervous_disableloops=0
+nervous_gcoffload=0
+fn trial {
+	t=$1
+	nervous_loopjit=$2
+	switch($t){
+	case count
+		expect=22044
+		./nervous-jit -p 1 -s -X prime_pool.nvb count 2 250000 0 >ans >[2]stats || exit prime
+	case main part2
+		expect=327
+		if(~ $t part2)expect=1242
+		./nervous-jit -p 1 -s -I -X foggy_forest.nvb $t <mac/forest.in >ans >[2]stats || exit forest
+	}
+	~ `{cat ans} $expect || exit answer
+	row=`{awk '/^elapsed /{ns=$2} /^stats: loop JIT /{sites=$4; batches=$6; red=$8} /^stats: JIT calls /{returns=$4; pauses=$6} /^stats: dispatches /{dispatch=$3;total=$5} /^stats: GC /{gc=$3} END{gsub(/,/,"",dispatch); if(ns>0)print ns,dispatch,total,gc,sites,batches,red,returns+0,pauses+0}' stats}
+	~ $#row 9 || exit counters
+	echo $b $t $2 $expect $row >>trials
+}
+for(b in `{seq 0 24}){
+	order=(0 1)
+	if(~ `{echo $b | awk '{print $1%2}'} 1)order=(1 0)
+	for(t in count main part2)for(m in $order)trial $t $m || exit trial
+}
+wc trials

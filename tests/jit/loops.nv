@@ -1,0 +1,204 @@
+import bytegrid;
+
+// Two independent accumulators and a swap on every backedge.
+fn rotate(n, a, b) { if n <= 0 { a + b } else { rotate(n - 1, b, a + n) } }
+fn arithmetic() { rotate(20000, 0, 0) }
+
+fn squares(i, total) {
+    if i >= 10000 { total } else { squares(i + 1, total + i * i) }
+}
+fn multiply() { squares(0, 0) }
+
+fn changes(row, stop, i, previous, count) {
+    if i >= stop { count } else {
+        <<_:i/binary, c:8, _/binary>> = row;
+        if c == previous { changes(row, stop, i + 1, c, count) }
+        else { changes(row, stop, i + 1, c, count + 1) }
+    }
+}
+fn repeat(0, total) { total }
+fn repeat(n, total) {
+    repeat(n - 1, total + changes("aabbaabbaabbaabbaabbaabbaabbaabb", 32, 0, $a, 0))
+}
+fn scan() { repeat(1000, 0) }
+fn contender() { receive { peer => peer ! 'ran } }
+fn fair() {
+    peer = spawn contender();
+    peer ! self;
+    result = scan();
+    receive { 'ran => result; after 0 => exit 'starved }
+}
+
+// Cross the immediate limit after the loop has become hot.
+fn advance(n, value) {
+    if n <= 0 { value } else { advance(n - 1, value + 1) }
+}
+fn widen() { advance(200, 2305843009213693851) }
+fn boxed() { advance(200, 2305843009213693952) }
+
+fn prefix(row, i, sum) {
+    match row {
+        <<_:i/binary, c:8, _/binary>> => prefix(row, i + 1, sum + c);
+        _ => sum
+    }
+}
+fn boundary() {
+    prefix("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 0, 0)
+}
+fn bad_index() {
+    changes("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 129, 0, $a, 0)
+}
+
+fn swap_probe() { rotate(201, 10, -7) }
+fn product_probe() { squares(9800, -3) }
+fn scan_probe() { repeat(5, 0) }
+
+// Three levels of loop calls. The deepest scan can stop on either side
+// of the grant boundary while both caller continuations are live.
+fn bytes(row, stop, i, step, total) {
+    if i >= stop { total } else {
+        <<_:i/binary, c:8, _/binary>> = row;
+        bytes(row, stop, i + step, step, total + c)
+    }
+}
+fn passes(row, stop, remaining, total) {
+    if remaining <= 0 { total } else {
+        passes(row, stop, remaining - stop, bytes(row, stop, 0, 1, total))
+    }
+}
+fn groups(row, stop, remaining, total) {
+    if remaining <= 0 { total } else {
+        groups(row, stop, remaining - stop, total + passes(row, stop, stop + stop, 0))
+    }
+}
+fn batches(0, total) { total }
+fn batches(n, total) {
+    batches(n - 1, total + groups("abcdefgh", 8, 16, 0))
+}
+fn calls() { batches(100, 0) }
+fn call_fair() {
+    peer = spawn contender();
+    peer ! self;
+    total = batches(150, 0);
+    receive { 'ran => total; after 0 => exit 'starved }
+}
+fn nested() { 0 + groups("abcdefgh", 8, 16, 0) }
+fn nested_fault() { 0 + groups("abcdefgh", 9, 18, 0) }
+
+// Keep a heap term alive across the entire fold. Only pairs contribute.
+fn points([], payload, sum) { ${payload, sum} }
+fn points([${x, y} | rest], payload, sum) {
+    points(rest, payload, sum + x + y)
+}
+fn points([_ | rest], payload, sum) { points(rest, payload, sum) }
+fn tagged() {
+    points([${1, 2}, ${3, 4}, 'skip, ${1}, [], 7, ${5, 6}, ${7, 8}],
+        ${'keep, "data"}, 0)
+}
+
+fn build_points(0, acc) { acc }
+fn build_points(n, acc) { build_points(n - 1, [${n, n} | acc]) }
+fn point_fair() {
+    rows = build_points(5000, []);
+    peer = spawn contender();
+    peer ! self;
+    ${${'keep, "data"}, sum} = points(rows, ${'keep, "data"}, 0);
+    receive { 'ran => sum; after 0 => exit 'starved }
+}
+
+// The next allocation must see every live temporary from this iteration.
+fn rebuild([], acc) { acc }
+fn rebuild([${a, b} | rest], acc) {
+    rebuild(rest, [${b + 1, a + 1} | acc])
+}
+fn allocate() {
+    rebuild([${1, 2}, ${3, 4}, ${5, 6}, ${7, 8}, ${9, 10}, ${11, 12}], [])
+}
+fn bad_field() {
+    points([${1, 2}, ${3, 4}, ${'bad, 6}], 'keep, 0)
+}
+
+// Exercise a tag carried through the loop and a binary outside register 1.
+fn count_a(label, data, i, limit, total) {
+    if i >= limit { ${label, total} } else {
+        <<_:i/binary, c:8, _/binary>> = data;
+        match c {
+            $a => count_a(label, data, i + 1, limit, total + 1);
+            _ => count_a(label, data, i + 1, limit, total)
+        }
+    }
+}
+fn binary_slot() { count_a('data, "abbaabaabc", 0, 10, 0) }
+
+// Suspend a nested fold with both the parent tail and child list live.
+fn pair_sum([], n) { n }
+fn pair_sum([${x, y} | tail], n) { pair_sum(tail, n + x + y) }
+fn row_sum([], n) { n }
+fn row_sum([row | tail], n) { row_sum(tail, n + pair_sum(row, 0)) }
+fn nested_rows() {
+    row = [${1, 2}, ${3, 4}, ${5, 6}, ${7, 8}];
+    0 + row_sum([row, row, row, row], 0)
+}
+
+// Force more live fields than can fit in the ARM64 register window.
+fn wide(_, 0, total) { total }
+fn wide(row, left, total) {
+    ${a, b, c, d, e, f, g, h, i, j, k, l, m, n, o} = row;
+    sum = a + b + c + d + e + f + g + h + i + j + k + l + m + n + o;
+    wide(row, left - 1, total + sum)
+}
+
+fn wide_probe() {
+    wide(${1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}, 5, 0)
+}
+
+fn marked(grid, x, stop, n) {
+    if x >= stop { n } else {
+        add = if bytegrid.get(grid, x, 0) == ${'ok, $#} { 1 } else { 0 };
+        marked(grid, x + 1, stop, n + add)
+    }
+}
+fn grid_probe() { marked(${8, 1, ".###.#.."}, -2, 10, 0) }
+fn grid_short() { marked(${8, 1, "..#"}, 0, 8, 0) }
+fn grid_rows() {
+    ${'ok, grid} = bytegrid.add_row(bytegrid.new(), ".###.#..");
+    marked(grid, 0, 8, 0)
+}
+fn column(grid, y, n) {
+    if y >= bytegrid.height(grid) { n } else {
+        ${'ok, cell} = bytegrid.get(grid, 1, y);
+        column(grid, y + 1, n + cell)
+    }
+}
+fn grid_column() { column(${2, 4, "0a0b0c0d"}, 0, 0) }
+fn grid_fair() {
+    grid = ${128, 1, "################################################################################################################################"};
+    warm = marked(grid, 0, 128, 0);
+    peer = spawn contender();
+    peer ! self;
+    n = marked(grid, 0, 128, 0);
+    receive { 'ran => warm + n; after 0 => exit 'starved }
+}
+
+// Independent continuations with different register layouts and heap roots.
+fn slice_points() { points(build_points(500, []), ${'keep, "payload"}, 0) }
+fn slice_wide() {
+    wide(${1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}, 200, 0)
+}
+
+// Compare selectors with different arm lengths and equality visit charges.
+fn smaller(x, y) { if x < y { x } else { y } }
+fn weight(x, y) { if x == y { 11 } else { -3 } }
+fn selected([], _, total) { total }
+fn selected([x | tail], pivot, total) {
+    selected(tail, pivot, total + smaller(x, pivot) + weight(x, pivot))
+}
+fn choice_probe() { selected([1, 8, 4, 9, 0, 4, 6, 3], 4, 0) }
+fn choice_boxed() { selected([1, 4, 2305843009213693952, 0, 4], 4, 0) }
+fn choice_fault() { selected([1, 4, 3, 'bad], 4, 0) }
+
+// An unsupported arm must prevent inlining even on the hot path.
+fn adjusted(x, y) { if x < y { 1 } else { x + 2 } }
+fn adjusted_sum([], total) { total }
+fn adjusted_sum([x | tail], total) { adjusted_sum(tail, total + adjusted(x, 5)) }
+fn choice_other() { adjusted_sum([2, 1, 7, 4, 5, 8], 0) }

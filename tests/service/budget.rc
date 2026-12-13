@@ -1,0 +1,20 @@
+#!/bin/rc
+rfork e
+root=$1
+d=$2
+mkdir $d || exit fresh-directory
+cd $root || exit root
+fn count {
+	~ `{grep -c $1 $d/log} $2 || exit wrong-count
+}
+mkdir $d/bad && echo -n 1234567890123456789012345 >$d/bad/counter.journal && cp $d/bad/counter.journal $d/original || exit journal
+if(alarm 12 ./nvrestart -n 2 -w 60 /bin/rc examples/counter9p.rc -tcp $d/bad '127.0.0.1!0' >$d/bound >[2]$d/log) exit accepted-bad-journal
+count '^nvrestart: starting generation ' 3 && count '^nvrestart: generation .* failed:' 3 && count 'restart budget exhausted' 1 || exit budget
+count 'invalid_counter_journal' 3 || exit wrong-startup-failure
+test ! -s $d/bound && cmp $d/original $d/bad/counter.journal || exit bad-recovery
+# Old restarts age out of the window. Clean exits never spend the budget.
+echo 'switch($nv_generation){case 1; exit transient; case 2; sleep 2; exit transient; case 3; exit ''''; case *; exit unexpected}' >$d/age.rc
+alarm 12 ./nvrestart -n 1 -w 1 /bin/rc $d/age.rc >[2]$d/log || exit window
+count '^nvrestart: starting generation ' 3 && count '^nvrestart: generation 3 completed' 1 || exit window-count
+rm -r $d
+echo ok - corrupt journal exhausted two restarts in three starts, no readiness or journal change, rolling window expired

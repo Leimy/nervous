@@ -38,3 +38,17 @@ fn overflow() { 1e308 * 10.0 }
 fn remainder() { 1.5 % 1 }
 fn nonfinite() { bits_float(9218868437227405312) }
 fn badwire() { dist_wire.decode(<<12:8,9218868437227405312:64>>) }
+
+fn add_overflow() { 1e308 + 1e308 }
+fn sub_overflow() { -1e308 - 1e308 }
+fn div_overflow() { 1e308 / 0.01 }
+fn guarded(x) when x * 10.0 > 1.0 { 'unexpected }
+fn guarded(_) { 'fallback }
+fn isolated() {
+    'fallback = guarded(1e308);
+    ${pid, watch} = spawn_monitor overflow();
+    receive {
+        ${'down, watch, pid, 'fault, 'overflow} => 1.5 * 1.5;
+        after 2000000000 => 'missing
+    }
+}

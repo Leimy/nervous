@@ -574,18 +574,41 @@ Changed or unselected modules use the interpreter.
 See
 .B tools/native/README.md
 for build options and examples.
-.SH "EXPERIMENTAL AVL JIT"
+.SH "EXPERIMENTAL ARM64 AND AMD64 JIT"
 .B mk jit
 builds a separate
 .B nervous-jit
-launcher. Before enabling it or running mk jit-check on ARM64, verify that the
+launcher on ARM64 and AMD64. On AMD64 a leading page keeps the flush
+within the allocated segment. Before enabling either JIT or running
+mk jit-check on ARM64, verify that the
 kernel includes the segflush page-rounding fix (9front commit 4caf6c1b
 or equivalent). An older kernel can panic during code publication.
-Request the AVL lookup compiler for one invocation from rc:
+To compile hot integer, binary, list and tuple loops during execution:
+.EX
+nervous_loopjit=1 ./nervous-jit -s -p 1 -L lib -r tests/jit/loops.nv scan
+.EE
+The example returns 15000.
+The loop JIT statistics count published sites, batches and reduction
+charges. The same switch enables inlining up to three verified loop frames
+connected by direct register calls. The JIT calls line reports completed
+and suspended batches, including suspensions inside a child. The compiler checks
+list and tuple shapes before reading fields. Standalone loops can reuse
+machine registers and compile checked reads of flat byte grids. The JIT
+code line counts emitted grid reads, spills and reloads. The compiler
+can also inline short two-argument integer comparison helpers.
+.PP
+A scheduled loop can yield early at a completed iteration and retry
+in native code on its next turn. This can change actor interleaving.
+The JIT slices line counts pauses and successful native resumes.
+Tiny grants and failed guards can return to ordinary dispatch.
+The interpreter handles
+allocation and collection. Unsupported paths resume at the last
+checkpoint, which can be just before an allocation.
+The AVL lookup compiler has an independent switch:
 .EX
 nervous_avljit=1 ./nervous-jit -s -p 1 -L lib -r tests/jit/boxed.nv main
 .EE
-The example returns 1920. On the tested ARM64 kernel, the AVL JIT
+The example returns 1920. On either supported architecture, the AVL JIT
 statistics line reports sites and completed native tree descents.
 An unset switch, multiple schedulers, and forced
 GC use the interpreter. Other architectures build the stock launcher.

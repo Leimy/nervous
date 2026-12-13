@@ -1,0 +1,36 @@
+fn lt(a, b) when a < b { 'yes }
+fn lt(_, _) { 'no }
+fn le(a, b) when a <= b { 'yes }
+fn le(_, _) { 'no }
+fn gt(a, b) when a > b { 'yes }
+fn gt(_, _) { 'no }
+fn ge(a, b) when a >= b { 'yes }
+fn ge(_, _) { 'no }
+fn eq(a, b) when a == b { 'yes }
+fn eq(_, _) { 'no }
+fn ne(a, b) when a != b { 'yes }
+fn ne(_, _) { 'no }
+
+fn main() {
+    'yes = lt(1, 1.5);
+    'no = lt('bad, 3);
+    'yes = le(3, 3);
+    'no = gt(2, 4);
+    'yes = ge(9007199254740993, 9007199254740992.0);
+    'yes = eq([1, 2], [1, 2]);
+    'no = ne([1, 2], [1, 2]);
+    'yes = ne([1], []);
+    'ok = match 0 {
+        n when 3 / n != 1 => 'wrong;
+        n when 1 < 3 / n => 'wrong;
+        _ => 'ok
+    };
+    self ! 'bad;
+    self ! 7;
+    7 = receive { v when v >= 5 => v };
+    'bad = receive { v => v };
+    'ok
+}
+fn body_fault() {
+    match 1 { n when n == 1 => 1 / 0; _ => 'wrong }
+}

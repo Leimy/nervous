@@ -1,8 +1,10 @@
 # Resume work on Nervous
 
-The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M34 is the latest accepted numbered milestone. [Milestone and task ledger](STATUS.md)
+The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M35 covers the experimental ARM64 and AMD64 JIT backends. [Milestone and task ledger](STATUS.md)
 
 ## Last acceptance
+
+- **M35, limb and zombie.** Run `mk jit-check` on AMD64 or a fixed ARM64 kernel. Scheduled loops can resume after a budget exit and inline short integer comparisons. Both suites and the interleaved GC and grant checks passed. The float regression now requires an exact VM fault and checks that a monitored child can overflow without taking down its parent. [Scope and results](milestones/35-arm64-loop-jit.md)
 
 - **M34, limb and zombie.** Zombie restarts the counter locally after VM death. Limb resumes the write whose reply was lost. The value remains 1. A corrupt journal exhausts the restart budget. [Commands and acceptance](milestones/34-local-service-restart.md)
 

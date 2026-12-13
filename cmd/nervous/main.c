@@ -416,6 +416,7 @@ runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress,
 	/* D087: N=1 runs the same loop on this proc alone; -p N forks the rest. */
 #ifdef NVAVLJIT
 	nvavlstart(m, nsched);
+	nvloopstart(m, nsched);
 #endif
 	nvmachineprepare(sched);
 	machine = sched;
@@ -424,6 +425,7 @@ runscheduled(NvModule *m, int argc, char **argv, uvlong heaplimit, int gcstress,
 	atnotify(interrupt, 0);
 	machine = nil;
 #ifdef NVAVLJIT
+	nvloopstop(stats);
 	nvavlstop(stats);
 #endif
 	if(stats){

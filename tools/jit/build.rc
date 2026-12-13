@@ -3,13 +3,15 @@ rfork e
 work=.avl-jit-$pid
 mkdir $work || exit scratch
 fn build {
-	if(! ~ $objtype arm64){
+	if(! ~ $objtype arm64 amd64){
 		cp nervous $work/nervous-jit || exit copy
 	}
 	if not {
 		$CC $CFLAGS -DNVAVLJIT -o $work/main.$O cmd/nervous/main.c &&
 		$CC $CFLAGS -DNVAVLJIT -o $work/exec.$O lib/exec.c &&
-		$CC $CFLAGS -o $work/avljit.$O lib/avljit.c || exit compile
+		$CC $CFLAGS -o $work/avljit.$O lib/avljit.c &&
+		$CC $CFLAGS -o $work/arch.$O lib/jit$objtype.c &&
+		$CC $CFLAGS -o $work/loopjit.$O lib/loopjit.c || exit compile
 		objects=()
 		for(f in $OFILES){
 			switch($f){
@@ -18,7 +20,7 @@ fn build {
 			}
 			objects=($objects $f)
 		}
-		$LD $LDFLAGS -o $work/nervous-jit $objects $work/avljit.$O || exit link
+		$LD $LDFLAGS -o $work/nervous-jit $objects $work/avljit.$O $work/loopjit.$O $work/arch.$O || exit link
 	}
 	mv $work/nervous-jit nervous-jit || exit publish
 	exit ''
