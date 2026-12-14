@@ -56,9 +56,23 @@ For a visited set of integer IDs, store `'true` at each ID and test for `${'ok, 
 
 Open a reader with `reader = lines.open(input)` and use the same PID for each `lines.readline(reader)`. On `${'ok, line}`, update the collection and continue. Close the reader when the loop returns, including after an error. For numeric IDs, pass each line to `decimal.parse` before updating the map. Codes such as `"007"` and `"7"` then designate the same integer key. Sonar Sweep uses these input helpers with only a sliding window. [Input helper contract and examples](../examples/README.md#puzzle-input-and-collections)
 
+For a single consumer reading through EOF, `lines.bulk(input)` creates
+a local cursor. Call `lines.next(cursor)` and pass the returned cursor
+to the next call. It requests up to 4,096 bytes at a time and retains
+a chunk and offset between rows. A short read can be followed by more
+data. LF, CR and CRLF end a line, including when CRLF spans two reads.
+The final unterminated line is delivered once. The 4 KiB refill size
+does not limit the length of a line.
+
+The cursor borrows the device. Discarding the cursor leaves the
+device open but loses any unread bytes already buffered. Use one
+reader per stream. `lines.reader(input)` remains the 256-byte cursor.
+For a reader PID with a close request and owner monitoring, use
+`lines.open(input)`.
+
 ## Byte grids
 
-`bytegrid.read(input)` reads a nonempty rectangle of bytes from a line-oriented device. It returns `${'ok, grid}`, an I/O error, or a shape error (`'empty_grid`, `'empty_row`, or `'ragged_row` wrapped in an error tuple). To build a grid one row at a time, start with `bytegrid.new()` and keep the grid returned by each `bytegrid.add_row(grid, binary)`. A grid returned by `read` stores a flat immutable binary. The reader validates each line and joins the rows once at EOF. Lookup at either a cell ID or an (x, y) coordinate takes constant time. The returned byte is an unsigned integer from 0 through 255. Repeated `add_row` calls starting from `new()` use an integer map of rows, with logarithmic row lookup and insertion. Appending to a grid returned by `read` copies its flat binary. In both cases older grid values stay usable.
+`bytegrid.read(input)` reads a nonempty rectangle of bytes through a local `lines.bulk` cursor. It stops at EOF or the first error and leaves the device open. On malformed input, read-ahead may already have consumed bytes after the bad row. It returns `${'ok, grid}`, an I/O error, or a shape error (`'empty_grid`, `'empty_row`, or `'ragged_row` wrapped in an error tuple). To build a grid one row at a time, start with `bytegrid.new()` and keep the grid returned by each `bytegrid.add_row(grid, binary)`. A grid returned by `read` stores a flat immutable binary. The reader validates each line and joins the rows once at EOF. Lookup at either a cell ID or an (x, y) coordinate takes constant time. The returned byte is an unsigned integer from 0 through 255. Repeated `add_row` calls starting from `new()` use an integer map of rows, with logarithmic row lookup and insertion. Appending to a grid returned by `read` copies its flat binary. In both cases older grid values stay usable.
 
 Coordinates start at zero in the upper left. `bytegrid.width(grid)` and `bytegrid.height(grid)` give the dimensions.
 

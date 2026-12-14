@@ -118,6 +118,40 @@ slices(NvModule *m, NvTerm arg)
 		overlap,collected,tiny);
 }
 
+// Stop at the second wide call after the first recur has cleared R0.
+// Give the warmed JIT the exact grant in one go. Move every root before
+// dispatching the call, then collect the real caller and child together.
+static void
+armstop(NvExec *a, NvExec *b)
+{
+	NvFunc *f;
+	NvTerm *frame;
+	int i, seen;
+
+	seen = 0;
+	for(i=0; i<2000; i++){
+		frame = a->stack+a->fp;
+		f = a->module->func+frame[NvFramefunc];
+		if(strcmp(f->name,"tally")==0 && f->insn[frame[NvFramepc]].op==Ocallregs &&
+		   ++seen==2)
+			break;
+		if(nvexecruninline(a,1)!=NvYield)
+			sysfatal("no second match call");
+	}
+	if(i==2000 || nvexecruninline(b,a->reductions)!=NvYield)
+		sysfatal("match call grant");
+	for(i=0; i<2; i++){
+		compare(a,b,a->reductions);
+		if(nvexeccollect(a,0)<0 || nvexeccollect(b,0)<0)
+			sysfatal("match call GC");
+		compare(a,b,a->reductions);
+		if(i==0 && (nvexecruninline(a,1)!=NvYield || nvexecruninline(b,1)!=NvYield ||
+		   b->nframe!=2))
+			sysfatal("match call dispatch");
+	}
+	print("ok - exact grant and moving GC before and after match call\n");
+}
+
 void
 main(int argc, char **argv)
 {
@@ -128,7 +162,7 @@ main(int argc, char **argv)
 	NvHeap h;
 	NvTerm arg;
 	char err[128];
-	int i,q,seed,s,structured,collect,grid,wide;
+	int i,q,seed,s,structured,collect,grid,wide,build,through,outer,inner;
 	NvFunc *current;
 	uvlong boundaries, collections;
 
@@ -147,9 +181,13 @@ main(int argc, char **argv)
 		exits(nil);
 	}
 	collections=boundaries=0;
+	through=strncmp(argv[2],"through_",8)==0;
+	inner=outer=0;
 	grid=strncmp(argv[2],"grid_",5)==0;
 	wide=strcmp(argv[2],"wide_probe")==0;
-	structured=strcmp(argv[2],"tagged")==0 || strcmp(argv[2],"allocate")==0;
+	build=strcmp(argv[2],"allocate")==0 || strcmp(argv[2],"singleton")==0 ||
+		strcmp(argv[2],"broken_tail")==0;
+	structured=strcmp(argv[2],"tagged")==0 || build;
 	/* Warm the sites before sweeping grants, including the smallest ones. */
 	for(i=-1;i<(int)nelem(grants);i++)for(seed=0;seed<(i<0 ? 70 : NvWorkunit);seed++){
 		q=i<0 ? 4096 : grants[i];
@@ -171,20 +209,33 @@ main(int argc, char **argv)
 			nvexecsetframelimit(&b, 3);
 		}
 		a.work.count=b.work.count=seed%NvWorkunit;
+		if(i<0 && seed==69 && strcmp(argv[2],"grid_arms")==0)
+			armstop(&a,&b);
 		do{
 			s=nvexecruninline(&a,q);
 			if(nvexecruninline(&b,q)!=s) sysfatal("event mismatch");
 			compare(&a,&b,q);
+			if((through || build) && (a.heap.words!=b.heap.words || a.heap.cur->top!=b.heap.cur->top))
+				sysfatal("heap cursor mismatch at grant %d", q);
 			collect=s==NvYield && b.nframe>=4 && q==63;
 			if(s==NvYield && b.nframe>=3 && q==17 && strcmp(argv[2],"nested_rows")==0)
 				collect=1;
 			if(s==NvYield && q==127 && (grid || wide))
 				collect=1;
+			if(s==NvYield && through && q==7){
+				current=&m->func[b.stack[b.fp+NvFramefunc]];
+				if(strcmp(current->name,"sum_rows")==0)
+					inner++;
+				if(strcmp(current->name,"produce")==0 || strcmp(current->name,"via_tail")==0)
+					outer++;
+				collect=1;
+			}
 			if(s==NvYield && structured && q>=7){
 				current=&m->func[b.stack[b.fp+NvFramefunc]];
 				/* Move the current list and every scratch root at a loop
 				 * header or immediately before allocating the new tuple. */
-				if(strcmp(current->name,"points")==0 ||
+				if(strcmp(current->name,"points")==0 || strcmp(current->name,"replace")==0 ||
+				   strcmp(current->name,"tails")==0 ||
 				   (strcmp(current->name,"rebuild")==0 &&
 				    current->insn[b.stack[b.fp+NvFramepc]].op==Otuple))
 					collect=1;
@@ -202,6 +253,9 @@ main(int argc, char **argv)
 				sysfatal("unexpected result");
 		}else if(s!=NvFault || strcmp(argv[3],"done")==0 || a.faultreason!=b.faultreason ||
 			 strcmp(a.fault,b.fault)!=0)sysfatal("unexpected stop: %s / %s",a.fault,b.fault);
+		if((strcmp(argv[2],"broken_tail")==0 || strcmp(argv[2],"through_fault")==0) &&
+		   strcmp(a.fault,"bad_list")!=0)
+			sysfatal("expected bad_list, got %s",a.fault);
 		if(strcmp(argv[3],"limit")==0 && strcmp(a.fault,"system_limit")!=0)
 			sysfatal("expected frame limit, got %s",a.fault);
 		nvexecfree(&a);
@@ -209,6 +263,8 @@ main(int argc, char **argv)
 	}
 	if(strncmp(argv[2],"nested",6)==0 && strcmp(argv[3],"limit")!=0 && !collections)
 		sysfatal("no nested collection");
+	if(through && (!inner || !outer))
+		sysfatal("missing collection in caller or callee");
 	if((structured || grid || wide) && !collections)
 		sysfatal("no collection with tagged roots");
 	if(collections)

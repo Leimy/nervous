@@ -1,0 +1,79 @@
+#!/bin/rc
+# From the project root. All modified sources, binaries and results live in scratch.
+rfork e
+if(! ~ $#* 1 || ! ~ $1 /*)exit usage
+d=$1
+for(f in input before.nvb after.nvb m35/lib/loopjit.c m35/lib/exec.c m35/include/nvavljit.h)
+    test -f $d/$f || exit fixture
+nervous_avljit=0
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+mkdir $d/timing && cp bench/runs/jit-match/control.patch bench/runs/jit-frames/baseline.patch $d/timing/ &&
+tar cf $d/timing/tree.tar cmd include lib tools mkfile &&
+cd $d/timing && tar xf tree.tar && rm tree.tar || exit scratch
+awk '/state = nvmachinerun/{print " start = nsec();"} {print} /state = nvmachinerun/{print " fprint(2, \"elapsed %lld\\n\", nsec()-start);"}' cmd/nervous/main.c >timer.c &&
+cp timer.c cmd/nervous/main.c || exit timer
+fn build {
+    mk clean && mk jit && mv nervous-jit $1 || exit build
+    echo $1 `{sha1sum lib/loopjit.c} >>builds
+    file $1 >>builds
+}
+build current && patch -p 0 <control.patch && build frames || exit frames
+for(f in lib/loopjit.c lib/exec.c include/nvavljit.h)
+    cp ../m35/$f $f || exit old
+build m35 && patch -p 0 <baseline.patch && build alloc || exit alloc
+cat builds
+fn trial {
+    label=$1
+    bin=./current
+    image=../before.nvb
+    nervous_loopjit=1
+    switch($label){
+    case m35 alloc frames
+        bin=./^$label
+    case matches
+        ;
+    case bulk
+        image=../after.nvb
+    case off
+        image=../after.nvb
+        nervous_loopjit=0
+    }
+    $bin -p 1 -s -I -X $image $job <../input >answer >[2]stats || exit run
+    cmp answer want || exit answer
+    row=`{awk '/^elapsed /{ns=$2}
+    /^stats: loop JIT /{sites=$4;batches=$6;native=$8}
+    /^stats: dispatches /{dispatch=$3+0;total=$5}
+    /^stats: JIT heap /{words=$4}
+    /^stats: JIT frames /{enter=$4;ret=$6;cont=$8}
+    /^stats: JIT matches /{arms=$7}
+    /^stats: JIT slices /{pause=$4;resume=$6}
+    /^stats: GC /{gc=$3}
+    /^stats: processes /{procs=$3}
+    /^stats: messages /{msgs=$3}
+    /^stats: sched 0:/{for(i=1;i<NF;i++)if($i=="sleeps")sleeps=$(i+1)}
+    END{if(ns>0 && total>0 && pause==resume && procs>0)
+      print ns,total,native+0,dispatch,gc,procs,msgs,sleeps,sites+0,batches+0,pause+0,resume+0,words+0,enter+0,ret+0,cont+0,arms+0}' stats}
+    ~ $#row 17 || exit stats
+    echo $round $job $label $row >>trials
+}
+for(round in `{seq 0 32}){
+    order=(m35 alloc frames matches bulk off)
+    if(~ `{echo $round | awk '{print $1%2}'} 1)order=(off bulk matches frames alloc m35)
+    for(job in main part2){
+        if(~ $job main)echo 327 >want
+        if not echo 1242 >want
+        for(mode in $order)trial $mode || exit trial
+    }
+}
+awk '{
+    k=$2 (($3=="bulk" || $3=="off") ? "new" : "old")
+    if(!red[k]) red[k]=$5
+    if(red[k]!=$5 || $14!=$15) bad=1
+    if(($3=="off" && $6) || ($3!="off" && (!$6 || !$14))) bad=1
+    if(($3=="frames" || $3=="matches" || $3=="bulk") && (!$17 || !$18 || !$19))bad=1
+    if($2=="main" && ($3=="matches" || $3=="bulk") && !$20)bad=1
+}END{if(NR!=396 || bad)exit 1}' trials || exit accounting
+wc trials
+tail -12 trials

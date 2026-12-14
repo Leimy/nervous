@@ -2,6 +2,10 @@
 
 ## Current position
 
+M36 passed the full suite and JIT checks on limb and zombie. [AMD64 measurements](bench/runs/m36-amd64/README.md) The opt-in JIT now supports native tuple and list construction, direct loop entry after register and eligible tail calls, compiled caller continuations and [checked grid matches across arms](bench/runs/jit-match/README.md). [Call measurements](bench/runs/jit-frames/README.md) [Coverage and checks](milestones/36-native-allocation.md) · [Matched measurements](bench/runs/jit-allocation/README.md)
+
+Grid input uses a [bulk line cursor](docs/collections.md#feeding-a-collection-from-input). The original actor reader remains available for interactive use. Forest Part One took a median 0.948 ms on limb and 2.285 ms on zombie with the opt-in JIT. [Forest with the new reader](bench/runs/grid-bulk/README.md)
+
 M35 is an opt-in JIT on limb (ARM64) and zombie (AMD64). The single-scheduler launcher supports tagged values, checked grid reads, loop resumption and short integer comparison helpers. Forest Part Two took 6.55 ms on limb and 16.59 ms on zombie. Both backends matched 186,599 interpreter boundaries. [Scope, checks and timings](milestones/35-arm64-loop-jit.md)
 
 M34 adds budgeted local service restart. Zombie can recover a crashed counter on the same address while limb retains and replays its pending update. [M34 acceptance](milestones/34-local-service-restart.md)

@@ -600,9 +600,22 @@ can also inline short two-argument integer comparison helpers.
 A scheduled loop can yield early at a completed iteration and retry
 in native code on its next turn. This can change actor interleaving.
 The JIT slices line counts pauses and successful native resumes.
+Hot register calls can enter a compiled loop directly after the
+executor sets up the frame. A compiled return hands its result to the
+executor, which can run the caller's continuation in generated code.
+The JIT frames line counts productive entries, native returns and
+completed continuations separately.
+A tail call with a matching tuple unpack can enter an existing compiled
+loop. The JIT tail line counts productive tail entries.
+Successive pattern arms can reuse the byte from a checked flat grid
+read. The JIT matches line counts exits to the executor immediately
+before a call and the subset that followed another arm.
+The executor still checks and charges the call.
 Tiny grants and failed guards can return to ordinary dispatch.
-The interpreter handles
-allocation and collection. Unsupported paths resume at the last
+A standalone loop can construct tuples, empty lists and cons cells
+in the current heap chunk when the path to the next recurrence is
+straight. The JIT heap statistic counts committed words.
+The interpreter handles other allocations, space shortages and GC. Unsupported paths resume at the last
 checkpoint, which can be just before an allocation.
 The AVL lookup compiler has an independent switch:
 .EX

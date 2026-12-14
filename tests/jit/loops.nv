@@ -1,4 +1,5 @@
 import bytegrid;
+import intmap;
 
 // Two independent accumulators and a swap on every backedge.
 fn rotate(n, a, b) { if n <= 0 { a + b } else { rotate(n - 1, b, a + n) } }
@@ -161,7 +162,8 @@ fn marked(grid, x, stop, n) {
 fn grid_probe() { marked(${8, 1, ".###.#.."}, -2, 10, 0) }
 fn grid_short() { marked(${8, 1, "..#"}, 0, 8, 0) }
 fn grid_rows() {
-    ${'ok, grid} = bytegrid.add_row(bytegrid.new(), ".###.#..");
+    // Isolate row-map fallback from the independently compilable width scan.
+    grid = ${8, 1, intmap.put(intmap.new(), 0, ".###.#..")};
     marked(grid, 0, 8, 0)
 }
 fn column(grid, y, n) {
@@ -202,3 +204,94 @@ fn adjusted(x, y) { if x < y { 1 } else { x + 2 } }
 fn adjusted_sum([], total) { total }
 fn adjusted_sum([x | tail], total) { adjusted_sum(tail, total + adjusted(x, 5)) }
 fn choice_other() { adjusted_sum([2, 1, 7, 4, 5, 8], 0) }
+
+// Only the allocating recursion can give the waiting peer a turn.
+fn heap_fair() {
+    peer = spawn contender();
+    peer ! self;
+    rows = build_points(5000, []);
+    [${1, 1}, ${2, 2} | _] = rows;
+    receive { 'ran => 5000; after 0 => exit 'starved }
+}
+
+// A list literal writes the empty tail and then overwrites it with a cons.
+fn replace(0, last) { last }
+fn replace(n, _) { replace(n - 1, [${'ok, n}]) }
+fn singleton() { replace(16, []) }
+
+// The last cons must fail after building its head. No speculative heap
+// words from that iteration may be charged a second time on fallback.
+fn tails([], acc) { acc }
+fn tails([tail | rest], _) { tails(rest, [${tail, 1} | tail]) }
+fn broken_tail() { tails([[], [], [], [], 42], []) }
+
+// A real register call with a wide callee, then an allocating caller.
+// The two retained lists must remain valid when either frame collects.
+fn sum_rows([], acc) { acc }
+fn sum_rows([${a, b, c, d, e, f} | rest], acc) {
+    sum_rows(rest, acc + a + b + c + d + e + f)
+}
+fn produce(0, _, out) { out }
+fn produce(n, rows, out) {
+    value = sum_rows(rows, n);
+    produce(n - 1, rows, [${n, value} | out])
+}
+fn through_call() {
+    row = ${1, 2, 3, 4, 5, 6};
+    produce(4, [row, row, row], [])
+}
+fn through_fault() {
+    row = ${1, 2, 3, 4, 5, 6};
+    produce(3, [row, row], 42)
+}
+fn through_fair() {
+    row = ${1, 2, 3, 4, 5, 6};
+    peer = spawn contender();
+    peer ! self;
+    [${1, value} | _] = produce(1000, [row, row, row], []);
+    receive { 'ran => value; after 0 => exit 'starved }
+}
+
+// The child replaces its own frame. Only resume the original caller.
+fn relay(rows, n) { sum_rows(rows, n) }
+fn via_tail(0, _, total) { total }
+fn via_tail(n, rows, total) {
+    value = relay(rows, n);
+    via_tail(n - 1, rows, total + value)
+}
+fn through_tail() {
+    row = ${1, 2, 3, 4, 5, 6};
+    via_tail(4, [row, row, row], 0)
+}
+
+// Store a pointer and an integer from the caller in a wide child's frame.
+// Both remain visible if collection happens at either side of the call.
+fn weigh(grid, x, y, limit, history, total) {
+    match history {
+        [prev | _] => total + x - prev;
+        [] => total + 1
+    }
+}
+fn tally(_, x, _, stop, _, total) when x == stop { total }
+fn tally(grid, x, y, stop, history, total) {
+    match bytegrid.get(grid, x, y) {
+        ${'ok, $.} => tally(grid, x + 1, y, stop, history, total);
+        ${'ok, $-} => tally(grid, x + 1, y, stop, history, total + 1);
+        ${'ok, $#} => {
+            n = weigh(grid, x, y, stop, history, total);
+            tally(grid, x + 1, y, stop, [x | history], n)
+        };
+        other => other
+    }
+}
+fn grid_arms() { tally(${8, 1, "#.-#.-##"}, 0, 0, 8, [], 0) }
+fn grid_other() { tally(${6, 1, "#.-#?."}, 0, 0, 6, [], 0) }
+fn grid_truncated() { tally(${8, 1, "#.-#"}, 0, 0, 8, [], 0) }
+fn arm_fair() {
+    grid = ${128, 1, "################################################################################################################################"};
+    warm = tally(grid, 0, 0, 128, [], 0);
+    peer = spawn contender();
+    peer ! self;
+    n = tally(grid, 0, 0, 128, [], 0);
+    receive { 'ran => warm + n; after 0 => exit 'starved }
+}

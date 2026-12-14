@@ -1,0 +1,60 @@
+#!/bin/rc
+# Original source, unmodified saved bytecode. Requires an empty timing directory name.
+rfork e
+if(! ~ $#* 1 || ! ~ $1 /*)exit usage
+d=$1
+for(f in input forest.nvb)test -f $d/$f || exit fixture
+nervous_avljit=0
+nervous_loopjit=1
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+mkdir $d/timing &&
+cp bench/runs/jit-match/control.patch $d/timing/ &&
+tar cf $d/timing/tree.tar cmd lib tools include mkfile &&
+cd $d/timing && tar xf tree.tar && rm tree.tar && mk clean || exit scratch
+# Timer around the VM run. The extra lookup counters go in separate binaries.
+cp lib/loopjit.c after.c &&
+patch -p 0 <control.patch &&
+cp lib/loopjit.c before.c &&
+awk '/state = nvmachinerun/{print " start = nsec();"} {print} /state = nvmachinerun/{print " fprint(2, \"elapsed %lld\\n\", nsec()-start);"}' cmd/nervous/main.c >timer.c &&
+cp timer.c cmd/nervous/main.c || exit prep
+fn build {
+ for(mode in before after){
+  cp $mode^.c lib/loopjit.c && mk jit && mv nervous-jit $1^$mode || exit build
+ }
+}
+build timed || exit build
+awk '/^#include <u.h>/{print;print "static unsigned long scanreads;";next}
+ /^		case Ocall:$/ {print;print " if(func==e->module->func+1) scanreads++;";next}
+ /^nvexecfree\(NvExec \*e\)/{here=1}
+ {print}
+ here && /^\{/ {print " if(scanreads){fprint(2, \"reads %lud\\n\",scanreads);scanreads=0;}";here=0}' lib/exec.c >probe.c &&
+cp probe.c lib/exec.c && build probe || exit probe
+fn trial {
+ bin=./^$1^$2
+ expect=327
+ if(~ $job part2)expect=1242
+ $bin -s -p 1 -I -X ../forest.nvb $job <../input >answer >[2]stats || exit run
+ echo $expect >want
+ cmp answer want || exit answer
+ row=`{awk '/^elapsed /{ns=$2} /^stats: loop JIT /{native=$8} /^stats: dispatches /{total=$5}
+ /^stats: JIT matches /{exits=$4;arms=$7} /^stats: JIT heap /{words=$4}
+ /^stats: JIT slices /{pause=$4;resume=$6} /^stats: GC /{gc=$3} /^reads /{reads+=$2}
+ END{if(ns>0 && total>0 && native>0 && pause==resume)print ns,total,native,pause,gc,words,exits+0,arms+0,reads+0}' stats}
+ ~ $#row 9 || exit counters
+ echo $round $job $2 $row >>$1^.tsv
+}
+for(round in `{seq 0 32}){
+ order=(before after)
+ if(~ `{echo $round | awk '{print $1%2}'} 1) order=(after before)
+ for(job in main part2)for(mode in $order)trial timed $mode || exit timing
+}
+job=main
+for(round in `{seq 1 8})for(mode in before after)trial probe $mode || exit counters
+awk '{if(!red[$2])red[$2]=$5
+ if($5!=red[$2] || ($2=="main" && $3=="after" && $11<=0))bad=1
+ if(FILENAME=="probe.tsv" && $3=="before" && $12<=0)bad=1
+}END{if(NR!=148 || bad)exit 1}' timed.tsv probe.tsv || exit accounting
+tail -4 timed.tsv
+tail -2 probe.tsv

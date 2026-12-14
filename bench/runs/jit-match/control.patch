@@ -1,0 +1,302 @@
+--- lib/loopjit.c
++++ lib/loopjit.c
+@@ -48,10 +48,7 @@
+ 	int shape[Regs]; /* exact boxed header on the successful test arm */
+ 	uchar loc[NvMaxreg], owner[Regs];
+ 	uint busy;
+-	int mapped; /* scratch layout differs from VM */
+-	int lost; /* an earlier temporary cannot be reconstructed */
+-	int pair; /* PC of checked get with a virtual result pair, or zero */
+-	int tags[8], ntags; /* elided tag projections on this path */
++	int mapped; /* scratch layout differs from VM, commit only at recur */
+ 	int atom[AtomRegs]; /* constant index plus one, for compile-time tests */
+ };
+ struct Compiler {
+@@ -67,7 +64,7 @@
+ 
+ static NvModule *module;
+ static LoopSite *sites, *posts;
+-static uvlong entries, returned, continued, tails, handoffs, rematches;
++static uvlong entries, returned, continued, tails;
+ static CallSite *calls;
+ static int published;
+ static uvlong completed, suspended, nested;
+@@ -112,10 +109,6 @@
+ 			entries, returned, continued);
+ 	if(stats && sites != nil)
+ 		fprint(2, "stats: JIT tail %llud entered\n", tails);
+-	if(stats && sites != nil)
+-		fprint(2, "stats: JIT matches %llud call exits, %llud after another arm\n",
+-			handoffs, rematches);
+-	handoffs = rematches = 0;
+ 	if(posts != nil){
+ 		for(i = 0; i < module->nfunc; i++)
+ 			if(posts[i].text != nil)
+@@ -394,7 +387,7 @@
+  * spills on a rejected path can never be mistaken for committed roots.
+  * The next-use scan overestimates liveness (including literal operands).
+  */
+-enum { Spilled = Regs, Cursor = Regs+2, Room, Result, Slots, Window = Regs+1 };
++enum { Spilled = Regs, Cursor = Regs+2, Room, Result, Slots };
+ 
+ static int
+ nextuse(NvFunc *f, int pc, int v)
+@@ -462,15 +455,13 @@
+ 		v = p->owner[r];
+ 		p->loc[v] = 0;
+ 		p->mapped = 1;
+-		/* Even dead scratch values are observable at a call boundary. */
+-		if(far || p->pair){
++		if(far){
+ 			if(!term(p, r))
+ 				return 0;
+ 			emit(c, Jstore, r, 0, Slots+v);
+ 			p->loc[v] = Spilled;
+ 			c->spills++;
+-		}else
+-			p->lost = 1;
++		}
+ 	}
+ 	p->owner[r] = 0;
+ 	p->busy |= 1<<r;
+@@ -478,33 +469,11 @@
+ 	return r;
+ }
+ 
+-/* The argument tuple, result pair and prior projections can be rebuilt
+- * only while their source registers still denote the original values. */
+ static int
+-reserved(Compiler *c, Path *p, int v)
+-{
+-	NvInsn *get;
+-	int i;
+-
+-	get = c->func->insn+p->pair;
+-	if(v == get[-1].a || (v >= get[-1].b && v-get[-1].b < 3) ||
+-	   v == get->a || v == get[4].a)
+-		return 1;
+-	for(i = 0; i < p->ntags; i++)
+-		if(p->tags[i] == v)
+-			return 1;
+-	return 0;
+-}
+-
+-static int
+ physical(Compiler *c, Path *p, int v, int write)
+ {
+ 	int r, old;
+ 
+-	if(write && p->pair && reserved(c, p, v)){
+-		p->pair = 0;
+-		p->lost = 1;
+-	}
+ 	if(v < 1 || v >= c->func->nreg)
+ 		return 0;
+ 	if(v <= c->keep)
+@@ -735,8 +704,8 @@
+ 	return module->konst[k].kind == Katom && strcmp(module->konst[k].text, name) == 0;
+ }
+ 
+-/* Elided tuples and tags have no machine register. Only the checked
+- * projection and materialization paths below may recover them. */
++/* Elided tuples and tags have no machine value. A later use of one
++ * rejects this path. No partial checkpoint can expose an elided value. */
+ static void
+ discard(Path *p, int v)
+ {
+@@ -748,47 +717,8 @@
+ 		p->owner[r] = 0;
+ 	}
+ 	p->loc[v] = 0;
+-}
+-
+-/* Recognize the same two projections on every arm. A subsequent
+- * literal test can branch here without allocating the pair. */
+-static int
+-okarm(NvInsn *v, int result, int keep)
+-{
+-	return v[0].op == Otestarity && v[0].a == result && v[0].b == 2 &&
+-		v[1].op == Ogetelem && v[1].b == result && v[1].c == 0 &&
+-		v[1].a != result && v[1].a > keep &&
+-		v[2].op == Otestatom && v[2].a == v[1].a && atomis(v[2].b, "ok") &&
+-		v[3].op == Ogetelem && v[3].b == result && v[3].c == 1 && v[3].a > keep;
+ }
+ 
+-static int
+-nextarm(Compiler *c, Path *p, NvInsn *v)
+-{
+-	NvInsn *get;
+-	int src, dst;
+-
+-	get = c->func->insn+p->pair;
+-	if(p->pc+2 >= c->func->ninsn || p->ntags == nelem(p->tags) ||
+-	   !okarm(v, get->a, c->keep) || v[1].a == v[3].a ||
+-	   reserved(c, p, v[1].a) || reserved(c, p, v[3].a))
+-		return 0;
+-	discard(p, v[1].a);
+-	p->busy = 0;
+-	src = physical(c, p, get[4].a, 0);
+-	dst = physical(c, p, v[3].a, 1);
+-	if(!term(p, src) || !dst)
+-		return 0;
+-	emit(c, Jmove, dst, src, 0);
+-	forget(p, dst);
+-	p->ints |= 1<<dst;
+-	p->dirty |= 1<<dst;
+-	p->tags[p->ntags++] = v[1].a;
+-	p->pc += 3;
+-	p->fuel += 3*NvWorkunit;
+-	return 1;
+-}
+-
+ /* Checked, flat, three-argument get followed by a literal pair comparison
+  * or immediate projection. Match both resolved callees, including constants.
+  * Invalid grids, row maps, large dimensions and short data exit to the VM. */
+@@ -828,11 +758,13 @@
+ 		byte = module->konst[v[1].c].ival;
+ 		if(byte < 0 || byte > 255)
+ 			return 0;
+-	}else if(!okarm(v+1, result, site->keep))
++	}else if(v[1].op != Otestarity || v[1].a != result || v[1].b != 2 ||
++	         v[2].op != Ogetelem || v[2].b != result || v[2].c != 0 ||
++	         v[2].a == result || v[2].a <= site->keep ||
++	         v[3].op != Otestatom || v[3].a != v[2].a || !atomis(v[3].b, "ok") ||
++	         v[4].op != Ogetelem || v[4].b != result || v[4].c != 1 ||
++	         v[4].a <= site->keep)
+ 		return 0;
+-	if(p->pair || eq)
+-		p->lost = 1;
+-	p->pair = 0;
+ 	p->mapped = 1;
+ 	p->busy = 0;
+ 	for(i = 0; i < 3; i++)
+@@ -897,17 +829,6 @@
+ 		emit(c, Jcmpi, index, byte, 0);
+ 		return forkpath(c, p, Eq, v[2].c);
+ 	}
+-	/* Keep one exact reconstruction recipe per path. Reject aliases
+-	 * between any of the virtual writes and the original arguments. */
+-	if(!p->lost && arg->a != result && result != v[4].a &&
+-	   arg->a != v[2].a && arg->a != v[4].a && v[2].a != v[4].a &&
+-	   (uint)(arg->a-arg->b) >= 3 && (uint)(result-arg->b) >= 3 &&
+-	   (uint)(v[2].a-arg->b) >= 3 && (uint)(v[4].a-arg->b) >= 3){
+-		p->pair = p->pc;
+-		p->tags[0] = v[2].a;
+-		p->ntags = 1;
+-	}else
+-		p->lost = 1;
+ 	discard(p, v[2].a);
+ 	discard(p, v[4].a);
+ 	p->loc[v[4].a] = index;
+@@ -1026,70 +947,6 @@
+ 	emit(c, Jload, 17, 0, Room);
+ 	emit(c, Jsubi, 17, 17, words);
+ 	emit(c, Jstore, 17, 0, Room);
+-}
+-
+-/* Commit the whole caller immediately before a call, including its
+- * mapped and spilled temporaries. No failure or GC is possible after
+- * charge. Window points into the live VM stack only during this leaf.
+- * The VM still checks and charges the call itself. */
+-static void
+-callprefix(Compiler *c, LoopSite *site, Path *p)
+-{
+-	NvInsn *get, *arg;
+-	int i, r;
+-
+-	if(!p->pair || p->lost || p->words || site->post || c->chain != nil)
+-		return;
+-	get = c->func->insn+p->pair;
+-	arg = get-1;
+-	for(i = 1; i < c->func->nreg; i++){
+-		r = i <= c->keep ? i : p->loc[i];
+-		if(r && r != Spilled && !term(p, r))
+-			return;
+-	}
+-	/* The argument triple and the returned pair are still visible.
+-	 * The helper's internal tuple was never exposed to this frame. */
+-	site->builds = 1;
+-	emit(c, Jload, 17, 0, Room);
+-	emit(c, Jcmpi, 17, 7, 0);
+-	branch(c, Lo, Done);
+-	charge(c, p->fuel-NvWorkunit);
+-	emit(c, Jload, 17, 0, Window);
+-	for(i = 1; i < c->func->nreg; i++){
+-		r = i <= c->keep ? i : p->loc[i];
+-		if(r && r != Spilled)
+-			emit(c, Jstore, r, 17, i);
+-	}
+-	for(i = c->keep+1; i < c->func->nreg; i++)
+-		if(p->loc[i] == Spilled){
+-			emit(c, Jload, 1, 0, Slots+i);
+-			emit(c, Jstore, 1, 17, i);
+-		}
+-	emit(c, Jload, 1, 0, Cursor);
+-	literal(c, 2, NvHdr(Btuple,3));
+-	emit(c, Jstore, 2, 1, 0);
+-	for(i = 0; i < 3; i++){
+-		emit(c, Jload, 2, 17, arg->b+i);
+-		emit(c, Jstore, 2, 1, 1+i);
+-	}
+-	emit(c, Jstore, 1, 17, arg->a);
+-	emit(c, Jaddi, 1, 1, 4*sizeof(NvTerm));
+-	literal(c, 2, NvHdr(Btuple,2));
+-	emit(c, Jstore, 2, 1, 0);
+-	literal(c, 2, module->konst[get[3].b].atom);
+-	emit(c, Jstore, 2, 1, 1);
+-	for(i = 0; i < p->ntags; i++)
+-		emit(c, Jstore, 2, 17, p->tags[i]);
+-	emit(c, Jload, 2, 17, get[4].a);
+-	emit(c, Jstore, 2, 1, 2);
+-	emit(c, Jstore, 1, 17, get->a);
+-	commitwords(c, 7);
+-	literal(c, 17, p->pc);
+-	emit(c, Jstore, 17, 0, Regs);
+-	/* Bit zero is never part of an ordinary prefix register mask. */
+-	literal(c, 17, p->ntags > 1 ? 3 : 1);
+-	emit(c, Jstore, 17, 0, Regs+1);
+-	c->prefixes++;
+ }
+ 
+ /* Hand an allocation to ordinary dispatch while the map is identity. The
+@@ -1159,12 +1016,6 @@
+ 			c->backedges++;
+ 			return;
+ 		}
+-		if(p->pair && in->op == Otestarity && nextarm(c, p, in))
+-			continue;
+-		if(p->pair && (in->op == Ocallregs || in->op == Ocall)){
+-			callprefix(c, site, p);
+-			break;
+-		}
+ 		if(in->op == Ocallregs){
+ 			if(site->post)
+ 				break;
+@@ -1487,9 +1338,6 @@
+ 	room = 0;
+ 	chunk = e->heap.cur;
+ 	if(site->builds){
+-		/* A call exit consumes the borrowed window before publishing
+-		 * its mask. Other prefix exits only write this slot. */
+-		snapshot[Window] = (uintptr)r;
+ 		if(chunk != nil && e->heap.managed && e->heap.words < chunk->cap &&
+ 		   chunk->top < chunk->cap){
+ 			room = chunk->cap-chunk->top;
+@@ -1523,14 +1371,9 @@
+ 		returned++;
+ 	}else if(snapshot[Regs]){
+ 		*resume = snapshot[Regs]-1;
+-		if(snapshot[Regs+1] & 1){
+-			handoffs++;
+-			if(snapshot[Regs+1] & 2)
+-				rematches++;
+-		}else
+-			for(i = 1; i < Regs; i++)
+-				if(snapshot[Regs+1] & (1<<i))
+-					r[i] = snapshot[i];
++		for(i = 1; i < Regs; i++)
++			if(snapshot[Regs+1] & (1<<i))
++				r[i] = snapshot[i];
+ 	}else
+ 		memmove(r+1, snapshot+1, site->keep*sizeof *r);
+ 	work = e->work.count + snapshot[0]-left;

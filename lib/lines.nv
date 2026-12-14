@@ -3,7 +3,17 @@ import io;
 // Thread the returned cursor through successive calls to retain unread bytes.
 export fn reader(input) { ${input, "", 'start} }
 
+// A bulk cursor keeps an offset into the current chunk. The caller owns
+// the device and can discard the cursor without closing it.
+export fn bulk(input) { ${'bulk, input, "", 0, 'start} }
+
 export fn next('finished) { 'eof }
+export fn next(${'bulk, input, chunk, start, 'start}) {
+    bulk_scan(input, chunk, start, start, 'end)
+}
+export fn next(${'bulk, input, chunk, start, 'after_cr}) {
+    after_cr(input, chunk, start)
+}
 export fn next(${input, bytes, pos}) { scan(input, bytes, pos, 'end) }
 
 // Only the pair chain is reversed. Each payload goes into the final line once.
@@ -12,13 +22,13 @@ fn join(parts, last) { binary_join(forward(parts, ${last, 'end})) }
 fn forward('end, out) { out }
 fn forward(${chunk, tail}, out) { forward(tail, ${chunk, out}) }
 
+fn at_eof('end) { 'eof }
+fn at_eof(parts) { ${'ok, join(parts, ""), 'finished} }
+
 fn scan(input, <<>>, pos, parts) {
     match readchunk(input) {
         ${'ok, chunk} => scan(input, chunk, pos, parts);
-        'eof => match parts {
-            'end => 'eof;
-            _ => ${'ok, join(parts, ""), 'finished}
-        };
+        'eof => at_eof(parts);
         err => err
     }
 }
@@ -39,6 +49,44 @@ fn find(input, chunk, n, parts) {
         } else { find(input, chunk, n + 1, parts) };
         _ => scan(input, "", 'start, ${chunk, parts})
     }
+}
+
+// A CR at the end of a chunk may still be followed by LF.
+fn after_cr(input, chunk, start) {
+    match chunk {
+        <<_:start/binary, c:8, _/binary>> => if c == 10 {
+            bulk_scan(input, chunk, start + 1, start + 1, 'end)
+        } else { bulk_scan(input, chunk, start, start, 'end) };
+        _ => refill(input, 'after_cr, 'end)
+    }
+}
+fn refill(input, pos, parts) {
+    match io.ioread(input, 4096) {
+        ${'ok, chunk} => match pos {
+            'after_cr => after_cr(input, chunk, 0);
+            _ => bulk_scan(input, chunk, 0, 0, parts)
+        };
+        'eof => at_eof(parts);
+        err => err
+    }
+}
+fn bulk_scan(input, chunk, start, n, parts) {
+    match chunk {
+        <<_:n/binary, c:8, _/binary>> => match c {
+            10 => bulk_line(input, chunk, start, n, parts, 'start);
+            13 => bulk_line(input, chunk, start, n, parts, 'after_cr);
+            _ => bulk_scan(input, chunk, start, n + 1, parts)
+        };
+        _ => if n == start { refill(input, 'start, parts) } else {
+            <<_:start/binary, tail/binary>> = chunk;
+            refill(input, 'start, ${tail, parts})
+        }
+    }
+}
+fn bulk_line(input, chunk, start, n, parts, pos) {
+    size = n - start;
+    <<_:start/binary, line:size/binary, _/binary>> = chunk;
+    ${'ok, join(parts, line), ${'bulk, input, chunk, n + 1, pos}}
 }
 
 // An actor reader borrows the device. Only an outstanding readline drives I/O.

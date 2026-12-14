@@ -106,13 +106,26 @@ fn queues() {
     'empty = fifo.pop(original_rest);
     'ok
 }
-// Observe the reader exiting while the actor that called bytegrid.read is alive.
-fn shape_device(test, bytes) {
-    receive { ${'read, reader, ref, _} => {
-        watch = monitor(reader);
-        reader ! ${ref, ${'ok, bytes}};
-        receive { ${'down, watch, reader, 'normal, _} => test ! ${self, 'reader_closed} }
-    } }
+// The grid loader reads directly and leaves the borrowed device usable.
+// An extra read after a shape error or EOF must fail this check.
+fn grid_device(owner, chunks) {
+    receive {
+        ${'read, owner, ref, 4096} => match chunks {
+            [bytes | more] => {
+                owner ! ${ref, ${'ok, bytes}};
+                grid_device(owner, more)
+            };
+            [] => { owner ! ${ref, 'eof}; grid_device(owner, 'done) }
+        };
+        'probe => owner ! ${self, chunks}
+    }
+}
+fn bulk_grid() {
+    pid = spawn grid_device(self, ["ab\r", "\ncd\re", "f\ngh"]);
+    ${'ok, grid} = bytegrid.read(pid);
+    "abcdefgh" = bytegrid.cells(grid);
+    pid ! 'probe;
+    receive { ${pid, 'done} => 'ok }
 }
 fn loaded_grid() {
     ${'ok, loaded} = bytegrid.read(spawn device([<<0:8, 255:8, 10:8>>, "ab"]));
@@ -130,9 +143,10 @@ fn loaded_grid() {
     ${'ok, extended} = bytegrid.add_row(loaded, "cd");
     'none = bytegrid.get(loaded, 4);
     ${'ok, 100} = bytegrid.get(extended, 1, 2);
-    pid = spawn shape_device(self, "ab\n\n");
+    pid = spawn grid_device(self, ["ab\n\n"]);
     ${'error, 'empty_row} = bytegrid.read(pid);
-    receive { ${pid, 'reader_closed} => 'ok };
+    pid ! 'probe;
+    receive { ${pid, []} => 'ok };
     'ok
 }
 fn grids() {
@@ -164,9 +178,10 @@ fn grids() {
     'end = bytegrid.neighbors(single, 0);
     ${'ok, column} = bytegrid.add_row(single, "b");
     ${0, 'end} = bytegrid.neighbors(column, 1);
-    device_pid = spawn shape_device(self, "ab\nc\nunread\n");
+    device_pid = spawn grid_device(self, ["ab\nc\nunread\n"]);
     ${'error, 'ragged_row} = bytegrid.read(device_pid);
-    receive { ${device_pid, 'reader_closed} => 'ok };
+    device_pid ! 'probe;
+    receive { ${device_pid, []} => 'ok };
     ${'error, 'empty_grid} = bytegrid.read(spawn device([]));
     ${'error, 'broken} = bytegrid.read(spawn device(['broken]));
     'ok
@@ -210,6 +225,7 @@ fn main() {
     'ok = queues();
     'ok = grids();
     'ok = loaded_grid();
+    'ok = bulk_grid();
     'ok = list_fields();
     byte_parsers()
 }

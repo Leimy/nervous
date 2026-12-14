@@ -2,6 +2,10 @@
 
 ## Language and execution
 
+[M36](../milestones/36-native-allocation.md) adds checked tuple and list construction to standalone compiled loops. A checked grid result can survive subsequent pattern arms. Generated code can commit a full caller frame immediately before a call as well as at a loop boundary. [Forest comparison](../bench/runs/jit-match/README.md) Collection and heap growth remain in the executor. Hot register calls can enter a compiled callee, return to a normal VM frame and execute a compiled continuation through the next loop backedge. A matching tail-call unpack can enter a previously compiled loop. [Call measurements on limb](../bench/runs/jit-frames/README.md)
+
+The library's `bytegrid.read(input)` drains a local `lines.bulk` cursor in the caller with 4 KiB refills. Existing reader actors keep 256-byte refills and their cancellation protocol. Recompile saved programs to pick up the library change. [Input contracts](collections.md#feeding-a-collection-from-input) · [Forest on limb](../bench/runs/grid-bulk/README.md) · [M36 and bulk input on zombie](../bench/runs/m36-amd64/README.md)
+
 The experimental ARM64 and AMD64 launcher can compile hot loops over tagged values, lists, tuples and binaries on one scheduler. It supports checked grid reads, short comparison helpers and up to three directly connected loop frames. A standalone loop can yield at a completed iteration and resume natively. Enable it with `nervous_loopjit=1` after `mk jit`. [Kernel requirement and usage](../tools/jit/README.md) · [M35 measurements](../milestones/35-arm64-loop-jit.md)
 
 The compiler turns chained `and` guards into short-circuit branches and recognizes a discarded prefix followed by a single byte and a discarded tail. The executor reads that byte with one bounds-checked instruction. [Bytecode contract](bytecode.md) · [Grid measurements on limb](../bench/runs/byte-lookup/README.md)

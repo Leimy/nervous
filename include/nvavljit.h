@@ -3,7 +3,11 @@ void nvavlstop(int);
 uvlong nvavlwalk(NvExec*, NvFunc*, NvTerm*, uvlong);
 void nvloopstart(NvModule*, int);
 void nvloopstop(int);
-uvlong nvlooprun(NvExec*, NvFunc*, NvInsn*, NvTerm*, uvlong, int*);
+/* A negative resume PC returns r[1] to a real caller. */
+NvInsn *nvlooptail(NvExec*, NvFunc*, NvTerm, uvlong);
+NvInsn *nvloopentry(NvExec*, NvFunc*, int);
+uvlong nvloopafter(NvExec*, NvFunc*, NvTerm*, int, int, uvlong, int*);
+uvlong nvlooprun(NvExec*, NvFunc*, NvInsn*, NvTerm*, uvlong, int*, int);
 
 /* A compiled call can stop inside an inlined child. Each suspended
  * caller has one statically known continuation and live register map. */

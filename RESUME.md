@@ -4,6 +4,10 @@ The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M35 covers the 
 
 ## Last acceptance
 
+- **M36, limb and zombie.** The opt-in JIT handles native constructors and hot calls with real VM frames. Check `through_fair` for a peer reply and positive JIT frame counters, and Sonar for native tail entries. [Call measurements](bench/runs/jit-frames/README.md) Run `mk jit-check` and look for positive JIT heap words in `heap_fair` with one scheduler. The `arm_fair` test exercises a third match arm and the pre-call checkpoint. [Forest profile and results](bench/runs/jit-match/README.md). Zombie passed the full suite and 221,648 grant boundaries. [AMD64 checks and timings](bench/runs/m36-amd64/README.md) [Scope and checks](milestones/36-native-allocation.md) · [Performance](bench/runs/jit-allocation/README.md)
+
+- **Grid input, limb and zombie.** Recompile saved modules to use the local bulk cursor in `bytegrid.read`. Run the puzzle fixtures for shape errors, split CRLF and wide rows. [Measurements and reproduction](bench/runs/grid-bulk/README.md)
+
 - **M35, limb and zombie.** Run `mk jit-check` on AMD64 or a fixed ARM64 kernel. Scheduled loops can resume after a budget exit and inline short integer comparisons. Both suites and the interleaved GC and grant checks passed. The float regression now requires an exact VM fault and checks that a monitored child can overflow without taking down its parent. [Scope and results](milestones/35-arm64-loop-jit.md)
 
 - **M34, limb and zombie.** Zombie restarts the counter locally after VM death. Limb resumes the write whose reply was lost. The value remains 1. A corrupt journal exhausts the restart budget. [Commands and acceptance](milestones/34-local-service-restart.md)

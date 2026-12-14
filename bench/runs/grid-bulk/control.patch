@@ -1,0 +1,139 @@
+--- lib/lines.nv
++++ lib/lines.nv
+@@ -3,17 +3,7 @@
+ // Thread the returned cursor through successive calls to retain unread bytes.
+ export fn reader(input) { ${input, "", 'start} }
+ 
+-// A bulk cursor keeps an offset into the current chunk. The caller owns
+-// the device and can discard the cursor without closing it.
+-export fn bulk(input) { ${'bulk, input, "", 0, 'start} }
+-
+ export fn next('finished) { 'eof }
+-export fn next(${'bulk, input, chunk, start, 'start}) {
+-    bulk_scan(input, chunk, start, start, 'end)
+-}
+-export fn next(${'bulk, input, chunk, start, 'after_cr}) {
+-    after_cr(input, chunk, start)
+-}
+ export fn next(${input, bytes, pos}) { scan(input, bytes, pos, 'end) }
+ 
+ // Only the pair chain is reversed. Each payload goes into the final line once.
+@@ -22,13 +12,13 @@
+ fn forward('end, out) { out }
+ fn forward(${chunk, tail}, out) { forward(tail, ${chunk, out}) }
+ 
+-fn at_eof('end) { 'eof }
+-fn at_eof(parts) { ${'ok, join(parts, ""), 'finished} }
+-
+ fn scan(input, <<>>, pos, parts) {
+     match readchunk(input) {
+         ${'ok, chunk} => scan(input, chunk, pos, parts);
+-        'eof => at_eof(parts);
++        'eof => match parts {
++            'end => 'eof;
++            _ => ${'ok, join(parts, ""), 'finished}
++        };
+         err => err
+     }
+ }
+@@ -51,44 +41,6 @@
+     }
+ }
+ 
+-// A CR at the end of a chunk may still be followed by LF.
+-fn after_cr(input, chunk, start) {
+-    match chunk {
+-        <<_:start/binary, c:8, _/binary>> => if c == 10 {
+-            bulk_scan(input, chunk, start + 1, start + 1, 'end)
+-        } else { bulk_scan(input, chunk, start, start, 'end) };
+-        _ => refill(input, 'after_cr, 'end)
+-    }
+-}
+-fn refill(input, pos, parts) {
+-    match io.ioread(input, 4096) {
+-        ${'ok, chunk} => match pos {
+-            'after_cr => after_cr(input, chunk, 0);
+-            _ => bulk_scan(input, chunk, 0, 0, parts)
+-        };
+-        'eof => at_eof(parts);
+-        err => err
+-    }
+-}
+-fn bulk_scan(input, chunk, start, n, parts) {
+-    match chunk {
+-        <<_:n/binary, c:8, _/binary>> => match c {
+-            10 => bulk_line(input, chunk, start, n, parts, 'start);
+-            13 => bulk_line(input, chunk, start, n, parts, 'after_cr);
+-            _ => bulk_scan(input, chunk, start, n + 1, parts)
+-        };
+-        _ => if n == start { refill(input, 'start, parts) } else {
+-            <<_:start/binary, tail/binary>> = chunk;
+-            refill(input, 'start, ${tail, parts})
+-        }
+-    }
+-}
+-fn bulk_line(input, chunk, start, n, parts, pos) {
+-    size = n - start;
+-    <<_:start/binary, line:size/binary, _/binary>> = chunk;
+-    ${'ok, join(parts, line), ${'bulk, input, chunk, n + 1, pos}}
+-}
+-
+ // An actor reader borrows the device. Only an outstanding readline drives I/O.
+ export fn open(input) { spawn start(input, self) }
+ export fn readline(pid) { request(pid, 'readline) }
+--- lib/bytegrid.nv
++++ lib/bytegrid.nv
+@@ -5,13 +5,8 @@
+ export fn width(${w, _, _}) { w }
+ export fn height(${_, h, _}) { h }
+ 
+-// Advance an offset instead of copying a shrinking binary on every byte.
+-fn row_width(row, n) {
+-    match row {
+-        <<_:n/binary, byte:8, _/binary>> => row_width(row, n + 1);
+-        <<_:n/binary>> => n
+-    }
+-}
++fn row_width(<<>>, n) { n }
++fn row_width(<<_:8, tail/binary>>, n) { row_width(tail, n + 1) }
+ 
+ export fn add_row(_, <<>>) { ${'error, 'empty_row} }
+ export fn add_row(${_, 0, rows}, row) {
+@@ -29,25 +24,25 @@
+ }
+ 
+ export fn read(input) {
+-    match lines.next(lines.bulk(input)) {
+-        'eof => ${'error, 'empty_grid};
+-        ${'ok, <<>>, _} => ${'error, 'empty_row};
+-        ${'ok, row, rest} => read_rows(rest, row_width(row, 0), 1, ${row, 'end});
+-        err => err
+-    }
++    reader = lines.open(input);
++    result = read_rows(reader, 0, 0, 'end);
++    lines.close(reader);
++    result
+ }
+ // Keep each input row once, then join all rows in input order at EOF.
+ fn forward('end, rows) { rows }
+ fn forward(${row, rest}, rows) { forward(rest, ${row, rows}) }
+ 
+-fn read_rows(cursor, w, h, rows) {
+-    match lines.next(cursor) {
+-        ${'ok, row, rest} => match row {
+-            <<_:w/binary>> => read_rows(rest, w, h + 1, ${row, rows});
+-            <<>> => ${'error, 'empty_row};
++fn read_rows(reader, w, h, rows) {
++    match lines.readline(reader) {
++        'eof => if h == 0 { ${'error, 'empty_grid} }
++            else { ${'ok, ${w, h, binary_join(forward(rows, 'end))}} };
++        ${'ok, <<>>} => ${'error, 'empty_row};
++        ${'ok, row} when h == 0 => read_rows(reader, row_width(row, 0), 1, ${row, rows});
++        ${'ok, row} => match row {
++            <<_:w/binary>> => read_rows(reader, w, h + 1, ${row, rows});
+             _ => ${'error, 'ragged_row}
+         };
+-        'eof => ${'ok, ${w, h, binary_join(forward(rows, 'end))}};
+         err => err
+     }
+ }

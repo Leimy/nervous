@@ -11,7 +11,7 @@
 /*
  * Compile one iteration from a verified recur target. R0 points at the
  * register snapshot, R1..R15 hold tagged VM registers, R16 is remaining
- * fuel in work units, R17 is scratch. No calls or allocation in the leaf.
+ * fuel in work units, R17 is scratch. Leaves never call out or trigger GC.
  * The snapshot is updated only after charging the committed instructions.
  */
 enum {
@@ -28,7 +28,10 @@ typedef struct LoopSite LoopSite;
 typedef struct Path Path;
 typedef struct Compiler Compiler;
 struct LoopSite {
-	int hits, pc, keep, binary, tagged, framewords;
+	int hits, pc, keep, binary, tagged, framewords, builds;
+	int entry; /* cached recur index + 1, -1 if unavailable */
+	int unpack; /* zero unknown, -1 ineligible, otherwise tuple arity */
+	int post; /* nonzero for a continuation starting after callregs */
 	void *text;
 };
 typedef struct CallSite CallSite;
@@ -40,11 +43,15 @@ struct CallSite {
 struct Path {
 	int pc, fuel, branch;
 	int depth, start;
+	int words; /* unpublished constructor words since the last recur */
 	uint ints, bins, terms, dirty;
 	int shape[Regs]; /* exact boxed header on the successful test arm */
 	uchar loc[NvMaxreg], owner[Regs];
 	uint busy;
-	int mapped; /* scratch layout differs from VM, commit only at recur */
+	int mapped; /* scratch layout differs from VM */
+	int lost; /* an earlier temporary cannot be reconstructed */
+	int pair; /* PC of checked get with a virtual result pair, or zero */
+	int tags[8], ntags; /* elided tag projections on this path */
 	int atom[AtomRegs]; /* constant index plus one, for compile-time tests */
 };
 struct Compiler {
@@ -59,11 +66,12 @@ struct Compiler {
 };
 
 static NvModule *module;
-static LoopSite *sites;
+static LoopSite *sites, *posts;
+static uvlong entries, returned, continued, tails, handoffs, rematches;
 static CallSite *calls;
 static int published;
 static uvlong completed, suspended, nested;
-static uvlong batches, reductions, pauses, resumes;
+static uvlong batches, reductions, pauses, resumes, builtwords;
 static int grids, spills, reloads;
 
 void
@@ -78,6 +86,7 @@ nvloopstart(NvModule *m, int schedulers)
 		sites = mallocz(m->nfunc * sizeof *sites, 1);
 		if(sites != nil){
 			module = m;
+			posts = mallocz(m->nfunc * sizeof *posts, 1);
 			calls = mallocz(m->nfunc * sizeof *calls, 1);
 		}
 	}
@@ -92,10 +101,29 @@ nvloopstop(int stats)
 	if(stats)
 		fprint(2, "stats: loop JIT %d sites, %llud batches, %llud reductions\n",
 			published, batches, reductions);
+	if(stats)
+		fprint(2, "stats: JIT heap %llud words committed\n", builtwords);
 	if(stats && sites != nil){
 		fprint(2, "stats: JIT code %d grid reads, %d spills, %d reloads\n", grids, spills, reloads);
 		fprint(2, "stats: JIT slices %llud paused, %llud resumed\n", pauses, resumes);
 	}
+	if(stats && sites != nil)
+		fprint(2, "stats: JIT frames %llud entered, %llud returned, %llud continued\n",
+			entries, returned, continued);
+	if(stats && sites != nil)
+		fprint(2, "stats: JIT tail %llud entered\n", tails);
+	if(stats && sites != nil)
+		fprint(2, "stats: JIT matches %llud call exits, %llud after another arm\n",
+			handoffs, rematches);
+	handoffs = rematches = 0;
+	if(posts != nil){
+		for(i = 0; i < module->nfunc; i++)
+			if(posts[i].text != nil)
+				nvjitfree(posts[i].text);
+		free(posts);
+		posts = nil;
+	}
+	entries = returned = continued = tails = 0;
 	if(stats && calls != nil)
 		fprint(2, "stats: JIT calls %llud returned, %llud suspended, %llud inside child\n",
 			completed, suspended, nested);
@@ -116,7 +144,7 @@ nvloopstop(int stats)
 	sites = nil;
 	module = nil;
 	grids = spills = reloads = published = 0;
-	batches = reductions = pauses = resumes = 0;
+	batches = reductions = pauses = resumes = builtwords = 0;
 }
 
 static void
@@ -366,7 +394,7 @@ resumeparent(Compiler *c, Path *p, int reg)
  * spills on a rejected path can never be mistaken for committed roots.
  * The next-use scan overestimates liveness (including literal operands).
  */
-enum { Spilled = Regs, Slots = Regs+2 };
+enum { Spilled = Regs, Cursor = Regs+2, Room, Result, Slots, Window = Regs+1 };
 
 static int
 nextuse(NvFunc *f, int pc, int v)
@@ -434,13 +462,15 @@ take(Compiler *c, Path *p)
 		v = p->owner[r];
 		p->loc[v] = 0;
 		p->mapped = 1;
-		if(far){
+		/* Even dead scratch values are observable at a call boundary. */
+		if(far || p->pair){
 			if(!term(p, r))
 				return 0;
 			emit(c, Jstore, r, 0, Slots+v);
 			p->loc[v] = Spilled;
 			c->spills++;
-		}
+		}else
+			p->lost = 1;
 	}
 	p->owner[r] = 0;
 	p->busy |= 1<<r;
@@ -448,11 +478,33 @@ take(Compiler *c, Path *p)
 	return r;
 }
 
+/* The argument tuple, result pair and prior projections can be rebuilt
+ * only while their source registers still denote the original values. */
+static int
+reserved(Compiler *c, Path *p, int v)
+{
+	NvInsn *get;
+	int i;
+
+	get = c->func->insn+p->pair;
+	if(v == get[-1].a || (v >= get[-1].b && v-get[-1].b < 3) ||
+	   v == get->a || v == get[4].a)
+		return 1;
+	for(i = 0; i < p->ntags; i++)
+		if(p->tags[i] == v)
+			return 1;
+	return 0;
+}
+
 static int
 physical(Compiler *c, Path *p, int v, int write)
 {
 	int r, old;
 
+	if(write && p->pair && reserved(c, p, v)){
+		p->pair = 0;
+		p->lost = 1;
+	}
 	if(v < 1 || v >= c->func->nreg)
 		return 0;
 	if(v <= c->keep)
@@ -683,8 +735,8 @@ atomis(int k, char *name)
 	return module->konst[k].kind == Katom && strcmp(module->konst[k].text, name) == 0;
 }
 
-/* Elided tuples and tags have no machine value. A later use of one
- * rejects this path. No partial checkpoint can expose an elided value. */
+/* Elided tuples and tags have no machine register. Only the checked
+ * projection and materialization paths below may recover them. */
 static void
 discard(Path *p, int v)
 {
@@ -696,6 +748,45 @@ discard(Path *p, int v)
 		p->owner[r] = 0;
 	}
 	p->loc[v] = 0;
+}
+
+/* Recognize the same two projections on every arm. A subsequent
+ * literal test can branch here without allocating the pair. */
+static int
+okarm(NvInsn *v, int result, int keep)
+{
+	return v[0].op == Otestarity && v[0].a == result && v[0].b == 2 &&
+		v[1].op == Ogetelem && v[1].b == result && v[1].c == 0 &&
+		v[1].a != result && v[1].a > keep &&
+		v[2].op == Otestatom && v[2].a == v[1].a && atomis(v[2].b, "ok") &&
+		v[3].op == Ogetelem && v[3].b == result && v[3].c == 1 && v[3].a > keep;
+}
+
+static int
+nextarm(Compiler *c, Path *p, NvInsn *v)
+{
+	NvInsn *get;
+	int src, dst;
+
+	get = c->func->insn+p->pair;
+	if(p->pc+2 >= c->func->ninsn || p->ntags == nelem(p->tags) ||
+	   !okarm(v, get->a, c->keep) || v[1].a == v[3].a ||
+	   reserved(c, p, v[1].a) || reserved(c, p, v[3].a))
+		return 0;
+	discard(p, v[1].a);
+	p->busy = 0;
+	src = physical(c, p, get[4].a, 0);
+	dst = physical(c, p, v[3].a, 1);
+	if(!term(p, src) || !dst)
+		return 0;
+	emit(c, Jmove, dst, src, 0);
+	forget(p, dst);
+	p->ints |= 1<<dst;
+	p->dirty |= 1<<dst;
+	p->tags[p->ntags++] = v[1].a;
+	p->pc += 3;
+	p->fuel += 3*NvWorkunit;
+	return 1;
 }
 
 /* Checked, flat, three-argument get followed by a literal pair comparison
@@ -737,13 +828,11 @@ gridread(Compiler *c, LoopSite *site, Path *p, NvInsn *arg)
 		byte = module->konst[v[1].c].ival;
 		if(byte < 0 || byte > 255)
 			return 0;
-	}else if(v[1].op != Otestarity || v[1].a != result || v[1].b != 2 ||
-	         v[2].op != Ogetelem || v[2].b != result || v[2].c != 0 ||
-	         v[2].a == result || v[2].a <= site->keep ||
-	         v[3].op != Otestatom || v[3].a != v[2].a || !atomis(v[3].b, "ok") ||
-	         v[4].op != Ogetelem || v[4].b != result || v[4].c != 1 ||
-	         v[4].a <= site->keep)
+	}else if(!okarm(v+1, result, site->keep))
 		return 0;
+	if(p->pair || eq)
+		p->lost = 1;
+	p->pair = 0;
 	p->mapped = 1;
 	p->busy = 0;
 	for(i = 0; i < 3; i++)
@@ -808,6 +897,17 @@ gridread(Compiler *c, LoopSite *site, Path *p, NvInsn *arg)
 		emit(c, Jcmpi, index, byte, 0);
 		return forkpath(c, p, Eq, v[2].c);
 	}
+	/* Keep one exact reconstruction recipe per path. Reject aliases
+	 * between any of the virtual writes and the original arguments. */
+	if(!p->lost && arg->a != result && result != v[4].a &&
+	   arg->a != v[2].a && arg->a != v[4].a && v[2].a != v[4].a &&
+	   (uint)(arg->a-arg->b) >= 3 && (uint)(result-arg->b) >= 3 &&
+	   (uint)(v[2].a-arg->b) >= 3 && (uint)(v[4].a-arg->b) >= 3){
+		p->pair = p->pc;
+		p->tags[0] = v[2].a;
+		p->ntags = 1;
+	}else
+		p->lost = 1;
 	discard(p, v[2].a);
 	discard(p, v[4].a);
 	p->loc[v[4].a] = index;
@@ -821,6 +921,177 @@ gridread(Compiler *c, LoopSite *site, Path *p, NvInsn *arg)
 	return 1;
 }
 
+/* Bound the straight-line suffix ending at this site's recur. A single
+ * check covers every constructor, including a tuple followed by a cons.
+ * Calls, branches and non-loop exits keep the interpreter prefix path. */
+static int
+suffixwords(NvFunc *f, int pc, LoopSite *site)
+{
+	NvInsn *in;
+	int words, end;
+
+	words = 0;
+	end = pc+64;
+	for(; pc < f->ninsn && pc < end; pc++){
+		in = &f->insn[pc];
+		switch(in->op){
+		case Otuple:
+			if(in->c > 15)
+				return 0;
+			words += 1+in->c;
+			break;
+		case Ocons: words += 3; break;
+		case Olistnil: words++; break;
+		case Omove: case Oloadk: case Oadd: case Osub: case Omul:
+			break;
+		case Orecur:
+			if(in->a == site->pc && in->b == site->keep && words <= 4095/sizeof(NvTerm))
+				return words;
+			return 0;
+		default:
+			return 0;
+		}
+	}
+	return 0;
+}
+
+/* Reserve against the actor's current chunk only. R17 addresses unused
+ * space. Write all fields before reusing the destination, which can also
+ * be a source (in particular, the tail of a list under construction). */
+static int
+construct(Compiler *c, LoopSite *site, Path *p, NvInsn *in, int words)
+{
+	int i, n, kind, dst, src[Regs];
+
+	if(words){
+		emit(c, Jload, 17, 0, Room);
+		emit(c, Jcmpi, 17, words, 0);
+		branch(c, Lo, Done);
+		site->builds = 1;
+	}
+	kind = in->op == Otuple ? Btuple : Blist;
+	n = kind == Btuple ? in->c : in->op == Ocons ? 2 : 0;
+	p->busy = 0;
+	for(i = 0; i < n; i++){
+		src[i] = kind == Btuple ? in->b+i : i == 0 ? in->b : in->c;
+		pin(p, src[i]);
+	}
+	for(i = 0; i < n; i++){
+		src[i] = physical(c, p, src[i], 0);
+		if(src[i] && p->atom[src[i]]){
+			/* Tests can keep an interned atom symbolic. A heap field
+			 * needs the actual immediate term. */
+			literal(c, src[i], module->konst[p->atom[src[i]]-1].atom);
+			p->terms |= 1<<src[i];
+			p->dirty |= 1<<src[i];
+		}
+		if(!term(p, src[i]))
+			return 0;
+	}
+	dst = physical(c, p, in->a, 1);
+	if(dst <= site->binary)
+		return 0;
+	if(in->op == Ocons){
+		emit(c, Jcmpi, src[0], 0, 0);
+		branch(c, Eq, Done);
+		boxheader(c, src[1]);
+		emit(c, Jmask, 17, 17, 7);
+		emit(c, Jcmpi, 17, Blist, 0);
+		branch(c, Ne, Done);
+	}
+	emit(c, Jload, 17, 0, Cursor);
+	if(p->words)
+		emit(c, Jaddi, 17, 17, p->words*sizeof(NvTerm));
+	for(i = 0; i < n; i++)
+		emit(c, Jstore, src[i], 17, 1+i);
+	literal(c, dst, NvHdr(kind, n));
+	emit(c, Jstore, dst, 17, 0);
+	emit(c, Jmove, dst, 17, 0);
+	forget(p, dst);
+	p->shape[dst] = NvHdr(kind, n);
+	p->terms |= 1<<dst;
+	p->dirty |= 1<<dst;
+	p->words += 1+n;
+	return 1;
+}
+
+/* Nothing between the charge and the backedge can fail. A side exit
+ * before the charge leaves both heap cursors at their last checkpoint. */
+static void
+commitwords(Compiler *c, int words)
+{
+	emit(c, Jload, 17, 0, Cursor);
+	emit(c, Jaddi, 17, 17, words*sizeof(NvTerm));
+	emit(c, Jstore, 17, 0, Cursor);
+	emit(c, Jload, 17, 0, Room);
+	emit(c, Jsubi, 17, 17, words);
+	emit(c, Jstore, 17, 0, Room);
+}
+
+/* Commit the whole caller immediately before a call, including its
+ * mapped and spilled temporaries. No failure or GC is possible after
+ * charge. Window points into the live VM stack only during this leaf.
+ * The VM still checks and charges the call itself. */
+static void
+callprefix(Compiler *c, LoopSite *site, Path *p)
+{
+	NvInsn *get, *arg;
+	int i, r;
+
+	if(!p->pair || p->lost || p->words || site->post || c->chain != nil)
+		return;
+	get = c->func->insn+p->pair;
+	arg = get-1;
+	for(i = 1; i < c->func->nreg; i++){
+		r = i <= c->keep ? i : p->loc[i];
+		if(r && r != Spilled && !term(p, r))
+			return;
+	}
+	/* The argument triple and the returned pair are still visible.
+	 * The helper's internal tuple was never exposed to this frame. */
+	site->builds = 1;
+	emit(c, Jload, 17, 0, Room);
+	emit(c, Jcmpi, 17, 7, 0);
+	branch(c, Lo, Done);
+	charge(c, p->fuel-NvWorkunit);
+	emit(c, Jload, 17, 0, Window);
+	for(i = 1; i < c->func->nreg; i++){
+		r = i <= c->keep ? i : p->loc[i];
+		if(r && r != Spilled)
+			emit(c, Jstore, r, 17, i);
+	}
+	for(i = c->keep+1; i < c->func->nreg; i++)
+		if(p->loc[i] == Spilled){
+			emit(c, Jload, 1, 0, Slots+i);
+			emit(c, Jstore, 1, 17, i);
+		}
+	emit(c, Jload, 1, 0, Cursor);
+	literal(c, 2, NvHdr(Btuple,3));
+	emit(c, Jstore, 2, 1, 0);
+	for(i = 0; i < 3; i++){
+		emit(c, Jload, 2, 17, arg->b+i);
+		emit(c, Jstore, 2, 1, 1+i);
+	}
+	emit(c, Jstore, 1, 17, arg->a);
+	emit(c, Jaddi, 1, 1, 4*sizeof(NvTerm));
+	literal(c, 2, NvHdr(Btuple,2));
+	emit(c, Jstore, 2, 1, 0);
+	literal(c, 2, module->konst[get[3].b].atom);
+	emit(c, Jstore, 2, 1, 1);
+	for(i = 0; i < p->ntags; i++)
+		emit(c, Jstore, 2, 17, p->tags[i]);
+	emit(c, Jload, 2, 17, get[4].a);
+	emit(c, Jstore, 2, 1, 2);
+	emit(c, Jstore, 1, 17, get->a);
+	commitwords(c, 7);
+	literal(c, 17, p->pc);
+	emit(c, Jstore, 17, 0, Regs);
+	/* Bit zero is never part of an ordinary prefix register mask. */
+	literal(c, 17, p->ntags > 1 ? 3 : 1);
+	emit(c, Jstore, 17, 0, Regs+1);
+	c->prefixes++;
+}
+
 /* Hand an allocation to ordinary dispatch while the map is identity. The
  * retained registers are in the snapshot already. Scratch registers
  * are clear at recur, so write only live values and tell the executor
@@ -832,7 +1103,7 @@ prefix(Compiler *c, LoopSite *site, Path *p)
 	uint live;
 
 	cost = p->fuel-NvWorkunit; /* leave the current instruction uncharged */
-	if(c->chain != nil || !site->tagged || p->mapped || cost < Minprefix*NvWorkunit)
+	if(c->chain != nil || site->post || !site->tagged || p->mapped || cost < Minprefix*NvWorkunit)
 		return;
 	for(i = 1; i < AtomRegs; i++)
 		if(p->atom[i])
@@ -878,6 +1149,8 @@ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
 				if(site->tagged ? !term(p, i) : !integer(p, i))
 					goto stop;
 			charge(c, p->fuel);
+			if(p->words)
+				commitwords(c, p->words);
 			for(i = 1; i <= b; i++)
 				if(p->dirty & (1<<i))
 					spill(c, p->depth, i);
@@ -886,7 +1159,15 @@ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
 			c->backedges++;
 			return;
 		}
+		if(p->pair && in->op == Otestarity && nextarm(c, p, in))
+			continue;
+		if(p->pair && (in->op == Ocallregs || in->op == Ocall)){
+			callprefix(c, site, p);
+			break;
+		}
 		if(in->op == Ocallregs){
+			if(site->post)
+				break;
 			if(c->chain == nil && (projection(c, site, p, in) || choice(c, site, p, in)))
 				continue;
 			if(!descend(c, p, in))
@@ -894,6 +1175,21 @@ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
 			continue;
 		}
 		if(in->op == Oreturn){
+			if(c->chain == nil && !site->post){
+				/* A root return still requires fragment copying. A normal
+				 * return commits just the value and the exact path cost. */
+				a = physical(c, p, a, 0);
+				if(!term(p, a))
+					break;
+				emit(c, Jload, 17, 0, Result);
+				emit(c, Jcmpi, 17, 0, 0);
+				branch(c, Eq, Done);
+				charge(c, p->fuel);
+				emit(c, Jstore, a, 0, 1);
+				literal(c, 17, 1);
+				emit(c, Jstore, 17, 0, Regs);
+				break;
+			}
 			if(!resumeparent(c, p, a))
 				break;
 			continue;
@@ -905,8 +1201,18 @@ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
 			continue;
 		}
 		if(in->op == Otuple || in->op == Ocons || in->op == Olistnil){
-			if(c->chain == nil && in->op == Otuple && gridread(c, site, p, in))
+			if(c->chain == nil && !site->post && !p->words && in->op == Otuple && gridread(c, site, p, in))
 				continue;
+			if(c->chain == nil && site->tagged){
+				int words;
+
+				words = p->words ? 0 : suffixwords(f, p->pc-1, site);
+				if(p->words || words){
+					if(!construct(c, site, p, in, words))
+						break;
+					continue;
+				}
+			}
 			prefix(c, site, p);
 			break;
 		}
@@ -1110,6 +1416,20 @@ compile(LoopSite *site, NvFunc *f, CallSite *chain)
 	if(site->binary)
 		path.bins = 1<<1;
 	path.start = c->n;
+	if(site->post){
+		/* All non-retained temporaries except the call result start
+		 * unmapped. Reading one rejects the path before any commit. */
+		path.pc = site->post;
+		path.start = Done;
+		i = physical(c, &path, f->insn[site->post-1].a, 1);
+		if(!i){
+			free(c);
+			return;
+		}
+		emit(c, Jload, i, 0, Result);
+		path.terms |= 1<<i;
+		path.dirty |= 1<<i;
+	}
 	lower(c, site, f, &path);
 	while(c->pending && c->n < Maxops){
 		path = c->paths[--c->pending];
@@ -1121,6 +1441,8 @@ compile(LoopSite *site, NvFunc *f, CallSite *chain)
 		site->text = nvjitgenerate(c->code, c->n);
 		if(site->text != nil){
 			published++;
+			if(c->prefixes)
+				site->unpack = -1;
 			grids += c->grids;
 			spills += c->spills;
 			reloads += c->reloads;
@@ -1129,21 +1451,113 @@ compile(LoopSite *site, NvFunc *f, CallSite *chain)
 	free(c);
 }
 
+static int
+eligible(NvExec *e, uvlong budget)
+{
+	return !(sites == nil || e->module != module || !e->countedloops || budget == 0 ||
+	   budget > 0x7fffffff || e->traceon || e->gcstress || e->gcpending ||
+	   e->gcretry || e->guardfail >= 0 || e->heap.maxwords || e->work.max ||
+	   e->branchpending || e->work.count >= NvWorkunit);
+}
+
+static uvlong
+execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
+	uvlong budget, int *resume, int canreturn)
+{
+	NvTerm snapshot[Slots+NvMaxreg];
+	NvChunk *chunk;
+	ulong room, used;
+	uvlong left, work, cost;
+	int i, shortgrant;
+
+	if(site->framewords && (e->nframe >= e->maxframe || e->sp+site->framewords > e->nstack))
+		return 0;
+	if(site->pc != in->a || site->keep != in->b)
+		return 0;
+	if(site->binary && (!NvBoxed(r[1]) || NvHdrkind(NvBoxptr(r[1])[0]) != Bbin))
+		return 0;
+	for(i = 1+site->binary; !site->tagged && i <= site->keep; i++)
+		if((r[i]&NvTagmask) != NvTagint)
+			return 0;
+	memmove(snapshot+1, r+1, site->keep*sizeof *r);
+	snapshot[Regs] = 0;
+	snapshot[Result] = site->post ? r[f->insn[site->post-1].a] : canreturn;
+	/* Account for adopted fragments as prepare() does. No raw pointer
+	 * survives this invocation, even when the actor resumes after GC. */
+	room = 0;
+	chunk = e->heap.cur;
+	if(site->builds){
+		/* A call exit consumes the borrowed window before publishing
+		 * its mask. Other prefix exits only write this slot. */
+		snapshot[Window] = (uintptr)r;
+		if(chunk != nil && e->heap.managed && e->heap.words < chunk->cap &&
+		   chunk->top < chunk->cap){
+			room = chunk->cap-chunk->top;
+			if(room > chunk->cap-e->heap.words)
+				room = chunk->cap-e->heap.words;
+			snapshot[Cursor] = (uintptr)(chunk->word+chunk->top);
+		}
+		snapshot[Room] = room;
+	}
+	snapshot[0] = (budget+1)*NvWorkunit - 1 - e->work.count;
+	left = ((uvlong(*)(NvTerm*))site->text)(snapshot);
+	shortgrant = left > snapshot[0];
+	if(shortgrant)
+		left = ~left;
+	/* With no completed work, fall through to dispatch. Even repeated
+	 * one-reduction grants must advance the interrupted iteration. */
+	if(left == snapshot[0])
+		return 0;
+	if(site->builds && snapshot[Room] != room){
+		used = room-snapshot[Room];
+		chunk->top += used;
+		e->heap.words += used;
+		e->heap.exhausted = 0;
+		builtwords += used;
+	}
+	/* Zero denotes a header, one a return. Prefix PCs are stored
+	 * plus one and always follow a nonempty sequence. */
+	if(snapshot[Regs] == 1){
+		*resume = -1;
+		r[1] = snapshot[1];
+		returned++;
+	}else if(snapshot[Regs]){
+		*resume = snapshot[Regs]-1;
+		if(snapshot[Regs+1] & 1){
+			handoffs++;
+			if(snapshot[Regs+1] & 2)
+				rematches++;
+		}else
+			for(i = 1; i < Regs; i++)
+				if(snapshot[Regs+1] & (1<<i))
+					r[i] = snapshot[i];
+	}else
+		memmove(r+1, snapshot+1, site->keep*sizeof *r);
+	work = e->work.count + snapshot[0]-left;
+	e->work.count = work%NvWorkunit;
+	cost = work/NvWorkunit;
+	/* Only scheduled executions can trade the unused tail of a slice
+	 * for a fresh grant. Standalone callers retain exact stepping. */
+	if(shortgrant && e->sched != nil){
+		e->loopresume = (in-f->insn)+1;
+		pauses++;
+	}
+	batches++;
+	reductions += cost;
+	return cost;
+}
+
 uvlong
-nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resume)
+nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resume, int entering)
 {
 	LoopSite *site;
-	NvTerm snapshot[Slots+NvMaxreg];
-	uvlong left, work, cost;
-	int i, shortgrant, retry;
+	uvlong cost;
+	int i, retry;
 
 	retry = e->loopresume;
 	e->loopresume = 0;
 	*resume = in->a;
-	if(sites == nil || e->module != module || !e->countedloops || budget == 0 ||
-	   budget > 0x7fffffff || e->traceon || e->gcstress || e->gcpending ||
-	   e->gcretry || e->guardfail >= 0 || e->heap.maxwords || e->work.max ||
-	   e->branchpending || e->work.count >= NvWorkunit)
+	if(!eligible(e, budget))
 		return 0;
 	site = &sites[f-module->func];
 	if(site->text == nil){
@@ -1156,52 +1570,136 @@ nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resum
 				site->tagged = 1;
 		for(i = site->pc; i < f->ninsn; i++)
 			if(f->insn[i].op == Otestlist || f->insn[i].op == Otestarity ||
+			   f->insn[i].op == Ocons || f->insn[i].op == Olistnil || f->insn[i].op == Otuple ||
 			   (f->insn[i].op == Obinbyteat && f->insn[i].b != 1))
 				site->tagged = 1;
 		compile(site, f, nil);
 		if(site->text == nil)
 			return 0;
 	}
-	if(site->framewords && (e->nframe >= e->maxframe || e->sp+site->framewords > e->nstack))
-		return 0;
-	if(site->pc != in->a || site->keep != in->b)
-		return 0;
-	if(site->binary && (!NvBoxed(r[1]) || NvHdrkind(NvBoxptr(r[1])[0]) != Bbin))
-		return 0;
-	for(i = 1+site->binary; !site->tagged && i <= site->keep; i++)
-		if((r[i]&NvTagmask) != NvTagint)
-			return 0;
-	memmove(snapshot+1, r+1, site->keep*sizeof *r);
-	snapshot[Regs] = 0;
-	snapshot[0] = (budget+1)*NvWorkunit - 1 - e->work.count;
-	left = ((uvlong(*)(NvTerm*))site->text)(snapshot);
-	shortgrant = left > snapshot[0];
-	if(shortgrant)
-		left = ~left;
-	/* With no completed work, fall through to dispatch. Even repeated
-	 * one-reduction grants must advance the interrupted iteration. */
-	if(left == snapshot[0])
-		return 0;
-	if(snapshot[Regs]){
-		*resume = snapshot[Regs]-1;
-		for(i = 1; i < Regs; i++)
-			if(snapshot[Regs+1] & (1<<i))
-				r[i] = snapshot[i];
-	}else
-		memmove(r+1, snapshot+1, site->keep*sizeof *r);
-	work = e->work.count + snapshot[0]-left;
-	e->work.count = work%NvWorkunit;
-	cost = work/NvWorkunit;
-	/* Only scheduled executions can trade the unused tail of a slice
-	 * for a fresh grant. Standalone callers retain exact stepping. */
-	if(shortgrant && e->sched != nil){
-		e->loopresume = (in-f->insn)+1;
-		pauses++;
-	}
-	if(retry)
+	cost = execute(site, e, f, in, r, budget, resume, e->nframe > 1);
+	if(retry && cost)
 		resumes++;
-	batches++;
-	reductions += cost;
+	if(entering == 1 && cost)
+		entries++;
+	if(entering == 2 && cost)
+		tails++;
+	return cost;
+}
+
+/* A verified register call starts just beyond the unpack prologue.
+ * Never skip an initialization between that entry and a loop header. */
+NvInsn*
+nvloopentry(NvExec *e, NvFunc *f, int arity)
+{
+	LoopSite *site;
+	NvInsn *in;
+	int pc;
+
+	if(sites == nil || module != e->module || arity < 1 || arity >= Regs)
+		return nil;
+	site = &sites[f-module->func];
+	if(site->entry == 0){
+		site->entry = -1;
+		for(pc = arity+1; pc < f->ninsn; pc++){
+			in = f->insn+pc;
+			if(in->op == Orecur && in->a == arity+1 && in->b == arity){
+				site->entry = pc+1;
+				break;
+			}
+		}
+	}
+	if(site->entry < 0)
+		return nil;
+	in = f->insn+site->entry-1;
+	if(in->b != arity || nvloopready(e, f, in))
+		return nil;
+	return in;
+}
+
+/* A tail call leaves the argument tuple in R0 until its first recur.
+ * Only enter a previously compiled loop with an exact unpack prologue
+ * and no partial-prefix checkpoint. Then any positive non-return charge
+ * includes at least one complete recur, which discards that tuple. */
+NvInsn*
+nvlooptail(NvExec *e, NvFunc *f, NvTerm arg, uvlong budget)
+{
+	LoopSite *site;
+	NvInsn *v;
+	int n, i;
+
+	if(!eligible(e, budget))
+		return nil;
+	site = &sites[f-module->func];
+	if(site->text == nil || site->unpack < 0)
+		return nil;
+	n = site->keep;
+	if(!site->unpack){
+		site->unpack = -1;
+		v = f->insn;
+		if(site->pc != n+1 || n+1 >= f->ninsn ||
+		   v[0].op != Otestarity || v[0].a != 0 || v[0].b != n)
+			return nil;
+		for(i = 1; i <= n; i++)
+			if(v[i].op != Ogetelem || v[i].a != i || v[i].b != 0 || v[i].c != i-1)
+				return nil;
+		site->unpack = n;
+	}
+	if(budget <= n+1 || !NvBoxed(arg) || NvBoxptr(arg)[0] != NvHdr(Btuple,n))
+		return nil;
+	return nvloopentry(e, f, n);
+}
+
+/* The frame already holds the real result. Compile a single hot
+ * return PC per caller, ending at its next recur. A failed check or a
+ * short grant leaves that frame intact at the original return PC. */
+uvlong
+nvloopafter(NvExec *e, NvFunc *f, NvTerm *r, int pc, int dst, uvlong budget, int *resume)
+{
+	LoopSite *site;
+	NvInsn *in;
+	uvlong cost;
+	int i;
+
+	*resume = pc;
+	if(posts == nil || !eligible(e, budget) || pc <= 0 || pc >= f->ninsn ||
+	   f->insn[pc-1].op != Ocallregs || f->insn[pc-1].a != dst || dst <= 0)
+		return 0;
+	site = &posts[f-module->func];
+	if(!site->post){
+		if(site->hits >= Hot || ++site->hits < Hot || published >= Maxsites)
+			return 0;
+		site->post = pc;
+		for(i = pc; i < f->ninsn && i-pc < 64; i++){
+			in = f->insn+i;
+			if(in->op == Orecur && in->a < pc && in->b > 0 && in->b < Regs){
+				site->entry = i+1;
+				site->pc = in->a;
+				site->keep = in->b;
+				site->tagged = 1;
+				compile(site, f, nil);
+				break;
+			}
+		}
+	}
+	if(site->text == nil || site->post != pc)
+		return 0;
+	for(i = 1; i <= site->keep; i++)
+		if(r[i] == NvNil)
+			return 0;
+	in = f->insn+site->entry-1;
+	cost = execute(site, e, f, in, r, budget, resume, 0);
+	if(cost == 0)
+		return 0;
+	continued++;
+	*resume = in->a;
+	r[0] = NvNil;
+	memset(r+1+in->b, 0, (f->nreg-1-in->b)*sizeof *r);
+	/* Stay in generated code at the new header. No recursive C calls,
+	 * even when the parent itself has a compiled return. */
+	site = &sites[f-module->func];
+	if(cost < budget && site->text && !nvloopready(e, f, in))
+		cost += execute(site, e, f, in, r, budget-cost, resume, 0);
 	return cost;
 }
 

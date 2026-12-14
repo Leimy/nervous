@@ -896,11 +896,50 @@ countedrun(NvFunc *f, NvTerm *r, uvlong budget)
 	return (i-first)*l->cost;
 }
 
+#ifdef NVAVLJIT
+/* Use the real caller frame. It may have moved since the call, and
+ * the current callee may have replaced itself with a tail call. */
+static uvlong
+afterreturn(NvExec *e, int dst, uvlong budget)
+{
+	int resume;
+	uvlong used;
+
+	used = nvloopafter(e, curfunc(e), curregs(e), curpc(e), dst, budget, &resume);
+	if(used)
+		setpc(e, resume);
+	return used;
+}
+
+/* A compiled return has charged Oreturn, but only the executor pops
+ * the frame. A negative resume tells the caller to drop its old window. */
+static uvlong
+loopstep(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resume, int entering)
+{
+	uvlong used;
+	ulong caller;
+	int dst;
+
+	used = nvlooprun(e, f, in, r, budget, resume, entering);
+	if(*resume < 0){
+		caller = e->stack[e->fp+NvFramecaller];
+		dst = e->stack[e->fp+NvFramedst];
+		e->stack[caller+NvFramehdr+dst] = r[1];
+		e->sp = e->fp;
+		e->fp = caller;
+		e->nframe--;
+		used += afterreturn(e, dst, budget-used);
+	}
+	return used;
+}
+#endif
+
 /*
  * At a backedge, execute nonallocating instructions in this frame
  * with one local PC. Stop before the first instruction needing the general
- * executor. No frame change, allocation, traversal, or host call is allowed
- * here. Every completed instruction still consumes its ordinary reduction.
+ * executor. An optional compiled backedge can allocate or pop a frame,
+ * in which case a pop ends this dispatch immediately. Every completed
+ * instruction still consumes its ordinary reduction.
  */
 static uvlong
 smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
@@ -1058,7 +1097,9 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 			{
 				int resume;
 
-				used += nvlooprun(e, f, in, r, budget-used-1, &resume);
+				used += loopstep(e, f, in, r, budget-used-1, &resume, 0);
+				if(resume < 0)
+					return used+1; /* include the entering recur */
 				in = f->insn + resume;
 				if(e->loopresume){
 					used++; /* the recur that entered the batch */
@@ -1278,7 +1319,25 @@ run(NvExec *e, uvlong quantum, uvlong used)
 			if(rc < 0) return fault(e, e->heap.exhausted ? "system_limit" : "out_of_memory");
 			e->stack[callerfp+NvFramepc] = pc+1;
 			e->nframe++;
-			if(insn->op == Ocallregs) goto framechanged;
+			if(insn->op == Ocallregs){
+#ifdef NVAVLJIT
+				NvInsn *entry;
+				int resume;
+				uvlong charge;
+
+				entry = nvloopentry(e, curfunc(e), insn->d);
+				if(entry != nil && used < quantum){
+					charge = loopstep(e, curfunc(e), entry, curregs(e), quantum-used, &resume, 1);
+					if(resume >= 0)
+						setpc(e, resume);
+					used += charge;
+					e->reductions += charge;
+					if(e->loopresume)
+						return NvYield;
+				}
+#endif
+				goto framechanged;
+			}
 			break;
 		case Orecur:
 			/* Retain the next iteration's arguments and any immediate loop constants. */
@@ -1297,12 +1356,15 @@ run(NvExec *e, uvlong quantum, uvlong used)
 					e->reductions += charge;
 					goto framechanged;
 				}
-				charge = nvlooprun(e, func, insn, regs, quantum-used, &resume);
-				setpc(e, resume);
+				charge = loopstep(e, func, insn, regs, quantum-used, &resume, 0);
+				if(resume >= 0)
+					setpc(e, resume);
 				used += charge;
 				e->reductions += charge;
 				if(e->loopresume)
 					return NvYield;
+				if(resume < 0)
+					goto framechanged;
 			}
 #endif
 		fastdispatch:
@@ -1334,6 +1396,32 @@ run(NvExec *e, uvlong quantum, uvlong used)
 			for(j = 0; j < target->nreg; j++)
 				r[j] = NvNil;
 			r[0] = arg;
+#ifdef NVAVLJIT
+			{
+				NvInsn *entry;
+				int resume, n;
+				uvlong charge;
+
+				entry = nvlooptail(e, target, arg, quantum-used);
+				if(entry != nil){
+					n = entry->b;
+					memmove(r+1, NvBoxptr(arg)+1, n*sizeof *r);
+					used += n+1;
+					e->reductions += n+1;
+					charge = loopstep(e, target, entry, r, quantum-used, &resume, 2);
+					if(resume >= 0){
+						if(charge)
+							r[0] = NvNil;
+						setpc(e, resume);
+					}
+					used += charge;
+					e->reductions += charge;
+					if(e->loopresume)
+						return NvYield;
+					goto framechanged;
+				}
+			}
+#endif
 			break;
 		case Oreturn:
 			callerfp = (ulong)e->stack[e->fp+NvFramecaller];
@@ -1351,6 +1439,17 @@ run(NvExec *e, uvlong quantum, uvlong used)
 			e->sp = e->fp;
 			e->fp = callerfp;
 			e->nframe--;
+#ifdef NVAVLJIT
+			{
+				uvlong charge;
+
+				charge = afterreturn(e, dstreg, quantum-used);
+				used += charge;
+				e->reductions += charge;
+				if(e->loopresume)
+					return NvYield;
+			}
+#endif
 		framechanged:
 			/* Stack growth or a pop invalidates the previous register window. */
 			func = curfunc(e);
@@ -1724,8 +1823,9 @@ nvexecrun(NvExec *e, uvlong quantum)
 		pc = e->loopresume-1;
 		if(pc >= 0 && pc < f->ninsn && f->insn[pc].op == Orecur &&
 		   f->insn[pc].a == curpc(e)){
-			executed = nvlooprun(e, f, f->insn+pc, curregs(e), quantum, &resume);
-			setpc(e, resume);
+			executed = loopstep(e, f, f->insn+pc, curregs(e), quantum, &resume, 0);
+			if(resume >= 0)
+				setpc(e, resume);
 			e->reductions += executed;
 			if(e->loopresume)
 				return NvYield;

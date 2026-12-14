@@ -21,12 +21,29 @@ fn compare {
 		awk '/^stats: dispatches /{print $5; n++} END{if(n!=1)exit 1}' $work/$mode.stats >$work/$mode.cost || fail cost
 		cmp $work/stock.cost $work/$mode.cost || fail accounting $entry $mode
 		if(~ $objtype arm64 amd64 && ! ~ $mode stock){
+			native=0
+			if(~ $mode on && ~ $p 1 && ~ $"* '' '-o 1')native=1
 			want='0 batches, 0 reductions'
-			if(~ $mode on && ~ $p 1 && ~ $#* 0 && ! ~ $entry boxed)
+			if(~ $native 1 && ! ~ $entry boxed)
 				want='[1-9][0-9]* batches, [1-9][0-9]* reductions'
 			grep -s '^stats: loop JIT .*sites, '^$want^'$' $work/$mode.stats || fail activity $entry $mode
-			if(~ $entry grid_fair point_fair main && ~ $mode on){
-				if(~ $p 1 && ~ $#* 0)
+			if(~ $entry main && ~ $native 1)
+				grep -s '^stats: JIT tail [1-9][0-9]* entered' $work/on.stats || fail sonar-tail
+			if(~ $entry arm_fair && ~ $native 1)
+				grep -s '^stats: JIT matches [1-9][0-9]* call exits, [1-9][0-9]* after another arm' $work/on.stats || fail arms
+			if(~ $entry through_fair){
+				if(~ $native 1)
+					awk '/^stats: JIT frames / && $4>0 && $6>0 && $8>0 {ok=1} END{exit !ok}' $work/on.stats || fail frames
+				if not
+					grep -s '^stats: loop JIT 0 sites,' $work/$mode.stats || fail frame-bypass
+			}
+			if(~ $entry heap_fair){
+				heap=0
+				if(~ $native 1)heap='[1-9][0-9]*'
+				grep -s '^stats: JIT heap '^$heap^' words committed$' $work/$mode.stats || fail heap $mode
+			}
+			if(~ $entry heap_fair grid_fair point_fair main && ~ $mode on){
+				if(~ $native 1)
 					awk '/^stats: JIT slices / && $4>0 && $4==$6 {ok=1} END{exit !ok}' $work/on.stats || fail resume $entry
 				if not if(~ $p 1)
 					grep -s '^stats: JIT slices 0 paused, 0 resumed' $work/on.stats || fail stress $entry
@@ -43,17 +60,32 @@ compare fair 15000
 compare calls 321600
 compare call_fair 482400
 compare point_fair 25005000
+compare heap_fair 5000
+compare through_fair 64
 compare grid_fair 256
+compare arm_fair 256
+compare arm_fair 256 -o 1
+compare arm_fair 256 -G
+compare arm_fair 256 -H 100000
 compare boundary 12416
 compare widen 2305843009213694051
 compare boxed 2305843009213694152
+compare through_fair 64 -o 1
+compare through_fair 64 -G
+compare through_fair 64 -H 100000
+compare heap_fair 5000 -o 1
+compare heap_fair 5000 -H 100000
+compare singleton '[${''ok, 1}]' -G
 compare arithmetic 200010000 -G
 compare calls 321600 -G
 compare point_fair 25005000 -G
 compare grid_fair 256 -G
 p=2
+compare arm_fair 256
 compare grid_fair 256
 compare point_fair 25005000
+compare heap_fair 5000
+compare through_fair 64
 compare scan 15000
 compare calls 321600
 ./nervous -c bench/sonar-list.nv >$work/sonar.nvb || fail sonar-compile
@@ -73,11 +105,21 @@ $CC -FTVw -o $work/loop.$O lib/loopjit.c &&
 $LD -o $work/grants $work/^(grants exec avl loop arch)^.$O lib/^(bcread bytecode gc value verify vm)^.$O || fail oracle-build
 nervous_loopjit=1 $work/grants $work/loops.nvb slices done >[2]$work/grants.stats || fail slices
 grep -s '^stats: JIT slices .* [1-9][0-9]* resumed' $work/grants.stats || fail no-resume
-for(entry in swap_probe product_probe scan_probe boundary widen bad_index nested nested_fault nested_rows tagged allocate bad_field binary_slot wide_probe grid_probe grid_column grid_short choice_probe choice_boxed choice_fault){
+for(entry in swap_probe product_probe scan_probe boundary widen bad_index nested nested_fault nested_rows tagged allocate singleton broken_tail bad_field binary_slot wide_probe grid_probe grid_column grid_short choice_probe choice_boxed choice_fault through_call through_tail through_fault grid_arms grid_other grid_truncated){
 	stop=done
-	if(~ $entry bad_index nested_fault bad_field grid_short choice_fault)stop=fault
+	if(~ $entry bad_index nested_fault broken_tail bad_field grid_short choice_fault through_fault grid_truncated)stop=fault
 	nervous_loopjit=1 $work/grants $work/loops.nvb $entry $stop >[2]$work/grants.stats || fail oracle $entry
 	grep -s '^stats: loop JIT .*sites, [1-9][0-9]* batches,' $work/grants.stats || fail oracle-activity $entry
+	if(~ $entry grid_arms grid_other grid_truncated)
+		grep -s '^stats: JIT matches [1-9][0-9]* call exits, [1-9][0-9]* after another arm' $work/grants.stats || fail arm-exit $entry
+	if(~ $entry through_call through_fault)
+		awk '/^stats: JIT frames / && $4>0 && $6>0 {ok=1} END{exit !ok}' $work/grants.stats || fail frame-entry $entry
+	if(~ $entry through_call through_tail)
+		grep -s '^stats: JIT frames .* [1-9][0-9]* continued$' $work/grants.stats || fail continuation $entry
+	if(~ $entry through_tail)
+		grep -s '^stats: JIT tail [1-9][0-9]* entered' $work/grants.stats || fail tail-entry
+	if(~ $entry through_call allocate singleton broken_tail)
+		grep -s '^stats: JIT heap [1-9][0-9]* words committed$' $work/grants.stats || fail no-heap $entry
 	if(~ $entry grid_probe grid_column grid_short)
 		grep -s '^stats: JIT code [1-9][0-9]* grid reads,' $work/grants.stats || fail grid $entry
 	if(~ $entry wide_probe)

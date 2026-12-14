@@ -24,11 +24,13 @@ $bin -L $root/lib -r $root/tests/puzzles/grid-lookup.nv main >$tmp/out &&
     cmp $tmp/want $tmp/out || exit grid-lookup-source
 $bin -X $tmp/grid-lookup.nvb main >$tmp/out &&
     cmp $tmp/want $tmp/out || exit grid-lookup-bytecode
+$bin -L $root/lib -c $root/tests/puzzles/helpers.nv >$tmp/helpers.nvb &&
+    $bin -X $tmp/helpers.nvb main >$tmp/out && cmp $tmp/want $tmp/out || exit helpers-bytecode
 echo ok - both byte grid lookups, unsigned bytes, row maps, bounds and short backing binaries
 # Fill exactly 64 chunks, then split a CRLF across the next read boundary.
 awk 'BEGIN{for(i=0;i<64;i++)for(j=0;j<256;j++)printf "%c",65+i%26; printf "\n"; for(j=0;j<254;j++)printf "x"; printf "\r\ntail"}' >$tmp/buffered.in
 $bin -L $root/lib -c $root/tests/puzzles/buffered.nv >$tmp/buffered.nvb || exit buffer-compile
-for(entry in main invalid_chains){
+for(entry in main cursor invalid_chains){
     $bin -L $root/lib -r $root/tests/puzzles/buffered.nv $entry >$tmp/out &&
         cmp $tmp/want $tmp/out || exit buffer-source
     $bin -X $tmp/buffered.nvb $entry >$tmp/out &&
@@ -38,6 +40,15 @@ $bin -I -L $root/lib -r $root/tests/puzzles/buffered.nv long <$tmp/buffered.in >
     cmp $tmp/want $tmp/out || exit buffer-long-source
 $bin -I -X $tmp/buffered.nvb long <$tmp/buffered.in >$tmp/out &&
     cmp $tmp/want $tmp/out || exit buffer-long-bytecode
+awk 'BEGIN{for(i=0;i<17;i++){for(j=0;j<255;j++)printf "%c",65+i; if(i<15)printf "\n"; if(i==15)printf "\r\n"}}' >$tmp/rectangle.in
+awk 'BEGIN{for(i=0;i<4096;i++)printf "x"; for(i=0;i<4096;i++)printf "y"; printf "z\n"; for(i=0;i<8192;i++)printf "a"; print "b"}' >$tmp/wide_grid.in
+for(entry in rectangle wide_grid){
+    $bin -I -L $root/lib -r $root/tests/puzzles/buffered.nv $entry <$tmp/$entry^.in >$tmp/out &&
+        cmp $tmp/want $tmp/out || exit grid-bulk-source
+    $bin -I -X $tmp/buffered.nvb $entry <$tmp/$entry^.in >$tmp/out &&
+        cmp $tmp/want $tmp/out || exit grid-bulk-bytecode
+}
+echo ok - bulk grid cursor, 4 KiB CRLF boundary, 8193-byte rows and unterminated last row
 echo ok - pull-based reader, owner exit during read, sticky EOF and errors, 16 KiB line
 # ID n occurs n times. The top three multiply to 24, the bottom three to 6.
 awk 'BEGIN{for(n=1;n<=4;n++)for(i=0;i<n;i++)print n}' >$tmp/dusty.in

@@ -40,8 +40,8 @@ the entry guards. Both source and saved modules undergo ordinary verification.
 
 After 64 eligible recurrences in a function, the compiler follows forward
 branches from the observed header. It emits native code for supported paths
-back to that header. The current limits are one recurrence site and one register-call
-site per function, sixteen total loop sites per run and fewer than
+back to that header. The current limits are one recurrence, one inlined call chain and
+one caller continuation per function, sixteen total loop sites per run and fewer than
 1,024 internal operations per loop. Generated code fits in 4 KiB on ARM64
 and under 16 KiB on AMD64. Oversized sites stay interpreted.
 Registers 1 through 15 can carry tagged values, including lists, tuples and
@@ -74,6 +74,14 @@ go through ordinary execution. Try both entries on a Forest input.
 for(entry in main part2)
     nervous_loopjit=1 ./nervous-jit -s -p 1 -I -X /tmp/forest.nvb $entry <input
 ```
+
+For a checked flat read, successive matching arms that unpack the same
+`${'ok, byte}` can reuse the byte. A supported arm can reach an ordinary
+call without repeating the lookup. The JIT restores the complete caller
+before the executor dispatches that call. `stats: JIT matches` counts
+these exits and the subset that traversed more than one arm. A call
+that still needs to grow the stack, collect or raise a fault follows
+normal VM rules. See the [Forest comparison](../../bench/runs/jit-match/README.md).
 
 ## Resuming a scheduled loop
 
@@ -126,6 +134,62 @@ limits and multiple schedulers bypass this compiler.
 
 [Implementation and measurements](../../milestones/35-arm64-loop-jit.md)
 
+## Register calls with ordinary VM frames
+
+The one-scheduler `nervous_loopjit=1` setting also covers hot calls that
+cannot be fully inlined. Try the following from the project root.
+
+```rc
+nervous_loopjit=1 ./nervous-jit -p 1 -s -L lib -r tests/jit/loops.nv through_fair
+```
+
+The answer is 64. The three `stats: JIT frames` counts measure different
+events. **Entered** counts register-call entries that immediately commit
+native work. **Returned** counts actual return instructions executed by
+a compiled loop, including after a yield. **Continued** counts compiled
+caller continuations that reach their own recur after a return. An
+interpreted child can also feed a compiled continuation. These counts
+can differ. The older JIT calls line measures the separate inlining path.
+
+A tail call can also enter an already compiled loop when the bytecode
+unpacks precisely its argument tuple and the loop has no partial-prefix
+checkpoint. The executor charges the unpack instructions and preserves
+the tuple until the first completed recurrence. The separate
+`stats: JIT tail` counter counts productive tail entries. To exercise
+this route run the Sonar command above.
+
+The executor still pushes and pops ordinary VM frames. The callee can
+start directly in generated code only when its loop header is exactly
+the verified register-call entry. The compiler considers one return PC
+per caller, looking ahead at most 64 instructions for a recurrence.
+It can use the retained registers and the real returned term. A use of
+any unavailable temporary rejects that path. Unsupported continuations
+and short grants leave control at the return PC. Root results still use
+the normal copy and limit checks. See the [measurements](../../bench/runs/jit-frames/README.md).
+
+## Tuple and list allocation
+
+The same `nervous_loopjit=1` switch enables native constructors. Run this
+on a supported kernel after `mk jit`:
+
+```rc
+nervous_loopjit=1 ./nervous-jit -p 1 -s -L lib -r tests/jit/loops.nv heap_fair
+```
+
+The result is 5000. Look for a positive count on the `stats: JIT heap`
+line. This counts committed words, including headers, across all actors.
+It excludes speculative writes, interpreted allocation and collections.
+A nonzero loop count with zero heap words can be normal for a scan.
+
+A standalone loop can construct tuples of up to 15 fields, empty lists
+and cons cells on a straight path to its own recur. The path must fit
+the register and code limits. Generated code cannot grow the heap.
+A room check includes the pressure from adopted messages. The executor
+publishes the new heap position only for completed iterations and reloads
+it after any yield or GC. A short grant, invalid tail or insufficient
+room leaves the last complete checkpoint intact. Forced GC and explicit
+heap limits still select ordinary dispatch. See [M36](../../milestones/36-native-allocation.md).
+
 ## AVL lookup eligibility
 
 The regular build and install produce the standard interpreter. On ARM64 and AMD64 the separate `nervous-jit` executable requires all of the following before it publishes an AVL walk:
@@ -151,11 +215,11 @@ The ARM64 encoder maps registers directly to X0 through X17. On AMD64,
 keeps R1 through R9, the snapshot, fuel and scratch in registers. R10
 through R15 use six private stack slots, separate from the compiler's
 snapshot spills. The spill statistic counts only the latter. Neither
-backend calls out or allocates while the leaf has live terms.
+backend calls out or runs a collector while the leaf has live terms.
 AMD64 branches use byte offsets resolved after emission. Literal loads
 and moves must preserve comparison flags until a conditional branch.
 
-[Matched ARM64 and AMD64 measurements](../../bench/runs/jit-backends/README.md)
+[Matched ARM64 and AMD64 measurements](../../bench/runs/jit-backends/README.md) · [M36 checks and Forest on AMD64](../../bench/runs/m36-amd64/README.md)
 
 The loop checks also compare full live frames and pending charges against
 the interpreter at twelve grant sizes and all eight starting work remainders.

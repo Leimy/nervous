@@ -1,0 +1,40 @@
+#!/bin/rc
+rfork e
+if(! ~ $#* 1 || ! ~ $1 /*)exit usage
+d=$1
+test -f $d/input || exit fixture
+mkdir $d/control && mkdir $d/control/lib && cp lib/*.nv $d/control/lib/ &&
+patch -d $d/control -p 0 <bench/runs/grid-bulk/control.patch || exit control
+nervous_avljit=0
+nervous_loopjit=1
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+./nervous -L $d/control/lib -c examples/foggy_forest.nv >$d/before.nvb &&
+./nervous -L lib -c examples/foggy_forest.nv >$d/after.nvb || exit compile
+mkdir $d/timing && tar cf $d/timing/tree.tar cmd lib tools include mkfile &&
+cd $d/timing && tar xf tree.tar && rm tree.tar && mk clean || exit scratch
+# Same launcher for both modules. Time includes startup of the JIT sites.
+awk '/state = nvmachinerun/{print " start = nsec();"} {print} /state = nvmachinerun/{print " fprint(2, \"elapsed %lld\\n\", nsec()-start);"}' cmd/nervous/main.c >timer.c &&
+cp timer.c cmd/nervous/main.c && mk jit || exit build
+fn trial {
+ expect=327
+ if(~ $job part2)expect=1242
+ ./nervous-jit -p 1 -I -s -X ../$1^.nvb $job <../input >answer >[2]stats || exit run
+ echo $expect >want
+ cmp answer want || exit answer
+ row=`{awk '/^elapsed /{ns=$2} /^stats: loop JIT /{native=$8} /^stats: dispatches /{total=$5; dispatch=$3+0}
+ /^stats: JIT matches /{arms=$7} /^stats: messages /{msgs=$3} /^stats: processes /{procs=$3}
+ /^stats: sched 0:/{for(i=1;i<NF;i++)if($i=="sleeps")sleepcount=$(i+1)}
+ /^stats: JIT slices /{pause=$4;resume=$6} /^stats: GC /{gc=$3}
+ END{if(ns>0 && total>0 && native>0 && pause==resume && procs>0)print ns,total,native,dispatch,gc,procs,msgs,sleepcount,arms+0}' stats}
+ ~ $#row 9 || exit counters
+ echo $round $job $1 $row >>trials
+}
+for(round in `{seq 0 32}){
+ order=(before after)
+ if(~ `{echo $round | awk '{print $1%2}'} 1) order=(after before)
+ for(job in main part2) for(mode in $order) trial $mode || exit timing
+}
+wc trials
+tail -4 trials

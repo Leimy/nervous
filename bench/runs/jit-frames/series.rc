@@ -1,0 +1,54 @@
+#!/bin/rc
+rfork e
+nervous_avljit=0
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+if(! ~ $#* 2)exit usage
+if(! ~ $1 /*)exit absolute-path
+d=$1
+old=$2
+files=(lib/exec.c lib/loopjit.c include/nvavljit.h)
+for(f in $files) test -f $old/$f || exit old-source
+nervous_loopjit=1
+for(f in input forest.nvb sonar.nvb loops.nvb)
+	test -f $d/$f || exit fixture
+mkdir $d/timing && @{cd $old && tar cf $d/timing/old.tar $files} && tar cf $d/timing/src.tar cmd include lib tools mkfile &&
+cd $d/timing && tar xf src.tar && rm src.tar && mk clean || exit scratch
+awk '/state = nvmachinerun/{print " start = nsec();"} {print} /state = nvmachinerun/{print " fprint(2, \"elapsed %lld\\n\", nsec()-start);"}' cmd/nervous/main.c >timer.c &&
+cp timer.c cmd/nervous/main.c &&
+mk jit && mv nervous-jit after &&
+tar xf old.tar && mk jit && mv nervous-jit before || exit build
+fn trial {
+	bin=./^$1
+	switch($job){
+	case main part2
+		expect=327
+		if(~ $job part2)expect=1242
+		$bin -p 1 -s -I -X ../forest.nvb $job <../input >ans >[2]stats || exit forest
+	case heap_fair point_fair through_fair
+		expect=5000
+		if(~ $job through_fair)expect=64
+		if(~ $job point_fair)expect=25005000
+		$bin -p 1 -s -X ../loops.nvb $job >ans >[2]stats || exit allocation
+	case sonar
+		expect='${262144, 264192}'
+		$bin -p 1 -s -X ../sonar.nvb main >ans >[2]stats || exit sonar
+	}
+	echo $expect >want
+	cmp ans want || exit answer
+	row=`{awk '/^elapsed /{ns=$2} /^stats: loop JIT /{sites=$4; batches=$6; red=$8} /^stats: JIT slices /{paused=$4; resumed=$6} /^stats: dispatches /{dispatch=$3;total=$5} /^stats: JIT frames /{enter=$4; ret=$6; cont=$8} /^stats: JIT tail /{tail=$4} /^stats: JIT heap /{heap=$4} /^stats: GC /{gc=$3} END{gsub(/,/,"",dispatch); if(ns>0)print ns,dispatch,total,gc,sites,batches,red,paused+0,resumed+0,heap+0,enter+0,ret+0,cont+0,tail+0}' stats}
+	~ $#row 14 || exit counters
+	echo $round $job $1 $row >>trials
+}
+for(round in `{seq 0 24}){
+	order=(before after)
+	if(~ `{echo $round | awk '{print $1%2}'} 1)order=(after before)
+	for(job in main part2 sonar heap_fair point_fair through_fair) for(mode in $order) trial $mode || exit trial
+}
+awk '{if(!total[$2])total[$2]=$6
+	if(total[$2]!=$6 || $11!=$12)bad=1
+	if($3=="after" && ($2=="main" || $2=="part2" || $2=="through_fair") && (!$14 || !$15 || !$16 || !$13))bad=1
+	if($3=="after" && $2=="sonar" && (!$16 || !$17))bad=1
+} END{if(NR!=300 || bad)exit 1}' trials || exit activity
+wc trials

@@ -1,4 +1,5 @@
 import lines;
+import bytegrid;
 
 // Count refills and keep accepting probes even after EOF.
 fn device(chunks, reads) {
@@ -33,6 +34,40 @@ fn owner(input, parent) {
     receive { 'stop => 'ok }
 }
 fn waiting(reader) { ${'error, 'closed} = lines.readline(reader); 'ok }
+
+fn cursor() {
+    d = spawn device(["ab\ncd"], 0);
+    ${'ok, "ab", rest} = lines.next(lines.reader(d));
+    ${'ok, "cd", last} = lines.next(rest);
+    'eof = lines.next(last);
+    2 = count(d);
+    d ! 'stop;
+    'ok
+}
+
+// A CR at offset 4095 and LF at 4096 belong to the same terminator.
+fn rectangle(input) {
+    ${'ok, grid} = bytegrid.read(input);
+    255 = bytegrid.width(grid);
+    17 = bytegrid.height(grid);
+    ${'ok, $A} = bytegrid.get(grid, 0, 0);
+    ${'ok, $P} = bytegrid.get(grid, 254, 15);
+    ${'ok, $Q} = bytegrid.get(grid, 254, 16);
+    'ok
+}
+
+// Both rows span three chunks. Verify the join order and untouched bytes.
+fn wide_grid(input) {
+    ${'ok, grid} = bytegrid.read(input);
+    8193 = bytegrid.width(grid);
+    2 = bytegrid.height(grid);
+    ${'ok, $x} = bytegrid.get(grid, 4095, 0);
+    ${'ok, $y} = bytegrid.get(grid, 4096, 0);
+    ${'ok, $z} = bytegrid.get(grid, 8192, 0);
+    ${'ok, $a} = bytegrid.get(grid, 0, 1);
+    ${'ok, $b} = bytegrid.get(grid, 8192, 1);
+    'ok
+}
 
 fn main() {
     d = spawn device(["one\r", "\n\npar", "t\nsecond\ntail"], 0);
