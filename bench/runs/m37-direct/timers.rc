@@ -1,0 +1,21 @@
+#!/bin/rc
+rfork e
+if(! ~ $objtype arm64)exit architecture
+for(t in base tree){
+	@{
+		cd $t || exit source
+		patch -p 0 <../timer.patch || exit timer
+		if(~ $t base)echo 'static uvlong linkedruns;' >>lib/loopjit.c
+		echo '
+void
+linkstats(void)
+{
+	fprint(2," %d %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud\n",
+		published, reductions, builtwords, pauses, resumes, entries,
+		returned, continued, rematches, batches, linkedruns);
+	reductions=builtwords=pauses=resumes=entries=returned=continued=rematches=batches=linkedruns=0;
+}' >>lib/loopjit.c
+		mk jit >../timer.$t >[2=1] || {tail -10 ../timer.$t;exit build}
+		mv nervous-jit ../timed-$t || exit name
+	} || exit build
+}

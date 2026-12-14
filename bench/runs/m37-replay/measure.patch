@@ -1,0 +1,312 @@
+--- lib/loopjit.c
++++ lib/loopjit.c
+@@ -73,7 +73,17 @@
+ static CallSite *calls;
+ static int published, direct;
+ static int nestedgrid;
+-static uvlong linkedruns, nestedruns, retries;
++static uvlong linkedruns, nestedruns;
++extern uvlong retries;
++enum { Maxevents = 4096 };
++typedef struct Event Event;
++struct Event {
++	uvlong grant, end, attempts, commits, pc, room;
++};
++static Event tape[Maxevents], logbuf[Maxevents];
++static int ntape, nevent, predict, nskip;
++static uvlong wasted, partial, fresh, refusals, committed;
++
+ static uvlong completed, suspended, nested;
+ static uvlong batches, reductions, pauses, resumes, builtwords;
+ static int grids, spills, reloads;
+@@ -1141,7 +1151,7 @@
+  * belong to this invocation only. There is no stack adjustment or C call. */
+ enum {
+ 	Savefuel=Slots+NvMaxreg, Savebase, Savelink, Commits, Child,
+-	Childregs=32, Helper=Child+Slots+Childregs, Attempts, Snapwords,
++	Childregs=32, Helper=Child+Slots+Childregs, Attempts, Skip, Early, Remaining, Snapwords,
+ 	/* A rejected nested attempt can replay at most this much work. */
+ 	Maxchild=1000*NvWorkunit,
+ 	Jcallleaf=210,
+@@ -1183,8 +1193,9 @@
+ 	LoopSite *child;
+ 	Path post;
+ 	JitOp *op;
+-	int fn, i, r, first, undo, n, before, need, grid;
++	int fn, i, r, first, undo, n, before, need, grid, cancel;
+ 	grid = p->pair != 0;
++	cancel = -1;
+ 
+ 	if(!direct || c->chain || site->post || !site->tagged || site->binary ||
+ 	   (grid && !nestedgrid) || p->words || p->lost || p->fuel>4095 ||
+@@ -1248,6 +1259,17 @@
+ 		emit(c,Jload,17,0,Attempts);
+ 		emit(c,Jaddi,17,17,1);
+ 		emit(c,Jstore,17,0,Attempts);
++		/* Diagnostic only. Every generated attempt pays the same
++		 * comparison. Only skip a known failed final attempt. */
++		emit(c,Jload,1,0,Skip);
++		emit(c,Jcmp,17,1,0);
++		branch(c,Ne,c->n+6);
++		emit(c,Jload,16,0,Savefuel);
++		emit(c,Jload,1,0,Early);
++		emit(c,Jcmpi,1,0,0);
++		branch(c,Ne,ShortGrant);
++		cancel=c->n;
++		jump(c,Done);
+ 		literal(c,17,Maxchild);
+ 		emit(c,Jcmp,16,17,0);
+ 		branch(c,Lo,c->n+2);
+@@ -1275,6 +1297,8 @@
+ 	emit(c,Jload,19,0,Savebase);
+ 	/* Only a charged return sets the child marker to one. A short
+ 	 * grid child may yield at an earlier completed parent backedge. */
++	if(grid)
++		emit(c,Jstore,16,0,Remaining);
+ 	emit(c,Jload,17,0,Child+Regs);
+ 	emit(c,Jcmpi,17,1,0);
+ 	n = c->n;
+@@ -1291,6 +1315,8 @@
+ 		branch(c,Lo,ShortGrant);
+ 	}
+ 	undo = c->n;
++	if(cancel>=0 && cancel<Maxops)
++		c->code[cancel].d = undo;
+ 	emit(c,Jload,16,0,Savefuel);
+ 	if(grid){
+ 		/* Reconstruct the pre-call match from the last charged header.
+@@ -1755,7 +1781,12 @@
+ 		snapshot[Commits] = 0;
+ 	if(site->helper){
+ 		snapshot[Helper] = (uintptr)gridtarget(site,e);
++		Event *t;
++		if(nevent>=Maxevents)sysfatal("trace full");
++		t=tape+nevent;
+ 		snapshot[Attempts] = 0;
++		snapshot[Skip] = predict && t->attempts>t->commits ? t->attempts : 0;
++		snapshot[Early] = t->end>t->grant;
+ 	}
+ 	snapshot[Result] = site->post ? r[f->insn[site->post-1].a] : canreturn;
+ 	/* Account for adopted fragments as prepare() does. No raw pointer
+@@ -1780,6 +1811,26 @@
+ 	if(site->linked)
+ 		linkedruns += snapshot[Commits];
+ 	if(site->helper){
++		Event *v;
++		uvlong rem;
++		v=logbuf+nevent++;
++		*v=(Event){snapshot[0],left,snapshot[Attempts],snapshot[Commits],snapshot[Regs],snapshot[Room]};
++		if(v->attempts!=v->commits){
++			if(v->attempts!=v->commits+1)sysfatal("multiple misses");
++			if(snapshot[Skip]){
++				nskip++;
++			}else{
++				rem = snapshot[Remaining];
++				if(rem>snapshot[Child]){
++					rem=~rem;
++					if(left>snapshot[0])partial++;
++					else fresh++;
++				}else refusals++;
++				if(rem>snapshot[Child])sysfatal("invalid fuel");
++				wasted+=snapshot[Child]-rem;
++				if(snapshot[Child+Regs]==1)committed++;
++			}
++		}
+ 		nestedruns += snapshot[Commits];
+ 		retries += snapshot[Attempts]-snapshot[Commits];
+ 	}
+@@ -2110,3 +2161,28 @@
+ 	reductions += work/NvWorkunit;
+ 	return work/NvWorkunit;
+ }
++
++void
++begintrial(int mode)
++{
++	nevent=nskip=0;
++	predict=mode;
++	wasted=partial=fresh=refusals=committed=0;
++	linkedruns=nestedruns=retries=0;
++	pauses=resumes=reductions=batches=0;
++}
++
++void
++linkstats(int run)
++{
++	if(run==1){
++		ntape=nevent;
++		memmove(tape,logbuf,nevent*sizeof(Event));
++	}
++	if(run>1 && (ntape!=nevent || memcmp(tape,logbuf,nevent*sizeof(Event))))
++		sysfatal("changed helper trajectory at run %d",run);
++	if(nskip!=(predict ? retries : 0))sysfatal("wrong skip count");
++	fprint(2," %d %d %llud %llud %d %llud %llud %llud %llud %llud %llud %llud %llud %llud\n",
++		predict,nevent,nestedruns,retries,nskip,wasted,partial,fresh,refusals,
++		committed,pauses,resumes,reductions,batches);
++}
+--- cmd/nervous/main.c
++++ cmd/nervous/main.c
+@@ -8,8 +8,8 @@
+ #include "../../include/nvexec.h"
+ #ifdef NVAVLJIT
+ #include "../../include/nvavljit.h"
+-extern void linkstats(void);
+-static int trial, resetjit;
++extern void begintrial(int), linkstats(int), waitstart(int), waitreport(int);
++static int trial, reverse, watch, bypass;
+ #endif
+ #include "../../include/nvproc.h"
+ #include "../../include/nvsched.h"
+@@ -324,8 +324,12 @@
+ 	char *flag;
+ 	if(nsched!=1 || gcoffload || gcstress || !stats)
+ 		sysfatal("one scheduler, ordinary GC and -s required");
+-	flag=getenv("m37reset");
+-	resetjit=flag && *flag=='1' ? 1 : 2;
++	flag=getenv("order");
++	reverse=flag && *flag=='1';
++	free(flag);
++	flag=getenv("nervous_nested");
++	bypass=flag && *flag=='1';
++	watch=strcmp(argv[0],"race")==0;
+ 	free(flag);
+ 	fastticks(&hz);
+ 	if(hz<23900000 || hz>24100000)sysfatal("frequency %llud",hz);
+@@ -430,7 +434,7 @@
+ 	}
+ 	/* D087: N=1 runs the same loop on this proc alone; -p N forks the rest. */
+ #ifdef NVAVLJIT
+-	if(!trial || trial==resetjit){
++	if(!trial){
+ 		nvavlstart(m, nsched);
+ 		nvloopstart(m, nsched);
+ 	}
+@@ -439,6 +443,8 @@
+ 	machine = sched;
+ 	atnotify(interrupt, 1);
+ #ifdef NVAVLJIT
++	begintrial(bypass && trial>=2 && (((trial/2+trial)&1)^reverse));
++	waitstart(watch);
+ 	cycles(&a);
+ #endif
+ 	state = nvmachinerun(sched, err, sizeof err);
+@@ -450,8 +456,9 @@
+ #ifdef NVAVLJIT
+ 	fprint(2,"row %d %llud %llud %llud %llud %llud",trial,hz,b-a,
+ 		sched->sched[0]->reductions,sched->sched[0]->collections,sched->sched[0]->dispatches);
+-	linkstats();
+-	if(trial==resetjit-1 || trial==3){
++	linkstats(trial);
++	waitreport(trial);
++	if(trial==13){
+ 		nvloopstop(0);
+ 		nvavlstop(0);
+ 	}
+@@ -498,7 +505,7 @@
+ #ifdef NVAVLJIT
+ 	free(bout);
+ 	free(berr);
+-	if(++trial<4)
++	if(++trial<14)
+ 		goto again;
+ #endif
+ 	nvmodulefree(m);
+--- lib/sched.c
++++ lib/sched.c
+@@ -1916,6 +1916,65 @@
+ 		}
+ }
+ 
++/* One scheduler, one always-runnable contender and the Forest root.
++ * Start after the contender goes back onto the queue. End immediately
++ * before dispatching it again, including any intervening collection. */
++uvlong retries;
++static int watching, armed, nw, rootruns, peerfinished;
++static ulong peer;
++static uvlong ready, lastmiss, lastgc;
++static struct { uvlong ticks; int tag; } samples[4096];
++
++void
++waitstart(int on)
++{
++	watching=on;
++	peer=~0UL;
++	armed=nw=rootruns=peerfinished=0;
++}
++
++static void
++arrive(NvScheduler *s, NvSched *sc, NvExec *e, ulong slot)
++{
++	uvlong now;
++
++	if(peer==~0UL && slot!=s->rootslot &&
++	   strcmp(e->module->func[e->stack[e->fp+NvFramefunc]].name,"contender")==0)
++		peer=slot;
++	if(slot!=peer){
++		if(armed && slot==s->rootslot)rootruns++;
++		return;
++	}
++	if(armed && rootruns){
++		cycles(&now);
++		if(nw>=nelem(samples) || rootruns!=1)sysfatal("unexpected alternation");
++		samples[nw].ticks=now-ready;
++		samples[nw].tag=(retries!=lastmiss)+2*(sc->collections!=lastgc);
++		nw++;
++	}
++	armed=0;
++}
++
++void
++waitreport(int trial)
++{
++	static int hist[4][4096];
++	int i,j;
++	if(!watching || trial<2)return;
++	if(nw<1000 || peerfinished)sysfatal("short peer coverage %d",nw);
++	memset(hist,0,sizeof hist);
++	for(i=0;i<nw;i++){
++		j=samples[i].tag;
++		if(samples[i].ticks>=nelem(hist[0]))
++			fprint(2,"wait %d %d %llud 1\n",trial,j,samples[i].ticks);
++		else
++			hist[j][samples[i].ticks]++;
++	}
++	for(j=0;j<4;j++)
++		for(i=0;i<nelem(hist[0]);i++)
++			if(hist[j][i])fprint(2,"wait %d %d %d %d\n",trial,j,i,hist[j][i]);
++}
++
+ /* Local dispatch/quantum-end/GC, structural reap behind all shards. No held
+  * shard is upgraded: oncpu protects the kick gap; Prrunning protects reap gap. */
+ static int
+@@ -1986,6 +2045,7 @@
+ 	}
+ 	e = p->exec;
+ 	pid = nvpid(slot, p->generation);
++	if(watching)arrive(s,sc,e,slot);
+ 	if(nvprocdispatch(r, pid, err, nerr) < 0){
+ 		unlocklocal(s, sc);
+ 		return NvSchedError;
+@@ -2034,6 +2094,13 @@
+ 				unlocklocal(s, sc);
+ 				return NvSchedError;
+ 			}
++			if(watching && slot==peer){
++				lastmiss=retries;
++				lastgc=sc->collections;
++				rootruns=0;
++				armed=1;
++				cycles(&ready);
++			}
+ 		}else if(p->state != Prwaiting && !(woke && p->state == Prrunnable)){
+ 			unlocklocal(s, sc);
+ 			snprint(err, nerr, "yielded process has bad lifecycle state");
+@@ -2042,6 +2109,8 @@
+ 		unlocklocal(s, sc);
+ 		return NvSchedProgress;
+ 	}
++	if(watching && slot==peer && s->rootstate!=NvRootDone)
++		peerfinished=1;
+ 	/* The single-step shell owns this slot across evaluations. Its caller
+ 	 * takes the result and installs the next exec before requeueing it. */
+ 	if(pid == keep && state == NvDone && p->state == Prrunning){

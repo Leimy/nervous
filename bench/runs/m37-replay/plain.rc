@@ -1,0 +1,22 @@
+#!/bin/rc
+# Same timed driver and scheduler hooks, original native emitter.
+rfork e
+cd tree || exit tree
+sed 's/^static uvlong linkedruns, nestedruns, retries;$/static uvlong linkedruns, nestedruns; extern uvlong retries;/' ../loop.c >lib/loopjit.c &&
+echo '
+void
+begintrial(int mode)
+{
+	USED(mode);
+	linkedruns=nestedruns=retries=0;
+	pauses=resumes=reductions=batches=0;
+}
+
+void
+linkstats(int run)
+{
+	USED(run);
+	fprint(2," 0 0 %llud %llud 0 0 0 0 0 0 %llud %llud %llud %llud\n",
+		nestedruns,retries,pauses,resumes,reductions,batches);
+}' >>lib/loopjit.c &&
+mk jit >../plain.log >[2=1] && cp nervous-jit ../timed || {tail -8 ../plain.log; exit plain}

@@ -14,6 +14,8 @@ It prints `51`. Start `./nervous -i` for an interactive actor shell. [REPL walkt
 
 For compute-heavy list traversals, the optional native build precompiles eligible loops in selected modules. [Build and run native loops](tools/native/README.md)
 
+The [experimental JIT](tools/jit/README.md) supports ARM64 and AMD64. Check the ARM64 kernel prerequisite before running it or its tests.
+
 ## Find your way
 
 - **Resume development.** Start with the last verified runs, validation commands, and open work. [Handoff](RESUME.md)

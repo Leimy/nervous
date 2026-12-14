@@ -1,0 +1,41 @@
+// Encode horizontal foreground runs in a monochrome raster.
+import bytegrid;
+
+// Return the exclusive end of a run whose first pixel was already read.
+fn extent(_, width, x, _) when x == width { width }
+fn extent(grid, width, x, y) {
+    if bytegrid.get(grid, x, y) == ${'ok, $#} {
+        extent(grid, width, x + 1, y)
+    } else { x }
+}
+
+// Prepend (row, column, length) so the newest span comes first.
+fn encode(_, _, height, _, y, out) when y == height { out }
+fn encode(grid, width, height, x, y, out) when x == width {
+    encode(grid, width, height, 0, y + 1, out)
+}
+fn encode(grid, width, height, x, y, out) {
+    match bytegrid.get(grid, x, y) {
+        ${'ok, $.} => encode(grid, width, height, x + 1, y, out);
+        ${'ok, $#} => {
+            stop = extent(grid, width, x + 1, y);
+            encode(grid, width, height, stop, y, [${y, x, stop - x} | out])
+        };
+        _ => exit 'invalid_pixel
+    }
+}
+
+fn spans(grid) {
+    encode(grid, bytegrid.width(grid), bytegrid.height(grid), 0, 0, [])
+}
+
+// Consume every field of the encoded output.
+fn checksum([], acc) { acc }
+fn checksum([${y, x, length} | rest], acc) {
+    checksum(rest, acc + (y * 256 + x + 1) * length + 1)
+}
+
+fn main(input) {
+    ${'ok, grid} = bytegrid.read(input);
+    checksum(spans(grid), 0)
+}

@@ -1,0 +1,25 @@
+#!/bin/rc
+# Run from the project root with a fresh absolute scratch name.
+rfork e
+if(! ~ $objtype arm64 || ! ~ $#* 1 || ! ~ $1 /tmp/nervous-*)exit usage
+d=$1
+b=bench/runs/m37-profile
+mkdir $d && mkdir $d/tree $d/stock || exit scratch
+cp $b/^(m37.h profile.patch build.rc paired.rc sparse.rc report.py) $d/ &&
+cp input $d/input &&
+./nervous -L lib -c tests/jit/loops.nv >$d/loops.nvb &&
+./nervous -L lib -c examples/foggy_forest.nv >$d/forest.nvb &&
+tar cf $d/tree.tar cmd lib tools mkfile include &&
+cd $d || exit fixture
+sha1sum input loops.nvb forest.nvb
+for(dir in tree stock)
+	@{cd $dir && tar xf ../tree.tar && mk clean >../clean.$dir >[2=1]} || exit unpack
+@{
+	cd stock || exit stock
+	awk '/state = nvmachinerun/{print " start = nsec();"} {print} /state = nvmachinerun/{print " fprint(2, \"elapsed %lld\\n\", nsec()-start);"}' cmd/nervous/main.c >timer.c &&
+	cp timer.c cmd/nervous/main.c && mk jit >../stock.log >[2=1] && mv nervous-jit ../m36 || exit stock
+} || exit control
+rc build.rc &&
+m37cal=1 nervous_loopjit=1 ./p0 -s -p 1 -X loops.nvb through_fair >answer >[2]check &&
+rc paired.rc &&
+rc sparse.rc || exit profile

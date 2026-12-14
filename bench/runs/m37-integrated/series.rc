@@ -1,0 +1,49 @@
+#!/bin/rc
+rfork e
+if(! ~ $#* 1 || test -e $1)exit usage
+nervous_loopjit=1
+nervous_avljit=0
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+for(r in `{seq 0 48}){
+	m37reset=2
+	order=(0 1)
+	jobs=(through main part2 mixed 1 4 8 16 32 64 128)
+	switch(`{echo $r | awk '{print $1%4}'}){
+	case 1; order=(1 0); m37reset=1
+	case 2; m37reset=1; jobs=(128 64 32 16 8 4 1 mixed part2 main through)
+	case 3; order=(1 0); jobs=(128 64 32 16 8 4 1 mixed part2 main through)
+	}
+	for(k in $jobs){
+		ref=`{cat ref.$k}
+		~ $#ref 2 || exit ref
+		data=input
+		switch($k){
+		case main part2; args=(-I -X forest.nvb $k)
+		case through; args=(-X loops.nvb through_fair)
+		case *; args=(-I -X spans.nvb main); data=mask.$k
+		}
+		for(on in $order){
+			nervous_direct=()
+			nervous_nested=()
+			if(~ $on 0){
+				if(~ $k through)nervous_direct=0
+				if not nervous_nested=0
+			}
+			./timed-tree -s -p 1 $args <$data >answer >[2]log || exit run
+			out=`{cat answer}
+			~ $#out 4 || exit answers
+			for(o in $out)~ $o $ref(1) || exit answer
+			awk '/^row /{
+				if(NF!=20 || $2!=n || $4<=0 || $5!=cost || !$9 || $11!=$12 ||
+				   ((!link || job=="part2") && ($18 || $19 || $20)) ||
+				   (link && job!="part2" && !$18 && !$20))bad=1
+				print r,job,link,reset,want,substr($0,5)
+				n++
+			}
+			END{if(n!=4 || bad)exit 1}' r^'='^$r job^'='^$k link^'='^$on reset^'='^$m37reset want^'='^$ref(1) cost^'='^$ref(2) log >>$1 || {grep '^row ' log;exit counters}
+		}
+	}
+}
+wc $1

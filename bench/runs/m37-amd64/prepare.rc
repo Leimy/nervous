@@ -1,0 +1,18 @@
+#!/bin/rc
+rfork e
+if(! ~ $#* 1 || ! ~ $1 /tmp/nervous-*)exit usage
+d=$1
+b=bench/runs/m37-amd64
+rev=91bf7678942fe2c90970173d6d109de7cbe17764
+a=bench/runs/m37-spans
+mkdir $d && mkdir $d/send $d/samples || exit path
+p=$d/send
+cp $b/^(accept.rc verify.rc series.rc cold.rc) bench/runs/m37-nested/timers.rc $p/ &&
+cp bench/runs/m37-direct/timer.patch $p/clock.patch &&
+cp input $a/^(spans.nv masks.rc reference.rc) $p/ &&
+./nervous -L lib -c examples/foggy_forest.nv >$p/forest.nvb &&
+./nervous -L lib -c tests/jit/loops.nv >$p/loops.nvb &&
+./nervous -L lib -c $a/spans.nv >$p/spans.nvb &&
+@{cd .git/fs/object/$rev/tree && tar czf $p/base.tgz cmd lib tools mkfile include} &&
+tar czf $p/current.tgz cmd lib tools mkfile include tests examples queue man bench/*.nv &&
+cd $p && sha1sum *.tgz *.nvb input && ls -l *.tgz || exit prepare

@@ -1,0 +1,48 @@
+#!/bin/rc
+# Run in the scratch directory after the uninstrumented suite.
+rfork e
+if(! ~ $objtype amd64)exit architecture
+grep -s '^all nervous regression suites passed' suite.log || exit suite
+rc masks.rc && sed 's@tree/@current/@g
+s@>spans.nvb@>verify.nvb@g' reference.rc >refs.rc &&
+rc refs.rc && cmp verify.nvb spans.nvb || exit refs
+
+# Compare ordinary and explicitly requested direct-call settings.
+for(j in main part2 through mixed){
+	data=input
+	switch($j){
+	case through; args=(-X loops.nvb through_fair)
+	case mixed; args=(-I -X spans.nvb main); data=mask.mixed
+	case *; args=(-I -X forest.nvb $j)
+	}
+	./stock -s -p 1 $args <$data >out >[2]log || exit control
+	cost=`{awk '/^stats: dispatches/{gsub(/,/,"",$5);print $5}' log}
+	result=`{cat out}
+	~ $#result 1 && ~ $#cost 1 || exit ref
+	echo $result $cost >ref.$j
+	for(mode in default force){
+		nervous_direct=()
+		nervous_nested=()
+		if(~ $mode force){
+			nervous_direct=1
+			nervous_nested=1
+		}
+		nervous_loopjit=1 nervous_avljit=0 ./current/nervous-jit -s -p 1 $args <$data >actual >[2]log || exit run
+		cmp actual out && grep -s '^stats: JIT direct 0 completed, 0 grid, 0 retries$' log &&
+		grep -s '^stats: loop JIT [1-9].* [1-9][0-9]* batches,' log &&
+		grep -s '^stats: dispatches .* reductions '^$cost^' ' log || {tail -20 log;exit guard}
+		echo $j $mode $result $cost
+		grep '^stats: (loop JIT|JIT direct|JIT frames)' log
+	}
+}
+
+# Use the M37 cache lifecycle with nsec on AMD64, matching M36.
+sed 's/fastticks\(&hz\);/hz = 1000000000;/
+s/if\(hz<23900000.*$/a = nsec();/
+s/cycles\(&a\);/a = nsec();/
+s/cycles\(&b\);/b = nsec();/' clock.patch >timer.patch &&
+sed 's/objtype arm64/objtype amd64/
+s/base tree/base current/' timers.rc >buildtimer.rc &&
+rc buildtimer.rc || exit timer
+mkdir samples && rc series.rc samples/first.tsv && rc series.rc samples/second.tsv || exit trials
+echo measured-ok

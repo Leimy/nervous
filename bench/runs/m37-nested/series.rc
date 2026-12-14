@@ -1,0 +1,47 @@
+#!/bin/rc
+rfork e
+if(! ~ $#* 1 || test -e $1)exit usage
+nervous_loopjit=1
+nervous_avljit=0
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+for(r in `{seq 0 48}){
+	m37reset=2
+	switch(`{echo $r | awk '{print $1%6}'}){
+	case 0; order=(stock off on)
+	case 1; order=(on off stock); m37reset=1
+	case 2; order=(off on stock)
+	case 3; order=(stock on off); m37reset=1
+	case 4; order=(on stock off)
+	case 5; order=(off stock on); m37reset=1
+	}
+	for(job in through_fair main){
+		args=(-X loops.nvb through_fair)
+		want=64
+		if(~ $job main){
+			args=(-I -X forest.nvb main)
+			want=327
+		}
+		for(m in $order){
+			bin=./timed-tree
+			nervous_direct=0
+			if(~ $m stock)bin=./timed-base
+			if(~ $m off on)nervous_direct=1
+			nervous_nested=0
+			if(~ $m on)nervous_nested=1
+			$bin -s -p 1 $args <input >answer >[2]check || exit run
+			out=`{cat answer}
+			~ $#out 4 || exit count
+			for(o in $out)~ $o $want || exit answer
+			awk '/^row /{
+				if(NF!=20 || $2!=n || $4<=0 || $5!=(j=="main"?1748415:78064) ||
+				   !$9 || $11!=$12 || (($18>0)!=(m=="on" || (j=="through_fair" && m=="off")) || (($19>0)!=(j=="main" && m=="on")))) bad=1
+				print r,j,m,k,substr($0,5)
+				n++
+			}
+			END{if(n!=4||bad)exit 1}' r^'='^$r j^'='^$job m^'='^$m k^'='^$m37reset check >>$1 || {grep '^row ' check;exit accounting}
+		}
+	}
+}
+wc $1

@@ -1,0 +1,29 @@
+#!/bin/rc
+rfork e
+# Rotate the timed eighth of each high-frequency C span across 40 rounds.
+# Use the same compiler/GC, wall and native constructor builds as paired.rc.
+if(test -e sparse.tsv)exit exists
+@{
+	cd tree || exit tree
+	sed '/^static int resetjit;/a\
+uvlong mphase;
+	/^	resetjit=flag /a\
+	mphase=atoi(getenv("m37phase"))\&7;' cmd/nervous/main.c >sparse.c &&
+	cp sparse.c cmd/nervous/main.c || exit phase
+	for(mode in 2 3 4 5){
+		@{
+			echo '#define M37_'^$mode
+			if(~ $mode 2 3)echo '#define M37_13'
+			sed '/^#define/d' ../m37.h
+			echo 'extern uvlong mphase;
+#define SAMPLE(i) ((i)<5 || ((mc[i]+mphase)&7)==0)
+#define MSTART(i) do { if(SAMPLE(i)) m37clk(&ma[i]); } while(0)
+#define MEND(i) do { if(SAMPLE(i)){ uvlong b37; m37clk(&b37); mt[i]+=(b37-ma[i])*((i)<5?1:8); } mc[i]++; } while(0)'
+		} >include/m37.h
+		mk jit >../sbuild.$mode >[2=1] || {tail -12 ../sbuild.$mode; exit build}
+		mv nervous-jit ../q$mode || exit name
+	}
+} || exit variants
+sed 's/paired/sparse/g; s/p2/q2/g; s/p3/q3/g; s/p4/q4/g; s/p5/q5/g; /^for\(r in/a\
+	m37phase=$r' paired.rc >run-sparse.rc &&
+rc run-sparse.rc

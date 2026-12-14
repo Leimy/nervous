@@ -1,0 +1,256 @@
+--- lib/jitarm64.c
++++ lib/jitarm64.c
+@@ -17,6 +17,7 @@
+ 	case Jbyte: return 0x39400000 | d<<10 | b<<5 | a;
+ 	case Jmove: return 0xaa0003e0 | b<<16 | a;
+ 	case Jinvert: return 0xaa2003e0 | b<<16 | a;
++	case 210: return 0xd63f0000 | a<<5; /* BLR */
+ 	case Jret: return 0xd65f03c0;
+ 	case Jliteral: return 0xd2800000 | (u32int)b<<5 | a;
+ 	case Jpart: return 0xf2800000 | d<<21 | (u32int)b<<5 | a;
+--- lib/loopjit.c
++++ lib/loopjit.c
+@@ -28,7 +28,7 @@
+ typedef struct Path Path;
+ typedef struct Compiler Compiler;
+ struct LoopSite {
+-	int hits, pc, keep, binary, tagged, framewords, builds;
++	int hits, pc, keep, binary, tagged, framewords, builds, linked;
+ 	int entry; /* cached recur index + 1, -1 if unavailable */
+ 	int unpack; /* zero unknown, -1 ineligible, otherwise tuple arity */
+ 	int post; /* nonzero for a continuation starting after callregs */
+@@ -42,7 +42,7 @@
+ };
+ struct Path {
+ 	int pc, fuel, branch;
+-	int depth, start;
++	int depth, start, direct;
+ 	int words; /* unpublished constructor words since the last recur */
+ 	uint ints, bins, terms, dirty;
+ 	int shape[Regs]; /* exact boxed header on the successful test arm */
+@@ -69,7 +69,8 @@
+ static LoopSite *sites, *posts;
+ static uvlong entries, returned, continued, tails, handoffs, rematches;
+ static CallSite *calls;
+-static int published;
++static int published, direct;
++static uvlong linkedruns;
+ static uvlong completed, suspended, nested;
+ static uvlong batches, reductions, pauses, resumes, builtwords;
+ static int grids, spills, reloads;
+@@ -81,6 +82,9 @@
+ 
+ 	if(schedulers != 1)
+ 		return;
++	flag = getenv("nervous_direct");
++	direct = flag != nil && strcmp(flag,"1")==0;
++	free(flag);
+ 	flag = getenv("nervous_loopjit");
+ 	if(flag != nil && strcmp(flag, "1") == 0){
+ 		sites = mallocz(m->nfunc * sizeof *sites, 1);
+@@ -98,6 +102,9 @@
+ {
+ 	int i;
+ 
++	if(stats && direct)
++		fprint(2, "stats: direct %llud completed\n",linkedruns);
++	linkedruns = 0;
+ 	if(stats)
+ 		fprint(2, "stats: loop JIT %d sites, %llud batches, %llud reductions\n",
+ 			published, batches, reductions);
+@@ -1122,6 +1129,147 @@
+ 
+ /* Each path owns its charge and type information. Conditional branches
+  * defer their false arm. Unsupported paths return to the last checkpoint. */
++/* Direct call to an already published ARM64 leaf. Scratch snapshot slots
++ * belong to this invocation only. There is no stack adjustment or C call. */
++enum {
++	Savefuel=Slots+NvMaxreg, Savebase, Savelink, Commits, Child,
++	Childregs=32, Snapwords=Child+Slots+Childregs,
++	Jcallleaf=210,
++};
++static void lower(Compiler*, LoopSite*, NvFunc*, Path*);
++
++/* Accept only a forward, straight-line continuation ending in a
++ * constructing recur. In particular no calls, branch forks or exits can
++ * publish a partial continuation. Lowering still checks every source. */
++static int
++directsuffix(NvFunc *f, int pc, LoopSite *site)
++{
++	NvInsn *in;
++	int n;
++
++	for(n=0; n<64 && pc<f->ninsn; n++){
++		in = f->insn+pc++;
++		switch(in->op){
++		case Ojump:
++			if(in->a < pc)
++				return 0;
++			pc = in->a;
++			break;
++		case Omove: case Oloadk: case Oadd: case Osub: case Omul:
++			break;
++		case Otuple: case Ocons: case Olistnil:
++			return suffixwords(f, pc-1, site);
++		default:
++			return 0;
++		}
++	}
++	return 0;
++}
++
++static int
++directcall(Compiler *c, LoopSite *site, Path *p, NvInsn *in)
++{
++	NvFunc *callee;
++	LoopSite *child;
++	Path post;
++	JitOp *op;
++	int fn, i, r, first, undo, n, before, need;
++
++	if(!direct || c->chain || site->post || !site->tagged || site->binary ||
++	   p->pair || p->words || p->lost || p->fuel>4095 ||
++	   in->a<=site->keep || in->d<1 || in->d>=Regs ||
++	   (p->dirty & ((1U<<(site->keep+1))-1)))
++		return 0;
++	fn = module->konst[in->b].call.index;
++	if(fn < 0 || fn >= module->nfunc)
++		return 0;
++	callee = module->func+fn;
++	child = sites+fn;
++	if(!child->text || child->pc != in->d+1 || child->keep != in->d ||
++	   !child->tagged || child->binary || child->builds || child->framewords ||
++	   child->unpack < 0 || child->linked || callee->nreg > Childregs ||
++	   (calls && calls[fn].loops[0].text))
++		return 0;
++	for(i=1; i<=site->keep; i++)
++		if(!term(p,i) || p->atom[i])
++			return 0;
++	need = directsuffix(c->func,p->pc,site);
++	if(!need)
++		return 0;
++	/* The child snapshot cannot overlap any caller spill. */
++	p->busy = 0;
++	for(i=0; i<in->d; i++){
++		r = physical(c,p,in->c+i,0);
++		if(!term(p,r) || p->atom[r])
++			return 0;
++		emit(c,Jstore,r,0,Child+i+1);
++	}
++	/* Decline before calling if the suffix cannot fit. The caller still
++	 * owns both the heap and the last completely charged backedge. */
++	site->builds = 1;
++	site->linked = 1;
++	requireframe(site,callee);
++	emit(c,Jload,17,0,Room);
++	emit(c,Jcmpi,17,need,0);
++	branch(c,Lo,Done);
++	emit(c,Jstore,16,0,Savefuel);
++	charge(c,p->fuel);
++	emit(c,Jstore,16,0,Child);
++	literal(c,17,0);
++	emit(c,Jstore,17,0,Child+Regs);
++	literal(c,17,1);
++	emit(c,Jstore,17,0,Child+Result);
++	/* The private leaf ABI touches X0..X17 only. Preserve both the
++	 * incoming X19 and LR, and keep the parent base in X19 across BLR. */
++	emit(c,Jstore,19,0,Savebase);
++	emit(c,Jstore,30,0,Savelink);
++	emit(c,Jmove,19,0,0);
++	emit(c,Jaddi,0,0,Child*sizeof(NvTerm));
++	literal(c,17,(uintptr)child->text);
++	emit(c,Jcallleaf,17,0,0);
++	emit(c,Jmove,16,0,0);
++	emit(c,Jmove,0,19,0);
++	emit(c,Jload,30,0,Savelink);
++	emit(c,Jload,19,0,Savebase);
++	/* Only a charged return sets the child marker to one. All other
++	 * returns (including an exhausted grant) re-enter ordinary dispatch. */
++	emit(c,Jload,17,0,Child+Regs);
++	emit(c,Jcmpi,17,1,0);
++	branch(c,Eq,c->n+3);
++	undo = c->n;
++	emit(c,Jload,16,0,Savefuel);
++	jump(c,Done);
++	memset(&post,0,sizeof post);
++	post.start = p->start;
++	post.pc = p->pc;
++	post.direct = 1;
++	for(i=1; i<=site->keep; i++){
++		emit(c,Jload,i,0,i);
++		post.terms |= 1U<<i;
++	}
++	r = physical(c,&post,in->a,1);
++	if(!r){
++		jump(c,undo);
++		return 1;
++	}
++	emit(c,Jload,r,0,Child+1);
++	post.terms |= 1U<<r;
++	first = c->n;
++	before = c->backedges;
++	lower(c,site,c->func,&post);
++	/* A checked arithmetic failure, invalid tail or short suffix must
++	 * undo the child charge too. No suffix can fail after commitwords. */
++	n = c->n;
++	for(i=first; i<n; i++){
++		op = c->code+i;
++		if((op->op==Jbranch || op->op==Jjump) && (op->d==Done || op->d==ShortGrant))
++			op->d = undo;
++	}
++	if(before == c->backedges)
++		jump(c,undo);
++	return 1;
++}
++
+ static void
+ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
+ {
+@@ -1151,6 +1299,11 @@
+ 			charge(c, p->fuel);
+ 			if(p->words)
+ 				commitwords(c, p->words);
++			if(p->direct){
++				emit(c,Jload,17,0,Commits);
++				emit(c,Jaddi,17,17,1);
++				emit(c,Jstore,17,0,Commits);
++			}
+ 			for(i = 1; i <= b; i++)
+ 				if(p->dirty & (1<<i))
+ 					spill(c, p->depth, i);
+@@ -1170,6 +1323,8 @@
+ 				break;
+ 			if(c->chain == nil && (projection(c, site, p, in) || choice(c, site, p, in)))
+ 				continue;
++			if(directcall(c,site,p,in))
++				return;
+ 			if(!descend(c, p, in))
+ 				break;
+ 			continue;
+@@ -1464,7 +1619,7 @@
+ execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
+ 	uvlong budget, int *resume, int canreturn)
+ {
+-	NvTerm snapshot[Slots+NvMaxreg];
++	NvTerm snapshot[Snapwords];
+ 	NvChunk *chunk;
+ 	ulong room, used;
+ 	uvlong left, work, cost;
+@@ -1481,6 +1636,8 @@
+ 			return 0;
+ 	memmove(snapshot+1, r+1, site->keep*sizeof *r);
+ 	snapshot[Regs] = 0;
++	if(site->linked)
++		snapshot[Commits] = 0;
+ 	snapshot[Result] = site->post ? r[f->insn[site->post-1].a] : canreturn;
+ 	/* Account for adopted fragments as prepare() does. No raw pointer
+ 	 * survives this invocation, even when the actor resumes after GC. */
+@@ -1501,6 +1658,8 @@
+ 	}
+ 	snapshot[0] = (budget+1)*NvWorkunit - 1 - e->work.count;
+ 	left = ((uvlong(*)(NvTerm*))site->text)(snapshot);
++	if(site->linked)
++		linkedruns += snapshot[Commits];
+ 	shortgrant = left > snapshot[0];
+ 	if(shortgrant)
+ 		left = ~left;

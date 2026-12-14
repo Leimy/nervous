@@ -1,0 +1,16 @@
+#!/bin/rc
+# From the project root on limb, with the same private Forest input.
+rfork e
+if(! ~ $objtype arm64 || ! ~ $#* 1 || ! ~ $1 /tmp/nervous-*)exit usage
+b=bench/runs/m37-replay
+d=$1
+mkdir $d &&
+cp $b/^(measure.patch build.rc peer.inc series.rc plain.rc) $d/ &&
+rc $b/prepare.rc $d &&
+cd $d && rc build.rc || exit prepare
+sha1sum race.nvb
+for(name in first second third)
+	rc series.rc $name || exit measure
+rc plain.rc || exit build
+for(name in control repeat extra)
+	rc series.rc $name || exit control

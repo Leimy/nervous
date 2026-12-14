@@ -1,0 +1,18 @@
+#!/bin/rc
+rfork e
+d=`{pwd}
+cd tree || exit tree
+sed '/^\/\/ Interleave/,$d' tests/jit/grants.c >$d/oracle.c &&
+cat $d/grant.inc >>$d/oracle.c &&
+cat tests/jit/loops.nv $d/fallback.inc >$d/extra.nv &&
+./nervous -L lib -c $d/extra.nv >$d/extra.nvb || exit fixture
+# Only the oracle needs to read the live counter.
+cat lib/loopjit.c >lib/m37loop.c &&
+echo 'uvlong m37count(void){ return linkedruns; }' >>lib/m37loop.c &&
+7c -FTVw -Iinclude -o $d/grant.7 $d/oracle.c &&
+7c -FTVw -DNVAVLJIT -o $d/ex.7 lib/exec.c &&
+7c -FTVw -o $d/avl.7 lib/avljit.c &&
+7c -FTVw -o $d/arch.7 lib/jitarm64.c &&
+7c -FTVw -o $d/loop.7 lib/m37loop.c &&
+7l -o $d/oracle $d/^(grant ex avl loop arch)^.7 lib/^(bcread bytecode gc value verify vm)^.7 || exit build
+nervous_loopjit=1 nervous_direct=1 $d/oracle $d/extra.nvb || exit oracle

@@ -2,6 +2,8 @@
 
 ## Current position
 
+[M37](milestones/37-native-function-calls.md) now links eligible ARM64 calls inside the opt-in loop JIT. The full suite and JIT checks passed on limb and zombie. [AMD64 fallback](bench/runs/m37-amd64/README.md) preserved answers and reductions with a small cold slowdown. On limb, warm Forest Part One saved 31%, mixed run-length encoding saved 11% and the call-heavy fixture halved its time. [Integrated measurements](bench/runs/m37-integrated/README.md) · [Usage and fallback](tools/jit/README.md#direct-calls-on-arm64)
+
 M36 passed the full suite and JIT checks on limb and zombie. [AMD64 measurements](bench/runs/m36-amd64/README.md) The opt-in JIT now supports native tuple and list construction, direct loop entry after register and eligible tail calls, compiled caller continuations and [checked grid matches across arms](bench/runs/jit-match/README.md). [Call measurements](bench/runs/jit-frames/README.md) [Coverage and checks](milestones/36-native-allocation.md) · [Matched measurements](bench/runs/jit-allocation/README.md)
 
 Grid input uses a [bulk line cursor](docs/collections.md#feeding-a-collection-from-input). The original actor reader remains available for interactive use. Forest Part One took a median 0.948 ms on limb and 2.285 ms on zombie with the opt-in JIT. [Forest with the new reader](bench/runs/grid-bulk/README.md)

@@ -1,0 +1,38 @@
+#!/bin/rc
+rfork e
+if(! ~ $#* 1 || test -e $1)exit usage
+nervous_loopjit=1
+nervous_direct=1
+nervous_avljit=0
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+for(r in `{seq 0 48}){
+	m37reset=2
+	order=(0 1)
+	jobs=(1 4 8 16 32 64 128 mixed)
+	switch(`{echo $r | awk '{print $1%4}'}){
+	case 1; order=(1 0); m37reset=1
+	case 2; m37reset=1; jobs=(mixed 128 64 32 16 8 4 1)
+	case 3; order=(1 0); jobs=(mixed 128 64 32 16 8 4 1)
+	}
+	for(k in $jobs){
+		ref=`{cat ref.$k}
+		~ $#ref 2 || exit ref
+		for(nervous_nested in $order){
+			./timed-tree -s -p 1 -I -X spans.nvb main <mask.$k >answer >[2]log || exit run
+			out=`{cat answer}
+			~ $#out 4 || exit answers
+			for(o in $out)~ $o $ref(1) || exit answer
+			awk '/^row /{
+				if(NF!=20 || $2!=n || $4<=0 || $5!=cost || !$9 ||
+				   $11!=$12 || $18!=$19 || (!link && ($19 || $20)) ||
+				   (link && !$19 && !$20))bad=1
+				print r,k,link,reset,want,substr($0,5)
+				n++
+			}
+			END{if(n!=4 || bad)exit 1}' r^'='^$r k^'='^$k link^'='^$nervous_nested reset^'='^$m37reset want^'='^$ref(1) cost^'='^$ref(2) log >>$1 || {grep '^row ' log;exit counters}
+		}
+	}
+}
+wc $1

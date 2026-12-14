@@ -2,6 +2,8 @@
 
 ## Language and execution
 
+[M37](../milestones/37-native-function-calls.md) enables one direct native call edge in the opt-in ARM64 loop JIT. The child may contain inlined checked grid reads. The caller commits the returned value, heap words and charge together at recurrence. On fallback the ordinary frame and GC paths remain available. AMD64 keeps its existing frame transitions. [Fallback checks on zombie](../bench/runs/m37-amd64/README.md) [Usage](../tools/jit/README.md#direct-calls-on-arm64) · [Results on limb](../bench/runs/m37-integrated/README.md)
+
 [M36](../milestones/36-native-allocation.md) adds checked tuple and list construction to standalone compiled loops. A checked grid result can survive subsequent pattern arms. Generated code can commit a full caller frame immediately before a call as well as at a loop boundary. [Forest comparison](../bench/runs/jit-match/README.md) Collection and heap growth remain in the executor. Hot register calls can enter a compiled callee, return to a normal VM frame and execute a compiled continuation through the next loop backedge. A matching tail-call unpack can enter a previously compiled loop. [Call measurements on limb](../bench/runs/jit-frames/README.md)
 
 The library's `bytegrid.read(input)` drains a local `lines.bulk` cursor in the caller with 4 KiB refills. Existing reader actors keep 256-byte refills and their cancellation protocol. Recompile saved programs to pick up the library change. [Input contracts](collections.md#feeding-a-collection-from-input) · [Forest on limb](../bench/runs/grid-bulk/README.md) · [M36 and bulk input on zombie](../bench/runs/m36-amd64/README.md)

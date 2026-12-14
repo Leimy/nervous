@@ -134,6 +134,57 @@ limits and multiple schedulers bypass this compiler.
 
 [Implementation and measurements](../../milestones/35-arm64-loop-jit.md)
 
+## Direct calls on ARM64
+
+On fixed ARM64, `nervous_loopjit=1` with one scheduler also enables
+a direct call to a separately compiled loop and a return to the generated
+caller. The regular `nervous` binary, the AVL switch and AMD64 behavior
+are unchanged. Use the same executable for comparisons.
+
+```rc
+mk jit
+nervous_loopjit=1 ./nervous-jit -p 1 -s -L lib -r tests/jit/loops.nv through_fair
+nervous_loopjit=1 ./nervous-jit -p 1 -s -L lib -I -r examples/foggy_forest.nv main <input
+nervous_loopjit=1 nervous_nested=0 ./nervous-jit -p 1 -s -L lib -I -r examples/foggy_forest.nv main <input
+```
+
+- `nervous_nested=0` disables the checked-grid extension. Simple direct
+  leaf calls stay eligible.
+- `nervous_direct=0` disables both direct paths. Ordinary compiled
+  loops, VM frame transitions and inlined chains remain eligible.
+- Leave both controls unset or empty for the defaults. A value of 1
+  also allows a path. Neither control can turn on JIT execution.
+
+With `-s`, `stats: JIT direct` gives the total completed direct calls,
+the subset containing checked grid reads, and the number of discarded
+grid attempts. An attempt becomes a completion only after the caller's
+next recurrence commits. Retries can exceed the number of calls.
+`through_fair` returns 64 and exercises the simple leaf case. Forest
+Part One exercises the grid case on a sufficiently large input.
+
+The compiler checks the register-call entry, arguments and a straight
+path from the return to a constructing recurrence. One level of generated
+calls is supported. The child can include inlined, bounds-checked grid
+reads. It cannot allocate, expose a partial frame or link another child.
+The grid target can become available after the caller compiles. Each
+entry rechecks eligibility and space for the ordinary frames. An
+unavailable target uses the existing pre-call checkpoint.
+
+The caller saves its work budget and stages arguments in a private
+snapshot. The grid child receives at most the smaller of the remaining
+grant and 1,000 reductions. Only a successful return and continuation
+publish the new state, charge the work and advance the heap. On a short
+grant the actor may yield at a previously completed parent iteration.
+With no progress, a failed guard, or a failed continuation it can
+reconstruct the match and dispatch the call normally. No raw code
+pointer or partially built object becomes an actor root. The ordinary
+GC, tracing, limit and scheduler guards still apply.
+
+`mk jit-check` compares leaf and grid calls with the interpreter across
+grant boundaries and moving GC. It also checks frame limits, faults,
+long helpers, peer progress and opt-outs. [M37 measurements and rerun
+instructions](../../bench/runs/m37-integrated/README.md)
+
 ## Register calls with ordinary VM frames
 
 The one-scheduler `nervous_loopjit=1` setting also covers hot calls that
@@ -158,7 +209,7 @@ the tuple until the first completed recurrence. The separate
 `stats: JIT tail` counter counts productive tail entries. To exercise
 this route run the Sonar command above.
 
-The executor still pushes and pops ordinary VM frames. The callee can
+When a direct link is unavailable, the executor pushes and pops ordinary VM frames. The callee can
 start directly in generated code only when its loop header is exactly
 the verified register-call entry. The compiler considers one return PC
 per caller, looking ahead at most 64 instructions for a recurrence.
@@ -210,7 +261,10 @@ The JIT publishes executable segments through segflush. The code mapping remains
 
 `lib/loopjit.c` and `lib/avljit.c` lower verified bytecode into the private
 leaf operations in `lib/jitcode.h`. The saved bytecode is unchanged.
-The ARM64 encoder maps registers directly to X0 through X17. On AMD64,
+The ARM64 encoder maps expression registers to X0 through X17.
+On a direct call the caller saves X19 and LR in its snapshot, keeps
+the parent base in X19 across BLR and restores both before any exit.
+The child only touches X0 through X17. On AMD64,
 6c passes the snapshot in BP and expects the result in AX. The emitter
 keeps R1 through R9, the snapshot, fuel and scratch in registers. R10
 through R15 use six private stack slots, separate from the compiler's

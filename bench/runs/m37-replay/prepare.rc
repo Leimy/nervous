@@ -1,0 +1,15 @@
+#!/bin/rc
+rfork e
+d=$1
+a=bench/runs/m37-direct
+b=bench/runs/m37-nested
+cp $a/^(direct.patch timer.patch) $b/nested.patch input $d/ &&
+./nervous -L lib -c examples/foggy_forest.nv >$d/forest.nvb &&
+tar cf $d/code.tar cmd lib tools mkfile include examples &&
+cd $d && mkdir tree && cd tree && tar xf ../code.tar &&
+mk clean >../clean.log >[2=1] &&
+patch -p 0 <../direct.patch && patch -p 0 <../nested.patch && patch -p 0 <../timer.patch &&
+cp lib/loopjit.c ../loop.c &&
+cp cmd/nervous/main.c ../main.c &&
+cp lib/sched.c ../sched.c &&
+sha1sum ../input ../forest.nvb lib/loopjit.c && mk >../mk.log >[2=1] || {tail -8 ../mk.log; exit init}

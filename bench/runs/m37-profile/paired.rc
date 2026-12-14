@@ -1,0 +1,41 @@
+#!/bin/rc
+rfork e
+nervous_loopjit=1
+nervous_avljit=0
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+if(test -e paired-stock.tsv)exit exists
+if(test -e paired.tsv)exit exists
+for(r in `{seq 0 40}){
+	order=(m36 p0 p1 p2 p3 p4 p5 p6 p7)
+	m37reset=2
+	if(~ `{echo $r | awk '{print $1%2}'} 1){
+		order=(p7 p6 p5 p4 p3 p2 p1 p0 m36)
+		m37reset=1
+	}
+	for(job in through_fair main){
+		args=(-X loops.nvb through_fair)
+		want=64
+		if(~ $job main){
+			args=(-I -X forest.nvb main)
+			want=327
+		}
+		for(m in $order){
+			./$m -s -p 1 $args <input >answer >[2]check || exit run
+			out=`{cat answer}
+			if(~ $m m36){
+				~ $#out 1 && ~ $out $want || exit answer
+				n=`{awk '/^elapsed /{print $2} /^stats: dispatches/{print $5}' check}
+				~ $#n 2 || exit elapsed
+				echo $r $job $m 0 $n >>paired-stock.tsv
+			}
+			if not {
+				~ $#out 4 || exit count
+				for(o in $out)~ $o $want || exit answer
+				awk '/^row /{print r,j,substr(m,2),k,substr($0,5)}' r^'='^$r j^'='^$job m^'='^$m k^'='^$m37reset check >>paired.tsv
+			}
+		}
+	}
+}
+wc paired-stock.tsv paired.tsv

@@ -1,0 +1,27 @@
+#!/bin/rc
+# Run from the project root. Use a fresh scratch directory.
+rfork e
+if(! ~ $objtype arm64 || ! ~ $#* 1 || ! ~ $1 /tmp/nervous-*)exit usage
+d=$1
+b=bench/runs/m37-integrated
+a=bench/runs/m37-spans
+mkdir $d && mkdir $d/tree &&
+cp input bench/runs/m37-direct/timer.patch bench/runs/m37-nested/timers.rc $b/series.rc $a/^(spans.nv masks.rc reference.rc) $d/ &&
+tar cf $d/code.tar cmd lib tools mkfile include tests/jit examples/foggy_forest.nv &&
+cd $d && cd tree && tar xf ../code.tar &&
+mk clean >../clean.log >[2=1] && mk nervous >../mk.log >[2=1] &&
+./nervous -L lib -c tests/jit/loops.nv >../loops.nvb &&
+./nervous -L lib -c examples/foggy_forest.nv >../forest.nvb &&
+cd .. && rc masks.rc && rc reference.rc || exit prepare
+sha1sum forest.nvb loops.nvb input
+for(j in main part2 through){
+	args=(-I -X forest.nvb $j)
+	if(~ $j through)args=(-X loops.nvb through_fair)
+	tree/nervous -s -p 1 $args <input >out >[2]log || exit control
+	cost=`{awk '/^stats: dispatches/{gsub(/,/,"",$5);print $5}' log}
+	result=`{cat out}
+	~ $#result 1 && ~ $#cost 1 || exit ref
+	echo $result $cost >ref.$j
+}
+sed 's/in base tree/in tree/' timers.rc >timer.rc
+rc timer.rc && rc series.rc limb.tsv && rc series.rc repeat.tsv || exit benchmark

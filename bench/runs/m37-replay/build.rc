@@ -1,0 +1,10 @@
+#!/bin/rc
+rfork e
+cd tree || exit source
+cp ../loop.c lib/loopjit.c &&
+cp ../main.c cmd/nervous/main.c &&
+cp ../sched.c lib/sched.c &&
+patch -p 0 <../measure.patch &&
+cat examples/foggy_forest.nv ../peer.inc >../race.nv &&
+mk jit >../build.log >[2=1] || {tail -10 ../build.log;exit build}
+./nervous -L lib -c ../race.nv >../race.nvb && cp nervous-jit ../timed || exit fixture

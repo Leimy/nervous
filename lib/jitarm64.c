@@ -17,6 +17,7 @@ encode(JitOp *v, int pc)
 	case Jbyte: return 0x39400000 | d<<10 | b<<5 | a;
 	case Jmove: return 0xaa0003e0 | b<<16 | a;
 	case Jinvert: return 0xaa2003e0 | b<<16 | a;
+	case Jcallleaf: return 0xd63f0000 | a<<5; /* BLR */
 	case Jret: return 0xd65f03c0;
 	case Jliteral: return 0xd2800000 | (u32int)b<<5 | a;
 	case Jpart: return 0xf2800000 | d<<21 | (u32int)b<<5 | a;
@@ -39,6 +40,12 @@ encode(JitOp *v, int pc)
 	case Jselectlt: return 0x9a80b000 | d<<16 | b<<5 | a;
 	}
 	return 0;
+}
+
+int
+nvjitcanlink(void)
+{
+	return 1;
 }
 
 void*

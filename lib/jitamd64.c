@@ -279,6 +279,12 @@ build(Code *c, JitOp *ops, int n)
 	return text;
 }
 
+int
+nvjitcanlink(void)
+{
+	return 0;
+}
+
 void*
 nvjitgenerate(JitOp *ops, int n)
 {

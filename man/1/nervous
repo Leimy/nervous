@@ -597,6 +597,23 @@ machine registers and compile checked reads of flat byte grids. The JIT
 code line counts emitted grid reads, spills and reloads. The compiler
 can also inline short two-argument integer comparison helpers.
 .PP
+On ARM64 the same loop switch also enables one direct call to
+a separately compiled child and a return into the generated caller.
+An eligible child can contain inlined checked grid reads.
+The JIT direct line counts committed calls, the grid subset and
+discarded grid attempts. A short grid call can retry after a yield
+at a completed caller iteration. A failed attempt leaves the last
+checkpoint available for ordinary execution.
+Set
+.B nervous_nested=0
+to disable only the grid path, or
+.B nervous_direct=0
+to disable both direct paths.
+Leave these variables unset for the defaults.
+Neither switch enables the JIT or changes the scheduler quantum.
+AMD64 retains its ordinary frame and inlined call paths.
+
+.PP
 A scheduled loop can yield early at a completed iteration and retry
 in native code on its next turn. This can change actor interleaving.
 The JIT slices line counts pauses and successful native resumes.
@@ -610,7 +627,7 @@ loop. The JIT tail line counts productive tail entries.
 Successive pattern arms can reuse the byte from a checked flat grid
 read. The JIT matches line counts exits to the executor immediately
 before a call and the subset that followed another arm.
-The executor still checks and charges the call.
+The executor checks and charges calls that take this exit.
 Tiny grants and failed guards can return to ordinary dispatch.
 A standalone loop can construct tuples, empty lists and cons cells
 in the current heap chunk when the path to the next recurrence is

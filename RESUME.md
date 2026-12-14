@@ -4,6 +4,10 @@ The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M35 covers the 
 
 ## Last acceptance
 
+- **M37, zombie.** The full suite and JIT checks passed. Forced direct calls still used AMD64 frame transitions. [Cold and warm results](bench/runs/m37-amd64/README.md)
+
+- **M37, limb.** The [ARM64 direct-call path](tools/jit/README.md#direct-calls-on-arm64) is integrated into the opt-in loop JIT. The full suite and `mk jit-check` passed. Check `stats: JIT direct` on `through_fair` and Forest Part One. [Matched results and commands](bench/runs/m37-integrated/README.md)
+
 - **M36, limb and zombie.** The opt-in JIT handles native constructors and hot calls with real VM frames. Check `through_fair` for a peer reply and positive JIT frame counters, and Sonar for native tail entries. [Call measurements](bench/runs/jit-frames/README.md) Run `mk jit-check` and look for positive JIT heap words in `heap_fair` with one scheduler. The `arm_fair` test exercises a third match arm and the pre-call checkpoint. [Forest profile and results](bench/runs/jit-match/README.md). Zombie passed the full suite and 221,648 grant boundaries. [AMD64 checks and timings](bench/runs/m36-amd64/README.md) [Scope and checks](milestones/36-native-allocation.md) · [Performance](bench/runs/jit-allocation/README.md)
 
 - **Grid input, limb and zombie.** Recompile saved modules to use the local bulk cursor in `bytegrid.read`. Run the puzzle fixtures for shape errors, split CRLF and wide rows. [Measurements and reproduction](bench/runs/grid-bulk/README.md)
@@ -33,5 +37,7 @@ mk nervous && rc tests/puzzles/run.rc /usr/dave/work/nervous /tmp/nervous-puzzle
 For the full ordinary suite run `mk tests && rc tests/run.rc`. For a runtime change, `rc tests/checkpoint.rc` builds the tree, runs the ordinary, forced inline-GC and forced offload-GC suites, and saves benchmark logs. Zombie queue jobs run the submitted revision. [Test guide](tests/README.md) · [Queue and worker setup](milestones/29-build-queue.md)
 
 ## Open work
+
+Investigate the [M37](milestones/37-native-function-calls.md) AMD64 cold slowdown of roughly 1% on Forest and 0.6% on mixed spans. Consider limiting repeated speculation on long helpers before widening eligibility.
 
 Direct TCP node sessions assume trusted peers. Use the M33 SSH endpoint for authenticated connections. Forwarding arbitrary PIDs, idle admission and sender assistance remain open. [Distribution](docs/distribution.md) · [Tasks](STATUS.md#task-ledger) · [Performance work](bench/README.md#current-performance-work)

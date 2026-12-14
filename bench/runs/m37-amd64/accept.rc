@@ -1,0 +1,38 @@
+#!/bin/rc
+rfork e
+if(! ~ $objtype amd64 || ! ~ $#* 1 || ! ~ $1 /tmp/nervous-*)exit architecture
+d=$1
+mkdir $d && cd $d && mkdir base current &&
+cp /mnt/term^$d^/send/* . || exit input
+echo ready $sysname $objtype
+sha1sum *.tgz input *.nvb
+for(t in base current){
+	@{
+		cd $t && tar xzf ../$t.tgz && mk clean >../clean.$t >[2=1] || exit unpack
+		sha1sum lib/loopjit.c lib/jitamd64.c
+		if(~ $t base){
+			mk jit >../base.log >[2=1] || {tail -10 ../base.log;exit base}
+		}
+		if not {
+			mk tests >../build.log >[2=1] || {tail -12 ../build.log;exit tests}
+			mk jit-check >../jit.log >[2=1] || {tail -14 ../jit.log;exit jit}
+			awk '/boundaries$/{n+=$(NF-1)}END{print n,"grant boundaries"}' ../jit.log
+			tail -7 ../jit.log
+		}
+		file nervous-jit
+	} || exit build
+}
+cd current || exit current
+cp nervous ../stock && cp nervous-jit nervous || exit copy
+nervous_loopjit=1 nervous_avljit=1 rc tests/run.rc >../suite.log >[2=1]
+s=$status
+cp ../stock nervous || exit restore
+tail -6 ../suite.log
+if(! ~ $s '')exit suite
+grep '^all nervous regression suites passed' ../suite.log || exit incomplete
+echo suite-ok
+cd $d && rc verify.rc >verify.log >[2=1] || {tail -16 verify.log;exit bench}
+tail -12 verify.log
+rc cold.rc || exit single
+cp samples/*.tsv verify.log /mnt/term^$d^/samples/ || exit results
+echo copied

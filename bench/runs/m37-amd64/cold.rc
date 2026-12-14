@@ -1,0 +1,54 @@
+#!/bin/rc
+# Independent one-shot check with the M36 timer and fresh builds.
+rfork e
+if(! ~ $objtype amd64 || test -e samples/cold.tsv)exit usage
+for(t in base current){
+	mkdir single-$t && @{
+		cd single-$t && tar xzf ../$t.tgz &&
+		awk '/state = nvmachinerun/{print " start = nsec();"} {print} /state = nvmachinerun/{print " fprint(2, \"elapsed %lld\\n\", nsec()-start);"}' cmd/nervous/main.c >timer.c &&
+		cp timer.c cmd/nervous/main.c && mk clean && mk jit &&
+		mv nervous-jit ../once-$t
+	} >single-$t.log >[2=1] || {tail -8 single-$t.log;exit build}
+}
+nervous_loopjit=1
+nervous_nested=()
+nervous_direct=()
+nervous_avljit=0
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+for(r in `{seq 0 64}){
+	order=(0 1)
+	jobs=(through main part2 mixed 1 4 8 16 32 64 128)
+	switch(`{echo $r | awk '{print $1%4}'}){
+	case 1; order=(1 0)
+	case 2; jobs=(128 64 32 16 8 4 1 mixed part2 main through)
+	case 3; order=(1 0); jobs=(128 64 32 16 8 4 1 mixed part2 main through)
+	}
+	for(k in $jobs){
+		ref=`{cat ref.$k}
+		~ $#ref 2 || exit ref
+		data=input
+		switch($k){
+		case main part2; args=(-I -X forest.nvb $k)
+		case through; args=(-X loops.nvb through_fair)
+		case *; args=(-I -X spans.nvb main); data=mask.$k
+		}
+		for(on in $order){
+			bin=./once-base
+			if(~ $on 1)bin=./once-current
+			$bin -s -p 1 $args <$data >answer >[2]log || exit run
+
+			~ `{cat answer} $ref(1) || exit answer
+			awk '/^elapsed / {ns=$2}
+			/^stats: dispatches / {gsub(/,/,"",$5);red=$5}
+			/^stats: loop JIT / {sites=$4;batch=$6}
+			/^stats: JIT direct / {if($4 || $6 || $8)bad=1;seen++}
+			END{
+				if(bad || red!=cost || ns<=0 || !sites || !batch || seen+0!=mode)exit 1
+				print r,job,mode,ns,red,sites,batch
+			}' r^'='^$r job^'='^$k mode^'='^$on cost^'='^$ref(2) log >>samples/cold.tsv || {tail -28 log;exit stats}
+		}
+	}
+}
+wc samples/cold.tsv

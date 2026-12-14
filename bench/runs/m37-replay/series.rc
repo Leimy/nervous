@@ -1,0 +1,39 @@
+#!/bin/rc
+rfork e
+if(! ~ $#* 1 || test -e $1)exit usage
+mkdir $1 || exit target
+nervous_loopjit=1
+nervous_direct=1
+nervous_avljit=0
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+for(i in `{seq 0 24}){
+	order=`{echo $i | awk '{print $1%2}'}
+	switch(`{echo $i | awk '{print $1%6}'}){
+	case 0; jobs=(solo leaf peer)
+	case 1; jobs=(peer leaf solo)
+	case 2; jobs=(leaf peer solo)
+	case 3; jobs=(solo peer leaf)
+	case 4; jobs=(peer solo leaf)
+	case 5; jobs=(leaf solo peer)
+	}
+	for(j in $jobs){
+		nervous_nested=1
+		if(~ $j leaf)nervous_nested=0
+		args=(race.nvb race)
+		if(~ $j solo)args=(forest.nvb main)
+		./timed -s -p 1 -I -X $args <input >answer >[2]log || {tail -6 log;exit run}
+		awk '$1!=327 || NF!=1{bad=1}END{if(NR!=14 || bad)exit 1}' answer || exit answer
+		awk '/^row /{
+			if(NF!=21 || $2!=n || $5!=(job=="solo"?1748415:4148429) ||
+			   $18!=$19 || ($2>0 && $11!=(job=="solo"?485:job=="peer"?486:0)))bad=1
+			n++
+			print r,job,substr($0,5)
+		}
+		END{if(n!=14 || bad)exit 1}' r^'='^$i job^'='^$j log >>$1/time.tsv || {grep '^row' log;exit counters}
+		if(! ~ $j solo)
+			awk '/^wait /{print r,job,substr($0,6)}' r^'='^$i job^'='^$j log >>$1/wait.tsv || exit latency
+	}
+}
+wc $1/*.tsv

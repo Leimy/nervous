@@ -1,0 +1,23 @@
+#!/bin/rc
+# Adjacent rows are complements. Every 256x96 mask has 12,288 lit pixels.
+for(k in 1 4 8 16 32 64 128 mixed){
+	echo $k | awk '{
+		s=37
+		for(y=0;y<96;y+=2){
+			nextx=0
+			on=0
+			for(x=0;x<256;x++){
+				if(x==nextx){
+					s=(251*s+17)%65521
+					nextx+=($1=="mixed"?1+s%24:$1)
+					on=1-on
+				}
+				pix[x]=on
+				printf "%s", on?"#":"."
+			}
+			print ""
+			for(x=0;x<256;x++)printf "%s", pix[x]?".":"#"
+			print ""
+		}
+	}' >mask.$k || exit generate
+}

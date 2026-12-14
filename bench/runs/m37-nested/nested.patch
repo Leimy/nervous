@@ -1,0 +1,271 @@
+--- lib/loopjit.c
++++ lib/loopjit.c
+@@ -29,6 +29,8 @@
+ typedef struct Compiler Compiler;
+ struct LoopSite {
+ 	int hits, pc, keep, binary, tagged, framewords, builds, linked;
++	int grids, helperarity; /* includes checked, inlined grid helpers */
++	LoopSite *helper; /* resolved only for the lifetime of this module */
+ 	int entry; /* cached recur index + 1, -1 if unavailable */
+ 	int unpack; /* zero unknown, -1 ineligible, otherwise tuple arity */
+ 	int post; /* nonzero for a continuation starting after callregs */
+@@ -70,7 +72,8 @@
+ static uvlong entries, returned, continued, tails, handoffs, rematches;
+ static CallSite *calls;
+ static int published, direct;
+-static uvlong linkedruns;
++static int nestedgrid;
++static uvlong linkedruns, nestedruns, retries;
+ static uvlong completed, suspended, nested;
+ static uvlong batches, reductions, pauses, resumes, builtwords;
+ static int grids, spills, reloads;
+@@ -84,6 +87,9 @@
+ 		return;
+ 	flag = getenv("nervous_direct");
+ 	direct = flag != nil && strcmp(flag,"1")==0;
++	free(flag);
++	flag = getenv("nervous_nested");
++	nestedgrid = direct && flag != nil && strcmp(flag,"1")==0;
+ 	free(flag);
+ 	flag = getenv("nervous_loopjit");
+ 	if(flag != nil && strcmp(flag, "1") == 0){
+@@ -104,7 +110,9 @@
+ 
+ 	if(stats && direct)
+ 		fprint(2, "stats: direct %llud completed\n",linkedruns);
+-	linkedruns = 0;
++	if(stats && nestedgrid)
++		fprint(2, "stats: nested %llud completed, %llud retries\n",nestedruns,retries);
++	linkedruns = nestedruns = retries = 0;
+ 	if(stats)
+ 		fprint(2, "stats: loop JIT %d sites, %llud batches, %llud reductions\n",
+ 			published, batches, reductions);
+@@ -1133,7 +1141,9 @@
+  * belong to this invocation only. There is no stack adjustment or C call. */
+ enum {
+ 	Savefuel=Slots+NvMaxreg, Savebase, Savelink, Commits, Child,
+-	Childregs=32, Snapwords=Child+Slots+Childregs,
++	Childregs=32, Helper=Child+Slots+Childregs, Attempts, Snapwords,
++	/* A rejected nested attempt can replay at most this much work. */
++	Maxchild=1000*NvWorkunit,
+ 	Jcallleaf=210,
+ };
+ static void lower(Compiler*, LoopSite*, NvFunc*, Path*);
+@@ -1173,10 +1183,11 @@
+ 	LoopSite *child;
+ 	Path post;
+ 	JitOp *op;
+-	int fn, i, r, first, undo, n, before, need;
++	int fn, i, r, first, undo, n, before, need, grid;
++	grid = p->pair != 0;
+ 
+ 	if(!direct || c->chain || site->post || !site->tagged || site->binary ||
+-	   p->pair || p->words || p->lost || p->fuel>4095 ||
++	   (grid && !nestedgrid) || p->words || p->lost || p->fuel>4095 ||
+ 	   in->a<=site->keep || in->d<1 || in->d>=Regs ||
+ 	   (p->dirty & ((1U<<(site->keep+1))-1)))
+ 		return 0;
+@@ -1185,7 +1196,18 @@
+ 		return 0;
+ 	callee = module->func+fn;
+ 	child = sites+fn;
+-	if(!child->text || child->pc != in->d+1 || child->keep != in->d ||
++	if(grid){
++		if(callee == c->func || callee->nreg > Childregs ||
++		   (site->helper && (site->helper != child || site->helperarity != in->d)))
++			return 0;
++		/* Don't emit a second path for a non-loop callee. */
++		for(i=in->d+1; i<callee->ninsn; i++)
++			if(callee->insn[i].op == Orecur && callee->insn[i].a == in->d+1 &&
++			   callee->insn[i].b == in->d)
++				break;
++		if(i == callee->ninsn)
++			return 0;
++	}else if(!child->text || child->pc != in->d+1 || child->keep != in->d ||
+ 	   !child->tagged || child->binary || child->builds || child->framewords ||
+ 	   child->unpack < 0 || child->linked || callee->nreg > Childregs ||
+ 	   (calls && calls[fn].loops[0].text))
+@@ -1195,6 +1217,9 @@
+ 			return 0;
+ 	need = directsuffix(c->func,p->pc,site);
+ 	if(!need)
++		return 0;
++	/* One compiled parent may acquire its child after warming up. */
++	if(site->linked && (!grid || !site->helper))
+ 		return 0;
+ 	/* The child snapshot cannot overlap any caller spill. */
+ 	p->busy = 0;
+@@ -1208,12 +1233,26 @@
+ 	 * owns both the heap and the last completely charged backedge. */
+ 	site->builds = 1;
+ 	site->linked = 1;
+-	requireframe(site,callee);
++	if(!grid)
++		requireframe(site,callee);
++	else{
++		site->helper = child;
++		site->helperarity = in->d;
++	}
+ 	emit(c,Jload,17,0,Room);
+ 	emit(c,Jcmpi,17,need,0);
+ 	branch(c,Lo,Done);
+ 	emit(c,Jstore,16,0,Savefuel);
+ 	charge(c,p->fuel);
++	if(grid){
++		emit(c,Jload,17,0,Attempts);
++		emit(c,Jaddi,17,17,1);
++		emit(c,Jstore,17,0,Attempts);
++		literal(c,17,Maxchild);
++		emit(c,Jcmp,16,17,0);
++		branch(c,Lo,c->n+2);
++		emit(c,Jmove,16,17,0);
++	}
+ 	emit(c,Jstore,16,0,Child);
+ 	literal(c,17,0);
+ 	emit(c,Jstore,17,0,Child+Regs);
+@@ -1224,21 +1263,57 @@
+ 	emit(c,Jstore,19,0,Savebase);
+ 	emit(c,Jstore,30,0,Savelink);
+ 	emit(c,Jmove,19,0,0);
++	if(grid)
++		emit(c,Jload,17,0,Helper);
++	else
++		literal(c,17,(uintptr)child->text);
+ 	emit(c,Jaddi,0,0,Child*sizeof(NvTerm));
+-	literal(c,17,(uintptr)child->text);
+ 	emit(c,Jcallleaf,17,0,0);
+ 	emit(c,Jmove,16,0,0);
+ 	emit(c,Jmove,0,19,0);
+ 	emit(c,Jload,30,0,Savelink);
+ 	emit(c,Jload,19,0,Savebase);
+-	/* Only a charged return sets the child marker to one. All other
+-	 * returns (including an exhausted grant) re-enter ordinary dispatch. */
++	/* Only a charged return sets the child marker to one. A short
++	 * grid child may yield at an earlier completed parent backedge. */
+ 	emit(c,Jload,17,0,Child+Regs);
+ 	emit(c,Jcmpi,17,1,0);
+-	branch(c,Eq,c->n+3);
++	n = c->n;
++	branch(c,Eq,Done);
++	if(grid){
++		/* A short child can try once on a fresh slice if this pass
++		 * already advanced the parent. Never yield without progress. */
++		emit(c,Jload,17,0,Child);
++		emit(c,Jcmp,17,16,0);
++		branch(c,Hs,c->n+5);
++		emit(c,Jload,16,0,Savefuel);
++		emit(c,Jload,17,0,0);
++		emit(c,Jcmp,16,17,0);
++		branch(c,Lo,ShortGrant);
++	}
+ 	undo = c->n;
+ 	emit(c,Jload,16,0,Savefuel);
+-	jump(c,Done);
++	if(grid){
++		/* Reconstruct the pre-call match from the last charged header.
++		 * Disable further attempts for this invocation so the second
++		 * pass takes callprefix, even on a permanent child guard miss. */
++		literal(c,17,0);
++		emit(c,Jstore,17,0,Helper);
++		for(i=1; i<=site->keep; i++)
++			emit(c,Jload,i,0,i);
++		jump(c,p->start);
++	}else
++		jump(c,Done);
++	if(n < Maxops)
++		c->code[n].d = c->n;
++	if(grid){
++		/* Child[0] is its original bounded grant. Restore any work
++		 * withheld from the child without rounding the remainder. */
++		emit(c,Jload,1,0,Savefuel);
++		emit(c,Jsubi,1,1,p->fuel);
++		emit(c,Jload,17,0,Child);
++		emit(c,Jsub,1,1,17);
++		emit(c,Jadd,16,16,1);
++	}
+ 	memset(&post,0,sizeof post);
+ 	post.start = p->start;
+ 	post.pc = p->pc;
+@@ -1315,6 +1390,23 @@
+ 		if(p->pair && in->op == Otestarity && nextarm(c, p, in))
+ 			continue;
+ 		if(p->pair && (in->op == Ocallregs || in->op == Ocall)){
++			if(nestedgrid && c->n+3 < Maxops && in->op == Ocallregs && c->chain == nil && !site->post){
++				/* Keep the normal pre-call checkpoint for an unavailable
++				 * child, including the virtual pair and all projections.
++				 * Once the child is linked the matched byte dies at recur. */
++				Path candidate;
++				int skip;
++
++				candidate = *p;
++				emit(c,Jload,17,0,Helper);
++				emit(c,Jcmpi,17,0,0);
++				skip = c->n;
++				branch(c,Eq,Done);
++				if(!directcall(c,site,&candidate,in))
++					c->n = skip-2;
++				else if(skip < Maxops)
++					c->code[skip].d = c->n;
++			}
+ 			callprefix(c, site, p);
+ 			break;
+ 		}
+@@ -1593,6 +1685,7 @@
+ 	}
+ 	if((c->backedges || c->prefixes) && c->n < Maxops &&
+ 	   (chain == nil || (c->returns && c->inlined == chain->depth-1))){
++		site->grids = c->grids;
+ 		site->text = nvjitgenerate(c->code, c->n);
+ 		if(site->text != nil){
+ 			published++;
+@@ -1615,6 +1708,28 @@
+ 	   e->branchpending || e->work.count >= NvWorkunit);
+ }
+ 
++/* Accept only a tagged child with inlined, checked reads. The
++ * parent's VM stack must accommodate the child AND its helper, even
++ * though their machine code doesn't push either frame. */
++static void*
++gridtarget(LoopSite *site, NvExec *e)
++{
++	LoopSite *child;
++	NvFunc *f;
++	int fn;
++
++	child = site->helper;
++	fn = child-sites;
++	f = module->func+fn;
++	if(!child->text || !child->grids || child->pc != site->helperarity+1 ||
++	   child->keep != site->helperarity || !child->tagged || child->binary ||
++	   child->builds || child->linked || child->unpack < 0 ||
++	   (calls && calls[fn].loops[0].text) || e->nframe+1 >= e->maxframe ||
++	   e->sp+NvFramehdr+f->nreg+child->framewords > e->nstack)
++		return nil;
++	return child->text;
++}
++
+ static uvlong
+ execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
+ 	uvlong budget, int *resume, int canreturn)
+@@ -1638,6 +1753,10 @@
+ 	snapshot[Regs] = 0;
+ 	if(site->linked)
+ 		snapshot[Commits] = 0;
++	if(site->helper){
++		snapshot[Helper] = (uintptr)gridtarget(site,e);
++		snapshot[Attempts] = 0;
++	}
+ 	snapshot[Result] = site->post ? r[f->insn[site->post-1].a] : canreturn;
+ 	/* Account for adopted fragments as prepare() does. No raw pointer
+ 	 * survives this invocation, even when the actor resumes after GC. */
+@@ -1660,6 +1779,10 @@
+ 	left = ((uvlong(*)(NvTerm*))site->text)(snapshot);
+ 	if(site->linked)
+ 		linkedruns += snapshot[Commits];
++	if(site->helper){
++		nestedruns += snapshot[Commits];
++		retries += snapshot[Attempts]-snapshot[Commits];
++	}
+ 	shortgrant = left > snapshot[0];
+ 	if(shortgrant)
+ 		left = ~left;

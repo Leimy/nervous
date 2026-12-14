@@ -1,0 +1,19 @@
+#!/bin/rc
+# From the Nervous root on fixed ARM64, using a fresh scratch directory.
+rfork e
+if(! ~ $#* 1 || ! ~ $objtype arm64 || ! ~ $1 /tmp/nervous-*)exit usage
+d=$1
+b=bench/runs/m37-spans
+mkdir $d &&
+cp $b/^(spans.nv probe.inc check.rc reference.rc masks.rc series.rc) $d/ &&
+rc $b/prepare.rc $d &&
+cd $d && rc masks.rc && rc reference.rc || exit prepare
+@{
+	cd tree && nervous_direct=1 nervous_nested=1 mk jit-check >../jit.log >[2=1] || {tail -8 ../jit.log;exit jit}
+	awk '/boundaries$/{n+=$(NF-1)}END{print n,"grant boundaries"}' ../jit.log
+} || exit checks
+rc check.rc >checks.log >[2=1] || {tail -12 checks.log;exit grants}
+grep '^ok -' checks.log
+grep '^stats: (nested|GC )' stats.on stats.stress
+sed 's/in base tree/in tree/' timers.rc >timer.rc
+rc timer.rc && rc series.rc limb.tsv && rc series.rc repeat.tsv || exit benchmark

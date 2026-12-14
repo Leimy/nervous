@@ -1,0 +1,18 @@
+#!/bin/rc
+rfork e
+if(! ~ $objtype arm64)exit architecture
+cd tree || exit scratch
+# Make a serialized timestamp helper for the C spans.
+sed 's/cycles/m37clk/; /MRS/i\
+	ISB $15
+/MRS/a\
+	ISB $15' /sys/src/libc/arm64/cycles.s >m37clk.s || exit clock
+7a m37clk.s || exit counter
+sed 's/objects=\(\)/objects=(m37clk.7)/' tools/jit/build.rc >m37build.rc &&
+cp m37build.rc tools/jit/build.rc || exit link
+patch -p 0 <../profile.patch || exit patch
+for(mode in 0 1 2 3 4 5 6 7){
+	@{echo '#define M37_'^$mode; if(~ $mode 1 2 3)echo '#define M37_13'; if(~ $mode 6 7)echo '#define M37_67'; cat ../m37.h} >include/m37.h
+	mk jit >../build.$mode >[2=1] || {tail -14 ../build.$mode; exit build}
+	mv nervous-jit ../p$mode || exit name
+}

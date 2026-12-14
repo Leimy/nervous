@@ -1,0 +1,80 @@
+--- cmd/nervous/main.c
++++ cmd/nervous/main.c
+@@ -8,6 +8,8 @@
+ #include "../../include/nvexec.h"
+ #ifdef NVAVLJIT
+ #include "../../include/nvavljit.h"
++extern void linkstats(void);
++static int trial, resetjit;
+ #endif
+ #include "../../include/nvproc.h"
+ #include "../../include/nvsched.h"
+@@ -317,6 +319,19 @@
+ 	vlong start;
+ 	uintptr brk0;
+ 
++#ifdef NVAVLJIT
++	uvlong a,b,hz;
++	char *flag;
++	if(nsched!=1 || gcoffload || gcstress || !stats)
++		sysfatal("one scheduler, ordinary GC and -s required");
++	flag=getenv("m37reset");
++	resetjit=flag && *flag=='1' ? 1 : 2;
++	free(flag);
++	fastticks(&hz);
++	if(hz<23900000 || hz>24100000)sysfatal("frequency %llud",hz);
++again:
++	if(input && seek(0,0,0)<0) sysfatal("rewind: %r");
++#endif
+ 	start = 0;
+ 	brk0 = 0;
+ 	entry = argv[0];
+@@ -415,18 +430,31 @@
+ 	}
+ 	/* D087: N=1 runs the same loop on this proc alone; -p N forks the rest. */
+ #ifdef NVAVLJIT
+-	nvavlstart(m, nsched);
+-	nvloopstart(m, nsched);
++	if(!trial || trial==resetjit){
++		nvavlstart(m, nsched);
++		nvloopstart(m, nsched);
++	}
+ #endif
+ 	nvmachineprepare(sched);
+ 	machine = sched;
+ 	atnotify(interrupt, 1);
++#ifdef NVAVLJIT
++	cycles(&a);
++#endif
+ 	state = nvmachinerun(sched, err, sizeof err);
++#ifdef NVAVLJIT
++	cycles(&b);
++#endif
+ 	atnotify(interrupt, 0);
+ 	machine = nil;
+ #ifdef NVAVLJIT
+-	nvloopstop(stats);
+-	nvavlstop(stats);
++	fprint(2,"row %d %llud %llud %llud %llud %llud",trial,hz,b-a,
++		sched->sched[0]->reductions,sched->sched[0]->collections,sched->sched[0]->dispatches);
++	linkstats();
++	if(trial==resetjit-1 || trial==3){
++		nvloopstop(0);
++		nvavlstop(0);
++	}
+ #endif
+ 	if(stats){
+ 		Bflush(bout);
+@@ -467,6 +495,12 @@
+ 	Bterm(berr);
+ 	nvschedfree(sched);
+ 	free(sched);
++#ifdef NVAVLJIT
++	free(bout);
++	free(berr);
++	if(++trial<4)
++		goto again;
++#endif
+ 	nvmodulefree(m);
+ 	exits(nil);
+ }

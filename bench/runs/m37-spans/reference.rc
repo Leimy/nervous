@@ -1,0 +1,22 @@
+#!/bin/rc
+rfork e
+tree/nervous -L tree/lib -c spans.nv >spans.nvb || exit compile
+sha1sum spans.nvb mask.*
+for(k in 1 4 8 16 32 64 128 mixed){
+	# Independent reference using contiguous nonempty fields.
+	want=`{awk '{
+		x=0
+		n=split($0,row,"[.]")
+		for(i=1;i<=n;i++){
+			len=length(row[i])
+			if(len>0)sum+=((NR-1)*256+x+1)*len+1
+			x+=len+1
+		}
+	}END{printf "%.0f\n",sum}' mask.$k}
+	tree/nervous -s -p 1 -I -X spans.nvb main <mask.$k >answer >[2]log || exit reference
+	result=`{cat answer}
+	count=`{awk '/^stats: dispatches/{gsub(/,/,"",$5);print $5}' log}
+	echo $k $result $count want $want
+	~ $#result 1 && ~ $#want 1 && ~ $result $want && ~ $#count 1 || exit answer
+	echo $result $count >ref.$k
+}

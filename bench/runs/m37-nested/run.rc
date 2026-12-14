@@ -1,0 +1,43 @@
+#!/bin/rc
+# From the project root, one fresh /tmp/nervous-* directory.
+rfork e
+if(! ~ $objtype arm64 || ! ~ $#* 1 2 || ! ~ $1 /tmp/nervous-*)exit usage
+full=no
+if(~ $#* 2){
+	if(! ~ $2 full)exit usage
+	full=yes
+}
+d=$1
+a=bench/runs/m37-direct
+b=bench/runs/m37-nested
+mkdir $d && mkdir $d/tree $d/base || exit scratch
+cp $a/^(direct.patch check.rc fallback.inc grant.inc timer.patch) $b/^(nested.patch nested.rc probe.inc nested.inc timers.rc series.rc report.py) $d/ &&
+cp input $d/input &&
+./nervous -L lib -c tests/jit/loops.nv >$d/loops.nvb &&
+./nervous -L lib -c examples/foggy_forest.nv >$d/forest.nvb &&
+tar cf $d/code.tar cmd lib tools mkfile include tests examples queue man bench/*.nv &&
+cd $d || exit fixture
+sha1sum input loops.nvb forest.nvb
+for(t in tree base)
+	@{cd $t && tar xf ../code.tar && mk clean >../clean.$t >[2=1]} || exit unpack
+nervous_direct=1
+nervous_nested=1
+@{
+	cd tree && patch -p 0 <../direct.patch && patch -p 0 <../nested.patch &&
+	mk jit-check >../jit.log >[2=1] || {tail -10 ../jit.log; exit jit}
+	awk '/boundaries$/{n+=$(NF-1)}END{print n,"grant boundaries"}' ../jit.log
+	if(~ $full yes){
+		mk tests >../tests.log >[2=1] && cp nervous ../stock && cp nervous-jit nervous || exit build
+		nervous_loopjit=1 nervous_avljit=1 rc tests/run.rc >../suite.log >[2=1]
+		s=$status
+		cp ../stock nervous || exit restore
+		if(! ~ $s ''){ tail -6 ../suite.log; exit suite }
+		grep '^all nervous regression suites passed' ../suite.log || exit suite
+	}
+	exit ''
+} || exit checks
+rc check.rc >direct.log >[2=1] || {tail -12 direct.log; exit grants}
+grep '^ok - ' direct.log
+rc nested.rc >nested.log >[2=1] || {tail -15 nested.log;exit nested}
+grep '^ok - ' nested.log
+rc timers.rc && rc series.rc limb.tsv && rc series.rc repeat.tsv || exit benchmark

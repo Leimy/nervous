@@ -1,0 +1,38 @@
+#!/bin/rc
+rfork e
+d=`{pwd}
+cd tree || exit tree
+sed '/^\/\/ Interleave/,$d' tests/jit/grants.c >$d/oracle.c &&
+cat $d/nested.inc >>$d/oracle.c &&
+cat examples/foggy_forest.nv $d/probe.inc >$d/extra.nv &&
+./nervous -L lib -c $d/extra.nv >$d/extra.nvb || exit fixture
+# Only the oracle needs to read the live counter.
+cat lib/loopjit.c >lib/m37loop.c &&
+echo 'uvlong links(void){ return nestedruns; } uvlong rollbacks(void){ return retries; }' >>lib/m37loop.c &&
+7c -FTVw -Iinclude -o $d/grant.7 $d/oracle.c &&
+7c -FTVw -DNVAVLJIT -o $d/ex.7 lib/exec.c &&
+7c -FTVw -o $d/avl.7 lib/avljit.c &&
+7c -FTVw -o $d/arch.7 lib/jitarm64.c &&
+7c -FTVw -o $d/loop.7 lib/m37loop.c &&
+7l -o $d/oracle $d/^(grant ex avl loop arch)^.7 lib/^(bcread bytecode gc value verify vm)^.7 || exit build
+nervous_loopjit=1
+nervous_direct=1
+nervous_nested=1
+$d/oracle $d/extra.nvb || exit oracle
+
+for(mode in off on stress multi){
+	flags=(-p 1)
+	nervous_nested=1
+	if(~ $mode off)nervous_nested=0
+	if(~ $mode stress)flags=(-p 1 -G)
+	if(~ $mode multi)flags=(-p 2)
+	./nervous-jit -s $flags -X $d/extra.nvb nested_fair >$d/result >[2]$d/stats.$mode || exit fair
+	answers=`{cat $d/result}
+	~ $#answers 1 && ~ $answers 140 || exit answer
+	count=`{awk '/^stats: dispatches/{gsub(/,/,"",$5); print $5}' $d/stats.$mode}
+	if(~ $mode off)ref=$count
+	~ $#count 1 && ~ $count $ref && ~ $count 22522 || exit costs
+	if(~ $mode on){grep -s '^stats: nested [1-9]' $d/stats.$mode || exit links}
+	if(~ $mode stress multi && grep -s '^stats: nested [1-9]' $d/stats.$mode)exit multi
+	echo ok - fair $mode 140 $count reductions
+}

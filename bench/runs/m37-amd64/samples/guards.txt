@@ -1,0 +1,54 @@
+0850115c575f7d3d74b5cfc0e967a0f68722942f	spans.nvb
+3a4af14c356a850a7e5301e3e8dc285be079f5b0	mask.1
+d503554ae755323f45666eb8eb26a19a44193dd0	mask.128
+533c64de6f410f45e85fea934df72f121da32a07	mask.16
+a344372925e32735c45d5ffffc753c43bb4a7c4b	mask.32
+f057f4f6ab18d368d91eef340f77acb3fcd6ddac	mask.4
+0af4c20ccbc5e459ec320adda7b04da9f77d8538	mask.64
+8f2b13eb601322fd88cb74e9baeda10c5f006c3d	mask.8
+70fcffa718ddacaac86f19f53772169e1f0a386e	mask.mixed
+1 151013376 2761831 want 151013376
+4 150985728 1865575 want 150985728
+8 150959616 1716199 want 150959616
+16 150909696 1641511 want 150909696
+32 150811008 1604167 want 150811008
+64 150614208 1585495 want 150614208
+128 150220896 1576159 want 150220896
+mixed 150897496 1664073 want 150897496
+main default 327 1748415
+stats: JIT direct 0 completed, 0 grid, 0 retries
+stats: loop JIT 5 sites, 5595 batches, 1711726 reductions
+stats: JIT frames 1227 entered, 1299 returned, 1239 continued
+main force 327 1748415
+stats: JIT direct 0 completed, 0 grid, 0 retries
+stats: loop JIT 5 sites, 5595 batches, 1711726 reductions
+stats: JIT frames 1227 entered, 1299 returned, 1239 continued
+part2 default 1242 33927482
+stats: JIT direct 0 completed, 0 grid, 0 retries
+stats: loop JIT 5 sites, 38671 batches, 33879745 reductions
+stats: JIT frames 1202 entered, 1306 returned, 1232 continued
+part2 force 1242 33927482
+stats: JIT direct 0 completed, 0 grid, 0 retries
+stats: loop JIT 5 sites, 38671 batches, 33879745 reductions
+stats: JIT frames 1202 entered, 1306 returned, 1232 continued
+through default 64 78064
+stats: JIT direct 0 completed, 0 grid, 0 retries
+stats: loop JIT 2 sites, 1943 batches, 71654 reductions
+stats: JIT frames 966 entered, 985 returned, 917 continued
+through force 64 78064
+stats: JIT direct 0 completed, 0 grid, 0 retries
+stats: loop JIT 2 sites, 1943 batches, 71654 reductions
+stats: JIT frames 966 entered, 985 returned, 917 continued
+mixed default 150897496 1664073
+stats: JIT direct 0 completed, 0 grid, 0 retries
+stats: loop JIT 5 sites, 4534 batches, 1617246 reductions
+stats: JIT frames 937 entered, 991 returned, 914 continued
+mixed force 150897496 1664073
+stats: JIT direct 0 completed, 0 grid, 0 retries
+stats: loop JIT 5 sites, 4534 batches, 1617246 reductions
+stats: JIT frames 937 entered, 991 returned, 914 continued
+cmd/nervous/main.c
+cmd/nervous/main.c
+   4312  103488  472575 samples/first.tsv
+   4312  103488  472598 samples/second.tsv
+measured-ok
