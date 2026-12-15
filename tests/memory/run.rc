@@ -15,6 +15,7 @@ if(! test -x $testdir/gctest){
 	exit no-binary
 }
 $testdir/gctest || exit memory
+$testdir/growthtest || exit managed-growth
 if(! test -x $testdir/autotest){
 	echo $0: build with '''mk tests''' first >[1=2]
 	exit no-binary

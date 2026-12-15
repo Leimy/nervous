@@ -1,0 +1,48 @@
+#!/bin/rc
+rfork e
+cd tree && patch -p 0 <../timer.patch || exit patch
+sed '/^static int trial, resetjit;/a\
+extern int sharedmode;\
+static int nt;
+s/resetjit=flag.*/sharedmode=flag \&\& *flag==49; resetjit=100; nt=atoi(flag+1); if(nt<2 || nt>64)sysfatal("bad trials");/
+s/trial==resetjit-1 .*trial==3/trial==nt-1/
+s/\+\+trial<4/++trial<nt/' cmd/nervous/main.c >timed.c &&
+cp timed.c cmd/nervous/main.c || exit count
+# Use the original allocator verbatim on the legacy side.
+sed -n '/^void\*$/,$p' ../original.c |sed 's/nvjitgenerate/origgenerate/;s/nvjitfree/origfree/' >lib/original.inc
+sed '/^static uchar \*arena;/a\
+int sharedmode;\
+#include "original.inc"
+/^	if\(n <= 0/i\
+	if(!sharedmode) return origgenerate(ops,n);
+/^	if\(text == nil .*live == 0/i\
+	if(!sharedmode){ origfree(text); return; }
+' ../shared.c >lib/jitarm64.c || exit mode
+echo '
+void
+avlstats(void)
+{
+	fprint(2," %d %llud\n", published,descents);
+	descents=0;
+}' >>lib/avljit.c
+echo '
+extern void avlstats(void);
+void
+linkstats(void)
+{
+	fprint(2," %d %llud %llud %llud %llud",published,batches,reductions,pauses,resumes);
+	batches=reductions=pauses=resumes=0;
+	avlstats();
+}' >>lib/loopjit.c
+sed 's/cycles/arenaclk/; /MRS/i\
+	ISB $15
+/MRS/a\
+	ISB $15' /sys/src/libc/arm64/cycles.s >arenaclk.s &&
+7a arenaclk.s &&
+sed 's/objects=\(\)/objects=(arenaclk.7)/' tools/jit/build.rc >timed.rc &&
+cp timed.rc tools/jit/build.rc &&
+sed 's/cycles\(/arenaclk(/g; /^extern int sharedmode;/a\
+extern void arenaclk(uvlong*);
+' timed.c >cmd/nervous/main.c &&
+mk jit >../timer.log >[2=1] &&
+cp nervous-jit ../timed || {tail -12 ../timer.log; exit build}

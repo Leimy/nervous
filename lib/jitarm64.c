@@ -48,11 +48,32 @@ nvjitcanlink(void)
 	return 1;
 }
 
+/* The loop and AVL backends are single-scheduler only. Both can
+ * publish during a run and release their references at shutdown.
+ * Keep absolute call targets stable until the last release. */
+enum {
+	Codealign = 64,
+	Codeblocks = Maxloopsites + Maxavlsites,
+	Codebytes = Codeblocks * Maxops * sizeof(u32int),
+};
+static uchar *arena;
+static ulong top, live;
+
+static void
+releasecode(void)
+{
+	if(live == 0 && arena != nil && segdetach(arena) == 0){
+		arena = nil;
+		top = 0;
+	}
+}
+
 void*
 nvjitgenerate(JitOp *ops, int n)
 {
 	u32int words[Maxops];
-	void *text;
+	uchar *text;
+	ulong size, span;
 	int i;
 
 	if(n <= 0 || n > Maxops)
@@ -62,19 +83,32 @@ nvjitgenerate(JitOp *ops, int n)
 		if(words[i] == 0)
 			return nil;
 	}
-	text = segattach(SG_CEXEC, "memory", nil, sizeof words);
-	if(text == (void*)-1)
+	size = n*sizeof *words;
+	span = (size + Codealign-1) & ~(Codealign-1);
+	if(span > Codebytes-top)
 		return nil;
-	memmove(text, words, n*sizeof *words);
-	if(segflush(text, n*sizeof *words) < 0){
-		segdetach(text);
+	if(arena == nil){
+		text = segattach(SG_CEXEC, "memory", nil, Codebytes);
+		if(text == (void*)-1)
+			return nil;
+		arena = text;
+	}
+	text = arena+top;
+	memmove(text, words, size);
+	if(segflush(text, size) < 0){
+		releasecode();
 		return nil;
 	}
+	top += span;
+	live++;
 	return text;
 }
 
 void
 nvjitfree(void *text)
 {
-	segdetach(text);
+	if(text == nil || live == 0)
+		return;
+	live--;
+	releasecode();
 }

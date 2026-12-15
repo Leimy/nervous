@@ -21,6 +21,38 @@ The example prints 1920 on stdout. On the supported configuration, stderr includ
 nervous_avljit=1 ./nervous-jit -s -p 1 -X /tmp/boxed.nvb main
 ```
 
+## Shared ARM64 code arena
+
+With one scheduler the loop and AVL compilers share one executable
+segment. Either switch can be enabled alone. To use both on a fixed
+ARM64 kernel, for example, run Hill Climbing on a large grid.
+
+```rc
+mk jit
+nervous_loopjit=1 nervous_avljit=1 ./nervous-jit -s -p 1 -L lib -I -r examples/hill_climbing.nv main <grid
+```
+
+Check the loop batches and AVL descents in the two statistics lines.
+Small inputs may finish before a site becomes hot. There is no
+additional arena switch. AMD64 retains its per-block allocation.
+
+The first eligible publication reserves 96 KiB of virtual address
+space, enough for 16 loop sites and eight AVL sites at 4 KiB each.
+The backend packs actual code at 64-byte boundaries. It advances
+the offset and increments the live count only after segflush succeeds.
+A failed request leaves earlier code callable and the new site uses
+the existing fallback. The mapping stays writable, but published code
+never moves or changes. Each published site releases one reference.
+Individual releases leave the remaining addresses intact until the
+last release detaches the whole segment.
+
+This reduces the number of required process segment slots to one.
+On limb the previous backend could attach only five blocks in
+the [mixed workload study](../../bench/runs/m38-mixedjit/README.md).
+Running both Forest solvers in one process showed how the first solver
+could prevent the second from compiling. The site limits, hotness
+thresholds, interpreter fallback and scheduler quantum are unchanged.
+
 ## Hot loops
 
 Set `nervous_loopjit=1` for the scheduled launcher with one scheduler on ARM64 or AMD64.
@@ -251,11 +283,19 @@ The regular build and install produce the standard interpreter. On ARM64 and AMD
 
 Other architectures build an interpreter-only `nervous-jit`. On either supported architecture, zero AVL sites and zero descents mean the AVL walk stayed interpreted. Tracing, forced GC and finite work limits bypass the native walk. Boxed keys, tuple mismatches, hits, misses and short remaining budgets return control to the interpreter. Ordinary GC and scheduler yields see the committed VM registers and the original reduction charge.
 
-The JIT publishes executable segments through segflush. The code mapping remains writable and is treated as immutable once published. This experimental target neither builds nor installs a kernel. The optional prelinked build remains available separately via `mk native`.
+This experimental target neither builds nor installs a kernel. The optional prelinked build remains available separately via `mk native`.
 
 ## Verification
 
 `mk jit-check` compares the stock interpreter and both settings of the optional executable using identical saved bytecode. It checks integer-key hits and misses, boxed keys, forced collections, reduction counts, single-scheduler peer progress during a deep traversal, and fallback with two schedulers. On both backends it requires positive native activity for eligible enabled runs and zero for the controls. The shared AVL leaf in `lib/avljit.c` specializes tuple field offsets after validating the instruction sequence. The original ARM64 sketch is in `walk.s`.
+
+On ARM64 the [arena test](../../tests/jit/arena.c) redirects the
+segment calls in its own backend object. It checks failed attachment,
+first and later flush failures, a cross-page retry, capacity, partial
+release and repeated teardown. The [mixed fixture](../../tests/jit/arena.inc)
+runs both publication orders. Each must publish more than five
+loop sites and report both native loop batches and AVL descents.
+The driver checks answers and reduction totals against the interpreter.
 
 ## Backend contract
 

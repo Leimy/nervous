@@ -75,6 +75,46 @@ kinds(void)
 	print("ok - GC preserves kinds, empty tuples and sharing; reclaims garbage repeatedly\n");
 }
 
+/* Exercise both sides of the three-word case in an adopted message. */
+static void
+copywidths(void)
+{
+	NvHeap h, sender;
+	NvFrag *f;
+	NvRoot r;
+	NvTerm a[3], roots[3], saved[3], header;
+	uchar data[9] = { 0, 1, 2, 3, 4, 5, 6, 7, 255 };
+	int sizes[] = { 0, 8, 9 };
+	int i;
+
+	nvheapinit(&sender, 0);
+	nvheapinit(&h, 0);
+	for(i = 0; i < nelem(a); i++){
+		a[i] = nvbin(&sender, data, sizes[i]);
+		check(a[i] != NvNil, "binary allocation");
+	}
+	check(nvfragcopy(tuple(&sender, a, 3), ~0ULL, &f) == 0 &&
+		nvheapadopt(&h, f) == 0, "adopt mixed widths");
+	nvheapfree(&sender);
+	for(i = 0; i < nelem(roots); i++)
+		saved[i] = roots[i] = nvtupleelem(f->root, i);
+	r.word = roots; r.nword = nelem(roots); r.next = nil;
+	/* A three-word integer is invalid even when it fits in the fragment. */
+	header = NvBoxptr(roots[1])[0];
+	NvBoxptr(roots[1])[0] = NvHdr(Bint, 2);
+	check(nvheapcollect(&h, &r, 0, 0) == NvTermerror && h.adopted == f &&
+		memcmp(roots, saved, sizeof roots) == 0 && nvbinlen(roots[0]) == 0,
+		"three-word validation and rollback");
+	NvBoxptr(roots[1])[0] = header;
+	check(nvheapcollect(&h, &r, 0, 0) == 0 && h.adopted == nil &&
+		h.words == 9, "retry mixed widths");
+	for(i = 0; i < nelem(roots); i++)
+		check(nvbinlen(roots[i]) == sizes[i] &&
+			memcmp(nvbinbytes(roots[i]), data, sizes[i]) == 0, "binary contents");
+	nvheapfree(&h);
+	print("ok - GC validates and copies two, three and four word objects\n");
+}
+
 static void
 fragments(void)
 {
@@ -374,6 +414,7 @@ void
 main(void)
 {
 	kinds();
+	copywidths();
 	fragments();
 	shapes();
 	failures();

@@ -17,7 +17,7 @@
 enum {
 	Hot = 64,
 	Minprefix = 8, /* avoid a round trip for a few guards and moves */
-	Maxsites = 16,
+	Maxsites = Maxloopsites,
 	Regs = JitRegs,
 	AtomRegs = 32,
 	Maxpaths = 64,

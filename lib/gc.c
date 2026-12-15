@@ -15,9 +15,9 @@
  * every source header if space runs out, the budget fails, or a larger
  * destination cannot be allocated. Roots are committed only after the
  * complete copy and sizing succeed. No heap pointer escapes a failure.
- * A larger trial starts over after restoration; no realloc ever moves
- * an in-progress to-space. Scratch storage is proportional to capacity;
- * small trials use bounded C-stack scratch, larger trials malloc it.
+ * Incomplete trials and failed relocations restart after restoration.
+ * A complete managed copy may move once before commit. Scratch tracks
+ * the trial capacity, using the stack for small trials.
  * The current chunk descriptor is reused, but modified only at commit.
  *
  * From-space includes host/startup chunks plus adopted fragments.
@@ -125,7 +125,12 @@ forward(Copy *c, NvTerm t, NvTerm *out)
 	if(n > c->cap-c->top)
 		return Retry;
 	pos = c->top;
-	memmove(c->word+pos, p, n*sizeof(NvTerm));
+	if(n == 3){
+		c->word[pos] = p[0];
+		c->word[pos+1] = p[1];
+		c->word[pos+2] = p[2];
+	}else
+		memmove(c->word+pos, p, n*sizeof(NvTerm));
 	c->source[pos] = p;
 	c->top += n;
 	p[0] = ((NvTerm)pos<<4) | Forward;
@@ -193,6 +198,80 @@ spacecap(uvlong want, ulong floor, ulong *out)
 	return 0;
 }
 
+/* Adapt to the live count from this collection. Only a complete
+ * copy can be relocated. The source headers contain word offsets,
+ * so root commit and failure recovery need no changes. */
+static int
+expandcopy(Copy *c, ulong cap)
+{
+	NvTerm *w, *p, *q, *end, t, header;
+	ulong n, i, words;
+	uvlong base, span, delta;
+
+	w = malloc(cap*sizeof *w);
+	if(w == nil)
+		return -1;
+	base = (uintptr)c->word;
+	span = c->top*sizeof *w;
+	delta = (uintptr)w-base;
+	p = c->word;
+	q = w;
+	end = p+c->top;
+	while(p < end){
+		header = p[0];
+		/* Both fields are terms only for pairs and nonempty lists. */
+		if(header == NvHdr(Btuple, 2) || header == NvHdr(Blist, 2)){
+			q[0] = header;
+			t = p[1];
+			if((t & (sizeof *w-1)) == 0 && t-base < span)
+				t += delta;
+			q[1] = t;
+			t = p[2];
+			if((t & (sizeof *w-1)) == 0 && t-base < span)
+				t += delta;
+			q[2] = t;
+			p += 3;
+			q += 3;
+			continue;
+		}
+		n = NvHdrlen(header);
+		if(NvHdrkind(header) == Btuple || NvHdrkind(header) == Blist){
+			q[0] = header;
+			for(i=1; i<=n; i++){
+				t = p[i];
+				if((t & (sizeof *w-1)) == 0 && t-base < span)
+					t += delta;
+				q[i] = t;
+			}
+		}else if(n <= 2){
+			/* Never interpret pointer-looking bits in opaque payloads. */
+			q[0] = header;
+			if(n >= 1)
+				q[1] = p[1];
+			if(n == 2)
+				q[2] = p[2];
+		}else{
+			/* Copy adjacent opaque objects together, stopping before
+			 * a tuple or list whose fields may need adjustment. */
+			words = 1+n;
+			while(words < (ulong)(end-p)){
+				header = p[words];
+				if(NvHdrkind(header) == Btuple || NvHdrkind(header) == Blist)
+					break;
+				words += 1+NvHdrlen(header);
+			}
+			memmove(q, p, words*sizeof *p);
+			n = words-1;
+		}
+		p += 1+n;
+		q += 1+n;
+	}
+	free(c->word);
+	c->word = w;
+	c->cap = cap;
+	return 0;
+}
+
 int
 nvheapcollect(NvHeap *h, NvRoot *roots, uvlong stackwords, uvlong need)
 {
@@ -252,10 +331,19 @@ nvheapcollect(NvHeap *h, NvRoot *roots, uvlong stackwords, uvlong need)
 			if(spacecap((uvlong)cap, cap, &bigger) < 0)
 				rc = NvTermlimit;
 		}else if(rc == 0){
+			/* spacecap keeps half free. Compare without adding. */
+			if(need <= cap/2 && c.top <= cap/2-need)
+				break;
 			if(need > ~0ULL-c.top || spacecap(c.top+need, cap, &bigger) < 0)
 				rc = NvTermlimit;
-			else if(bigger != cap)
-				rc = Retry;
+			else if(bigger != cap){
+				/* At least a doubling. The two old trial arrays
+				 * together fit within the old retry scratch budget. */
+				if(h->managed && expandcopy(&c, bigger) == 0)
+					cap = bigger;
+				else
+					rc = Retry;
+			}
 		}
 		if(rc == 0)
 			break;
@@ -276,13 +364,16 @@ nvheapcollect(NvHeap *h, NvRoot *roots, uvlong stackwords, uvlong need)
 		h->exhausted = rc == NvTermlimit;
 		return rc;
 	}
-	/* Commit: every owned root was already forwarded; no fallible work. */
-	for(r = roots; r != nil; r = r->next)
-		for(i = 0; i < r->nword; i++){
-			t = r->word[i];
-			if(NvBoxed(t) && owned(h, t) != 0)
-				r->word[i] = (NvTerm)(uintptr)(c.word+(NvBoxptr(t)[0]>>4));
-		}
+	/* An empty copy has no forwarded roots to update. */
+	if(c.top != 0){
+		/* Commit: every owned root was already forwarded; no fallible work. */
+		for(r = roots; r != nil; r = r->next)
+			for(i = 0; i < r->nword; i++){
+				t = r->word[i];
+				if(NvBoxed(t) && owned(h, t) != 0)
+					r->word[i] = (NvTerm)(uintptr)(c.word+(NvBoxptr(t)[0]>>4));
+			}
+	}
 	old = h->cur;
 	if(old != nil)
 		free(old->word); /* old == dest: keep its descriptor for commit */

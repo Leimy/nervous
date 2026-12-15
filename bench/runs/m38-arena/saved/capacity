@@ -1,0 +1,2 @@
+ok - failed attach, failed first and later flush, cross-page retry and partial release
+ok - 24 simultaneous maximum-size blocks, 98304 bytes, 8 lifetimes

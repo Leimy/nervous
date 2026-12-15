@@ -1,0 +1,34 @@
+#!/bin/rc
+rfork e
+. env.rc
+if(test -e saved/times)exit duplicate
+fn measure {
+    m37reset=$on^$nt
+    ./timed -s -p 1 $args <$data >ans >[2]diag || {tail diag;exit run}
+    awk 'NR==1{ref=$0;next} $0!=ref{bad=1} END{if(bad || NR!=n+1)exit 1}' n^'='^$nt $ref ans || exit answer
+    awk '/^row /{
+        if(NF!=14 || $2!=n++ || $3<23900000 || $3>24100000 || $4<=0 || $5!=red || $8<1 || $9<1 || $11!=$12)bad=1
+        print job,r,a,substr($0,5)
+    }
+    /^stats: GC /{if($5)bad=1}
+    END{if(n!=nt || bad)exit 1}' job^'='^$k r^'='^$r a^'='^$on nt^'='^$nt red^'='^$cost diag >>saved/times || {grep '^row ' diag;exit counters}
+}
+for(r in `{seq 1 16}){
+    order=(0 1)
+    if(~ `{echo $r|awk '{print $1%4}'} 1 0)order=(1 0)
+    for(k in $jobs){
+        nt=8
+        switch($k){
+        case soft soft2
+            nt=2
+        case hill air air2
+            nt=4
+        }
+        selectjob
+        cost=`{awk '$1==job && $2=="tree/nervous"{print $3}' job^'='^$k saved/reference}
+        ~ $#cost 1 || exit ref
+        for(on in $order)measure || exit pair
+    }
+    echo $r
+}
+wc saved/times

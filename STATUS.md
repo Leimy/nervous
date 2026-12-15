@@ -2,6 +2,12 @@
 
 ## Current position
 
+[M38](milestones/38-native-execution.md) has integrated managed heap growth in the shared collector. Full regression suites and JIT checks passed on limb and zombie. The measured implementation reduced warm retained-list time by 26.61% on [limb](bench/runs/m38-armcheck/README.md) and 14.04% on [zombie](bench/runs/m38-6c/README.md). Direct three-word copies then saved [7.04% and 6.53%](bench/runs/m38-three/README.md) respectively. [Local messages](bench/runs/m38-mail/README.md) carrying lists of pairs also benefited.
+
+The [ARM64 code arena](milestones/38-native-execution.md#shared-arm64-code-arena) is integrated in the opt-in JIT. Loop and AVL sites share one segment. Ordinary and JIT-enabled suites and JIT checks passed on limb and zombie. [Mixed workloads](bench/runs/m38-mixedjit/README.md)
+
+[Batch relocation](bench/runs/m38-batch/README.md) now copies and adjusts live objects in one pass. Warm retained-list time fell another 6.77% on limb. Zombie saved 1.84% in the shared build. Low-survival churn on zombie and some messages on limb remain sensitive to executable layout.
+
 [M37](milestones/37-native-function-calls.md) now links eligible ARM64 calls inside the opt-in loop JIT. The full suite and JIT checks passed on limb and zombie. [AMD64 fallback](bench/runs/m37-amd64/README.md) preserved answers and reductions with a small cold slowdown. On limb, warm Forest Part One saved 31%, mixed run-length encoding saved 11% and the call-heavy fixture halved its time. [Integrated measurements](bench/runs/m37-integrated/README.md) · [Usage and fallback](tools/jit/README.md#direct-calls-on-arm64)
 
 M36 passed the full suite and JIT checks on limb and zombie. [AMD64 measurements](bench/runs/m36-amd64/README.md) The opt-in JIT now supports native tuple and list construction, direct loop entry after register and eligible tail calls, compiled caller continuations and [checked grid matches across arms](bench/runs/jit-match/README.md). [Call measurements](bench/runs/jit-frames/README.md) [Coverage and checks](milestones/36-native-allocation.md) · [Matched measurements](bench/runs/jit-allocation/README.md)
@@ -58,6 +64,10 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 
 | Task | Milestone / role | State | Dependencies | Write set and objective |
 |---|---|---|---|---|
+| shared ARM64 code arena | M38 / coordinator | done | M37 | [Pack loop and AVL code in one segment](tools/jit/README.md#shared-arm64-code-arena) and test failures, lifetime and mixed execution. |
+| managed heap growth | M38 / coordinator | done | M37 | Relocate completed trials in `lib/gc.c` and cover sharing, capacity, failure and retry in [tests/memory](tests/memory/README.md#managed-heap-growth). |
+| batch relocation | M38 / coordinator | done | three-word copying | [Copy and adjust in one pass](bench/runs/m38-batch/README.md). Ordinary and JIT-enabled suites and JIT checks passed on arm64 and amd64. |
+| three-word copying | M38 / coordinator | done | managed heap growth | Keep validation and memmove for other sizes. [Message checks](bench/runs/m38-mail/README.md) |
 | native-budget-resume | Runtime performance / coordinator | done | native-loops | Resume verified iterations across scheduler slices with exact reduction accounting. [Limb results and fairness checks](bench/runs/native-loops/budget-resume/README.md) |
 | native-loops | Runtime performance / coordinator | done | divisor-pairs | Opt-in native build, verified image registration, source and saved-module runs on limb. [Build and verification](tools/native/README.md) |
 | divisor-pairs | Runtime performance / coordinator | done | quantum-reentry | Batch two trial divisors when parity rules out one remainder match. Verify scheduler and register state in the search oracle. [Two-host prime-count measurements](bench/runs/divisor-pairs/README.md) |

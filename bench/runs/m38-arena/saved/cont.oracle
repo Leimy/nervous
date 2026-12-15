@@ -1,0 +1,4 @@
+small_job turns 104 collections 96 parent 80 child 4 pauses 61 tiny 32
+edge_job turns 808 collections 800 parent 16 child 760 pauses 16 tiny 8
+long_job turns 1344 collections 1336 parent 16 child 1272 pauses 32 tiny 16
+mix_job turns 980 collections 972 parent 564 child 384 pauses 392 tiny 196

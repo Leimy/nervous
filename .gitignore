@@ -13,6 +13,7 @@
 /tests/process/iotest
 /tests/process/r2test
 /tests/memory/gctest
+/tests/memory/growthtest
 /tests/memory/autotest
 /bench/perftest
 /bench/scale

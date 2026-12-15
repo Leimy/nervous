@@ -1,0 +1,1782 @@
+0 stock 0 site 20 spin loop 0 36 1
+0 stock 0 site 26 probe loop 1 82 1
+0 stock 0 site 27 search loop 2 110 1
+0 stock 0 site 26 probe call 3 76 1
+0 stock 0 site 27 search post 4 52 1
+0 stock 0 site 3 check loop 5 75 1
+0 stock 0 counts 6 4961202 154
+0 stock 0 native 12501 0 0 1314878
+0 stock 1 counts 6 4962577 173
+0 stock 1 native 13320 0 0 1388265
+0 stock 2 counts 6 4962577 173
+0 stock 2 native 13320 0 0 1388265
+0 stock 3 counts 6 4962577 173
+0 stock 3 native 13320 0 0 1388265
+0 stock 4 counts 6 4962577 173
+0 stock 4 native 13320 0 0 1388265
+0 stock 5 counts 6 4962577 173
+0 stock 5 native 13320 0 0 1388265
+0 stock 6 counts 6 4962577 173
+0 stock 6 native 13320 0 0 1388265
+0 stock 7 site 31 batches post 6 35 1
+0 stock 7 counts 7 4962584 173
+0 stock 7 native 13320 0 0 1388265
+0 stock 8 counts 7 4962605 173
+0 stock 8 native 13320 0 0 1388265
+0 stock 9 counts 7 4962605 173
+0 stock 9 native 13320 0 0 1388265
+0 stock 10 counts 7 4962605 173
+0 stock 10 native 13320 0 0 1388265
+0 stock 11 counts 7 4962605 173
+0 stock 11 native 13320 0 0 1388265
+0 stock 12 counts 7 4962605 173
+0 stock 12 native 13320 0 0 1388265
+0 stock 13 counts 7 4962605 173
+0 stock 13 native 13320 0 0 1388265
+0 stock 14 counts 7 4962605 173
+0 stock 14 native 13320 0 0 1388265
+0 stock 15 site 27 search call 7 124 1
+0 stock 15 site 3 check call 8 72 1
+0 stock 15 counts 9 4963269 136
+0 stock 15 native 9990 3278 102096 1298683
+0 stock 16 counts 9 4964820 0
+0 stock 16 native 0 13112 400752 1049577
+0 stock 17 counts 9 4964820 0
+0 stock 17 native 0 13112 400752 1049577
+0 stock 18 counts 9 4964820 0
+0 stock 18 native 0 13112 400752 1049577
+0 stock 19 counts 9 4964820 0
+0 stock 19 native 0 13112 400752 1049577
+0 stock 20 counts 9 4964820 0
+0 stock 20 native 0 13112 400752 1049577
+0 stock 21 counts 9 4964820 0
+0 stock 21 native 0 13112 400752 1049577
+0 stock 22 counts 9 4964820 0
+0 stock 22 native 0 13112 400752 1049577
+0 stock 23 counts 9 4964820 0
+0 stock 23 native 0 13112 400752 1049577
+0 stock 24 release 9 2944
+0 stock 24 release 8 2944
+0 stock 24 release 7 2944
+0 stock 24 release 6 2944
+0 stock 24 release 5 2944
+0 stock 24 release 4 2944
+0 stock 24 release 3 2944
+0 stock 24 release 2 2944
+0 stock 24 release 1 2944
+1 stock 0 site 20 spin loop 0 36 1
+1 stock 0 site 26 probe loop 1 82 1
+1 stock 0 site 27 search loop 2 110 1
+1 stock 0 site 26 probe call 3 76 1
+1 stock 0 site 27 search post 4 52 1
+1 stock 0 site 3 check loop 5 75 1
+1 stock 0 counts 6 4961723 171
+1 stock 0 native 12501 0 0 1286515
+1 stock 1 counts 6 4962732 179
+1 stock 1 native 13320 0 0 1387129
+1 stock 2 counts 6 4962732 179
+1 stock 2 native 13320 0 0 1387129
+1 stock 3 counts 6 4962732 179
+1 stock 3 native 13320 0 0 1387129
+1 stock 4 counts 6 4962732 179
+1 stock 4 native 13320 0 0 1387129
+1 stock 5 counts 6 4962732 179
+1 stock 5 native 13320 0 0 1387129
+1 stock 6 counts 6 4962732 179
+1 stock 6 native 13320 0 0 1387129
+1 stock 7 site 31 batches post 6 35 1
+1 stock 7 counts 7 4962739 179
+1 stock 7 native 13320 0 0 1387129
+1 stock 8 counts 7 4962760 179
+1 stock 8 native 13320 0 0 1387129
+1 stock 9 counts 7 4962760 179
+1 stock 9 native 13320 0 0 1387129
+1 stock 10 counts 7 4962760 179
+1 stock 10 native 13320 0 0 1387129
+1 stock 11 counts 7 4962760 179
+1 stock 11 native 13320 0 0 1387129
+1 stock 12 counts 7 4962760 179
+1 stock 12 native 13320 0 0 1387129
+1 stock 13 counts 7 4962760 179
+1 stock 13 native 13320 0 0 1387129
+1 stock 14 counts 7 4962760 179
+1 stock 14 native 13320 0 0 1387129
+1 stock 15 site 27 search call 7 124 1
+1 stock 15 site 3 check call 8 72 1
+1 stock 15 counts 9 4963283 135
+1 stock 15 native 9990 3278 98314 1304939
+1 stock 16 counts 9 4964773 0
+1 stock 16 native 0 13112 384701 1065473
+1 stock 17 counts 9 4964773 0
+1 stock 17 native 0 13112 384701 1065473
+1 stock 18 counts 9 4964773 0
+1 stock 18 native 0 13112 384701 1065473
+1 stock 19 counts 9 4964773 0
+1 stock 19 native 0 13112 384701 1065473
+1 stock 20 counts 9 4964773 0
+1 stock 20 native 0 13112 384701 1065473
+1 stock 21 counts 9 4964773 0
+1 stock 21 native 0 13112 384701 1065473
+1 stock 22 counts 9 4964773 0
+1 stock 22 native 0 13112 384701 1065473
+1 stock 23 counts 9 4964773 0
+1 stock 23 native 0 13112 384701 1065473
+1 stock 24 release 9 2944
+1 stock 24 release 8 2944
+1 stock 24 release 7 2944
+1 stock 24 release 6 2944
+1 stock 24 release 5 2944
+1 stock 24 release 4 2944
+1 stock 24 release 3 2944
+1 stock 24 release 2 2944
+1 stock 24 release 1 2944
+2 stock 0 site 20 spin loop 0 36 1
+2 stock 0 site 26 probe loop 1 82 1
+2 stock 0 site 27 search loop 2 110 1
+2 stock 0 site 26 probe call 3 76 1
+2 stock 0 site 27 search post 4 52 1
+2 stock 0 site 3 check loop 5 75 1
+2 stock 0 counts 6 4961285 154
+2 stock 0 native 12501 0 0 1309919
+2 stock 1 counts 6 4962573 171
+2 stock 1 native 13320 0 0 1390936
+2 stock 2 counts 6 4962573 171
+2 stock 2 native 13320 0 0 1390936
+2 stock 3 counts 6 4962573 171
+2 stock 3 native 13320 0 0 1390936
+2 stock 4 counts 6 4962573 171
+2 stock 4 native 13320 0 0 1390936
+2 stock 5 counts 6 4962573 171
+2 stock 5 native 13320 0 0 1390936
+2 stock 6 counts 6 4962573 171
+2 stock 6 native 13320 0 0 1390936
+2 stock 7 site 31 batches post 6 35 1
+2 stock 7 counts 7 4962580 171
+2 stock 7 native 13320 0 0 1390936
+2 stock 8 counts 7 4962601 171
+2 stock 8 native 13320 0 0 1390936
+2 stock 9 counts 7 4962601 171
+2 stock 9 native 13320 0 0 1390936
+2 stock 10 counts 7 4962601 171
+2 stock 10 native 13320 0 0 1390936
+2 stock 11 counts 7 4962601 171
+2 stock 11 native 13320 0 0 1390936
+2 stock 12 counts 7 4962601 171
+2 stock 12 native 13320 0 0 1390936
+2 stock 13 counts 7 4962601 171
+2 stock 13 native 13320 0 0 1390936
+2 stock 14 counts 7 4962601 171
+2 stock 14 native 13320 0 0 1390936
+2 stock 15 site 27 search call 7 124 1
+2 stock 15 site 3 check call 8 72 1
+2 stock 15 counts 9 4963213 131
+2 stock 15 native 9990 3291 104114 1301473
+2 stock 16 counts 9 4964723 0
+2 stock 16 native 0 13151 390527 1059603
+2 stock 17 counts 9 4964723 0
+2 stock 17 native 0 13151 390527 1059603
+2 stock 18 counts 9 4964723 0
+2 stock 18 native 0 13151 390527 1059603
+2 stock 19 counts 9 4964723 0
+2 stock 19 native 0 13151 390527 1059603
+2 stock 20 counts 9 4964723 0
+2 stock 20 native 0 13151 390527 1059603
+2 stock 21 counts 9 4964723 0
+2 stock 21 native 0 13151 390527 1059603
+2 stock 22 counts 9 4964723 0
+2 stock 22 native 0 13151 390527 1059603
+2 stock 23 counts 9 4964723 0
+2 stock 23 native 0 13151 390527 1059603
+2 stock 24 release 9 2944
+2 stock 24 release 8 2944
+2 stock 24 release 7 2944
+2 stock 24 release 6 2944
+2 stock 24 release 5 2944
+2 stock 24 release 4 2944
+2 stock 24 release 3 2944
+2 stock 24 release 2 2944
+2 stock 24 release 1 2944
+3 stock 0 site 20 spin loop 0 36 1
+3 stock 0 site 26 probe loop 1 82 1
+3 stock 0 site 27 search loop 2 110 1
+3 stock 0 site 26 probe call 3 76 1
+3 stock 0 site 27 search post 4 52 1
+3 stock 0 site 3 check loop 5 75 1
+3 stock 0 counts 6 4961486 168
+3 stock 0 native 12501 0 0 1302492
+3 stock 1 counts 6 4962360 157
+3 stock 1 native 13320 0 0 1398656
+3 stock 2 counts 6 4962360 157
+3 stock 2 native 13320 0 0 1398656
+3 stock 3 counts 6 4962360 157
+3 stock 3 native 13320 0 0 1398656
+3 stock 4 counts 6 4962360 157
+3 stock 4 native 13320 0 0 1398656
+3 stock 5 counts 6 4962360 157
+3 stock 5 native 13320 0 0 1398656
+3 stock 6 counts 6 4962360 157
+3 stock 6 native 13320 0 0 1398656
+3 stock 7 site 31 batches post 6 35 1
+3 stock 7 counts 7 4962367 157
+3 stock 7 native 13320 0 0 1398656
+3 stock 8 counts 7 4962388 157
+3 stock 8 native 13320 0 0 1398656
+3 stock 9 counts 7 4962388 157
+3 stock 9 native 13320 0 0 1398656
+3 stock 10 counts 7 4962388 157
+3 stock 10 native 13320 0 0 1398656
+3 stock 11 counts 7 4962388 157
+3 stock 11 native 13320 0 0 1398656
+3 stock 12 counts 7 4962388 157
+3 stock 12 native 13320 0 0 1398656
+3 stock 13 counts 7 4962388 157
+3 stock 13 native 13320 0 0 1398656
+3 stock 14 counts 7 4962388 157
+3 stock 14 native 13320 0 0 1398656
+3 stock 15 site 27 search call 7 124 1
+3 stock 15 site 3 check call 8 72 1
+3 stock 15 counts 9 4963026 119
+3 stock 15 native 9990 3278 95912 1313864
+3 stock 16 counts 9 4964805 0
+3 stock 16 native 0 13125 377803 1072453
+3 stock 17 counts 9 4964805 0
+3 stock 17 native 0 13125 377803 1072453
+3 stock 18 counts 9 4964805 0
+3 stock 18 native 0 13125 377803 1072453
+3 stock 19 counts 9 4964805 0
+3 stock 19 native 0 13125 377803 1072453
+3 stock 20 counts 9 4964805 0
+3 stock 20 native 0 13125 377803 1072453
+3 stock 21 counts 9 4964805 0
+3 stock 21 native 0 13125 377803 1072453
+3 stock 22 counts 9 4964805 0
+3 stock 22 native 0 13125 377803 1072453
+3 stock 23 counts 9 4964805 0
+3 stock 23 native 0 13125 377803 1072453
+3 stock 24 release 9 2944
+3 stock 24 release 8 2944
+3 stock 24 release 7 2944
+3 stock 24 release 6 2944
+3 stock 24 release 5 2944
+3 stock 24 release 4 2944
+3 stock 24 release 3 2944
+3 stock 24 release 2 2944
+3 stock 24 release 1 2944
+4 stock 0 site 20 spin loop 0 36 1
+4 stock 0 site 26 probe loop 1 82 1
+4 stock 0 site 27 search loop 2 110 1
+4 stock 0 site 26 probe call 3 76 1
+4 stock 0 site 27 search post 4 52 1
+4 stock 0 site 3 check loop 5 75 1
+4 stock 0 counts 6 4961610 168
+4 stock 0 native 12501 0 0 1286206
+4 stock 1 counts 6 4962507 172
+4 stock 1 native 13320 0 0 1390530
+4 stock 2 counts 6 4962507 172
+4 stock 2 native 13320 0 0 1390530
+4 stock 3 counts 6 4962507 172
+4 stock 3 native 13320 0 0 1390530
+4 stock 4 counts 6 4962507 172
+4 stock 4 native 13320 0 0 1390530
+4 stock 5 counts 6 4962507 172
+4 stock 5 native 13320 0 0 1390530
+4 stock 6 counts 6 4962507 172
+4 stock 6 native 13320 0 0 1390530
+4 stock 7 site 31 batches post 6 35 1
+4 stock 7 counts 7 4962514 172
+4 stock 7 native 13320 0 0 1390530
+4 stock 8 counts 7 4962535 172
+4 stock 8 native 13320 0 0 1390530
+4 stock 9 counts 7 4962535 172
+4 stock 9 native 13320 0 0 1390530
+4 stock 10 counts 7 4962535 172
+4 stock 10 native 13320 0 0 1390530
+4 stock 11 counts 7 4962535 172
+4 stock 11 native 13320 0 0 1390530
+4 stock 12 counts 7 4962535 172
+4 stock 12 native 13320 0 0 1390530
+4 stock 13 counts 7 4962535 172
+4 stock 13 native 13320 0 0 1390530
+4 stock 14 counts 7 4962535 172
+4 stock 14 native 13320 0 0 1390530
+4 stock 15 site 27 search call 7 124 1
+4 stock 15 site 3 check call 8 72 1
+4 stock 15 counts 9 4963059 126
+4 stock 15 native 9990 3291 92470 1314187
+4 stock 16 counts 9 4964813 0
+4 stock 16 native 0 13151 386074 1064155
+4 stock 17 counts 9 4964813 0
+4 stock 17 native 0 13151 386074 1064155
+4 stock 18 counts 9 4964813 0
+4 stock 18 native 0 13151 386074 1064155
+4 stock 19 counts 9 4964813 0
+4 stock 19 native 0 13151 386074 1064155
+4 stock 20 counts 9 4964813 0
+4 stock 20 native 0 13151 386074 1064155
+4 stock 21 counts 9 4964813 0
+4 stock 21 native 0 13151 386074 1064155
+4 stock 22 counts 9 4964813 0
+4 stock 22 native 0 13151 386074 1064155
+4 stock 23 counts 9 4964813 0
+4 stock 23 native 0 13151 386074 1064155
+4 stock 24 release 9 2944
+4 stock 24 release 8 2944
+4 stock 24 release 7 2944
+4 stock 24 release 6 2944
+4 stock 24 release 5 2944
+4 stock 24 release 4 2944
+4 stock 24 release 3 2944
+4 stock 24 release 2 2944
+4 stock 24 release 1 2944
+5 stock 0 site 20 spin loop 0 36 1
+5 stock 0 site 26 probe loop 1 82 1
+5 stock 0 site 27 search loop 2 110 1
+5 stock 0 site 26 probe call 3 76 1
+5 stock 0 site 27 search post 4 52 1
+5 stock 0 site 3 check loop 5 75 1
+5 stock 0 counts 6 4961843 175
+5 stock 0 native 12501 0 0 1286777
+5 stock 1 counts 6 4962613 174
+5 stock 1 native 13320 0 0 1392166
+5 stock 2 counts 6 4962613 174
+5 stock 2 native 13320 0 0 1392166
+5 stock 3 counts 6 4962613 174
+5 stock 3 native 13320 0 0 1392166
+5 stock 4 counts 6 4962613 174
+5 stock 4 native 13320 0 0 1392166
+5 stock 5 counts 6 4962613 174
+5 stock 5 native 13320 0 0 1392166
+5 stock 6 counts 6 4962613 174
+5 stock 6 native 13320 0 0 1392166
+5 stock 7 site 31 batches post 6 35 1
+5 stock 7 counts 7 4962620 174
+5 stock 7 native 13320 0 0 1392166
+5 stock 8 counts 7 4962641 174
+5 stock 8 native 13320 0 0 1392166
+5 stock 9 counts 7 4962641 174
+5 stock 9 native 13320 0 0 1392166
+5 stock 10 counts 7 4962641 174
+5 stock 10 native 13320 0 0 1392166
+5 stock 11 counts 7 4962641 174
+5 stock 11 native 13320 0 0 1392166
+5 stock 12 counts 7 4962641 174
+5 stock 12 native 13320 0 0 1392166
+5 stock 13 counts 7 4962641 174
+5 stock 13 native 13320 0 0 1392166
+5 stock 14 counts 7 4962641 174
+5 stock 14 native 13320 0 0 1392166
+5 stock 15 site 27 search call 7 124 1
+5 stock 15 site 3 check call 8 72 1
+5 stock 15 counts 9 4963175 130
+5 stock 15 native 9990 3291 94236 1312414
+5 stock 16 counts 9 4964926 0
+5 stock 16 native 0 13151 404306 1046108
+5 stock 17 counts 9 4964926 0
+5 stock 17 native 0 13151 404306 1046108
+5 stock 18 counts 9 4964926 0
+5 stock 18 native 0 13151 404306 1046108
+5 stock 19 counts 9 4964926 0
+5 stock 19 native 0 13151 404306 1046108
+5 stock 20 counts 9 4964926 0
+5 stock 20 native 0 13151 404306 1046108
+5 stock 21 counts 9 4964926 0
+5 stock 21 native 0 13151 404306 1046108
+5 stock 22 counts 9 4964926 0
+5 stock 22 native 0 13151 404306 1046108
+5 stock 23 counts 9 4964926 0
+5 stock 23 native 0 13151 404306 1046108
+5 stock 24 release 9 2944
+5 stock 24 release 8 2944
+5 stock 24 release 7 2944
+5 stock 24 release 6 2944
+5 stock 24 release 5 2944
+5 stock 24 release 4 2944
+5 stock 24 release 3 2944
+5 stock 24 release 2 2944
+5 stock 24 release 1 2944
+6 stock 0 site 20 spin loop 0 36 1
+6 stock 0 site 26 probe loop 1 82 1
+6 stock 0 site 27 search loop 2 110 1
+6 stock 0 site 26 probe call 3 76 1
+6 stock 0 site 27 search post 4 52 1
+6 stock 0 site 3 check loop 5 75 1
+6 stock 0 counts 6 4961601 168
+6 stock 0 native 12501 0 0 1307176
+6 stock 1 counts 6 4962561 165
+6 stock 1 native 13320 0 0 1389099
+6 stock 2 counts 6 4962561 165
+6 stock 2 native 13320 0 0 1389099
+6 stock 3 counts 6 4962561 165
+6 stock 3 native 13320 0 0 1389099
+6 stock 4 counts 6 4962561 165
+6 stock 4 native 13320 0 0 1389099
+6 stock 5 counts 6 4962561 165
+6 stock 5 native 13320 0 0 1389099
+6 stock 6 counts 6 4962561 165
+6 stock 6 native 13320 0 0 1389099
+6 stock 7 site 31 batches post 6 35 1
+6 stock 7 counts 7 4962568 165
+6 stock 7 native 13320 0 0 1389099
+6 stock 8 counts 7 4962589 165
+6 stock 8 native 13320 0 0 1389099
+6 stock 9 counts 7 4962589 165
+6 stock 9 native 13320 0 0 1389099
+6 stock 10 counts 7 4962589 165
+6 stock 10 native 13320 0 0 1389099
+6 stock 11 counts 7 4962589 165
+6 stock 11 native 13320 0 0 1389099
+6 stock 12 counts 7 4962589 165
+6 stock 12 native 13320 0 0 1389099
+6 stock 13 counts 7 4962589 165
+6 stock 13 native 13320 0 0 1389099
+6 stock 14 counts 7 4962589 165
+6 stock 14 native 13320 0 0 1389099
+6 stock 15 site 27 search call 7 124 1
+6 stock 15 site 3 check call 8 72 1
+6 stock 15 counts 9 4963183 124
+6 stock 15 native 9990 3291 90378 1313808
+6 stock 16 counts 9 4964821 0
+6 stock 16 native 0 13151 392112 1058179
+6 stock 17 counts 9 4964821 0
+6 stock 17 native 0 13151 392112 1058179
+6 stock 18 counts 9 4964821 0
+6 stock 18 native 0 13151 392112 1058179
+6 stock 19 counts 9 4964821 0
+6 stock 19 native 0 13151 392112 1058179
+6 stock 20 counts 9 4964821 0
+6 stock 20 native 0 13151 392112 1058179
+6 stock 21 counts 9 4964821 0
+6 stock 21 native 0 13151 392112 1058179
+6 stock 22 counts 9 4964821 0
+6 stock 22 native 0 13151 392112 1058179
+6 stock 23 counts 9 4964821 0
+6 stock 23 native 0 13151 392112 1058179
+6 stock 24 release 9 2944
+6 stock 24 release 8 2944
+6 stock 24 release 7 2944
+6 stock 24 release 6 2944
+6 stock 24 release 5 2944
+6 stock 24 release 4 2944
+6 stock 24 release 3 2944
+6 stock 24 release 2 2944
+6 stock 24 release 1 2944
+7 stock 0 site 20 spin loop 0 36 1
+7 stock 0 site 26 probe loop 1 82 1
+7 stock 0 site 27 search loop 2 110 1
+7 stock 0 site 26 probe call 3 76 1
+7 stock 0 site 27 search post 4 52 1
+7 stock 0 site 3 check loop 5 75 1
+7 stock 0 counts 6 4961732 170
+7 stock 0 native 12501 0 0 1283239
+7 stock 1 counts 6 4962662 185
+7 stock 1 native 13320 0 0 1384570
+7 stock 2 counts 6 4962662 185
+7 stock 2 native 13320 0 0 1384570
+7 stock 3 counts 6 4962662 185
+7 stock 3 native 13320 0 0 1384570
+7 stock 4 counts 6 4962662 185
+7 stock 4 native 13320 0 0 1384570
+7 stock 5 counts 6 4962662 185
+7 stock 5 native 13320 0 0 1384570
+7 stock 6 counts 6 4962662 185
+7 stock 6 native 13320 0 0 1384570
+7 stock 7 site 31 batches post 6 35 1
+7 stock 7 counts 7 4962669 185
+7 stock 7 native 13320 0 0 1384570
+7 stock 8 counts 7 4962690 185
+7 stock 8 native 13320 0 0 1384570
+7 stock 9 counts 7 4962690 185
+7 stock 9 native 13320 0 0 1384570
+7 stock 10 counts 7 4962690 185
+7 stock 10 native 13320 0 0 1384570
+7 stock 11 counts 7 4962690 185
+7 stock 11 native 13320 0 0 1384570
+7 stock 12 counts 7 4962690 185
+7 stock 12 native 13320 0 0 1384570
+7 stock 13 counts 7 4962690 185
+7 stock 13 native 13320 0 0 1384570
+7 stock 14 counts 7 4962690 185
+7 stock 14 native 13320 0 0 1384570
+7 stock 15 site 27 search call 7 124 1
+7 stock 15 site 3 check call 8 72 1
+7 stock 15 counts 9 4963046 134
+7 stock 15 native 9990 3291 92831 1311864
+7 stock 16 counts 9 4964660 0
+7 stock 16 native 0 13151 383900 1066023
+7 stock 17 counts 9 4964660 0
+7 stock 17 native 0 13151 383900 1066023
+7 stock 18 counts 9 4964660 0
+7 stock 18 native 0 13151 383900 1066023
+7 stock 19 counts 9 4964660 0
+7 stock 19 native 0 13151 383900 1066023
+7 stock 20 counts 9 4964660 0
+7 stock 20 native 0 13151 383900 1066023
+7 stock 21 counts 9 4964660 0
+7 stock 21 native 0 13151 383900 1066023
+7 stock 22 counts 9 4964660 0
+7 stock 22 native 0 13151 383900 1066023
+7 stock 23 counts 9 4964660 0
+7 stock 23 native 0 13151 383900 1066023
+7 stock 24 release 9 2944
+7 stock 24 release 8 2944
+7 stock 24 release 7 2944
+7 stock 24 release 6 2944
+7 stock 24 release 5 2944
+7 stock 24 release 4 2944
+7 stock 24 release 3 2944
+7 stock 24 release 2 2944
+7 stock 24 release 1 2944
+8 stock 0 site 20 spin loop 0 36 1
+8 stock 0 site 26 probe loop 1 82 1
+8 stock 0 site 27 search loop 2 110 1
+8 stock 0 site 26 probe call 3 76 1
+8 stock 0 site 27 search post 4 52 1
+8 stock 0 site 3 check loop 5 75 1
+8 stock 0 counts 6 4961678 172
+8 stock 0 native 12501 0 0 1288623
+8 stock 1 counts 6 4962591 176
+8 stock 1 native 13320 0 0 1390300
+8 stock 2 counts 6 4962591 176
+8 stock 2 native 13320 0 0 1390300
+8 stock 3 counts 6 4962591 176
+8 stock 3 native 13320 0 0 1390300
+8 stock 4 counts 6 4962591 176
+8 stock 4 native 13320 0 0 1390300
+8 stock 5 counts 6 4962591 176
+8 stock 5 native 13320 0 0 1390300
+8 stock 6 counts 6 4962591 176
+8 stock 6 native 13320 0 0 1390300
+8 stock 7 site 31 batches post 6 35 1
+8 stock 7 counts 7 4962598 176
+8 stock 7 native 13320 0 0 1390300
+8 stock 8 counts 7 4962619 176
+8 stock 8 native 13320 0 0 1390300
+8 stock 9 counts 7 4962619 176
+8 stock 9 native 13320 0 0 1390300
+8 stock 10 counts 7 4962619 176
+8 stock 10 native 13320 0 0 1390300
+8 stock 11 counts 7 4962619 176
+8 stock 11 native 13320 0 0 1390300
+8 stock 12 counts 7 4962619 176
+8 stock 12 native 13320 0 0 1390300
+8 stock 13 counts 7 4962619 176
+8 stock 13 native 13320 0 0 1390300
+8 stock 14 counts 7 4962619 176
+8 stock 14 native 13320 0 0 1390300
+8 stock 15 site 27 search call 7 124 1
+8 stock 15 site 3 check call 8 72 1
+8 stock 15 counts 9 4963131 132
+8 stock 15 native 9990 3291 94460 1311035
+8 stock 16 counts 9 4964751 0
+8 stock 16 native 0 13151 391255 1058885
+8 stock 17 counts 9 4964751 0
+8 stock 17 native 0 13151 391255 1058885
+8 stock 18 counts 9 4964751 0
+8 stock 18 native 0 13151 391255 1058885
+8 stock 19 counts 9 4964751 0
+8 stock 19 native 0 13151 391255 1058885
+8 stock 20 counts 9 4964751 0
+8 stock 20 native 0 13151 391255 1058885
+8 stock 21 counts 9 4964751 0
+8 stock 21 native 0 13151 391255 1058885
+8 stock 22 counts 9 4964751 0
+8 stock 22 native 0 13151 391255 1058885
+8 stock 23 counts 9 4964751 0
+8 stock 23 native 0 13151 391255 1058885
+8 stock 24 release 9 2944
+8 stock 24 release 8 2944
+8 stock 24 release 7 2944
+8 stock 24 release 6 2944
+8 stock 24 release 5 2944
+8 stock 24 release 4 2944
+8 stock 24 release 3 2944
+8 stock 24 release 2 2944
+8 stock 24 release 1 2944
+0 resume 0 site 20 spin loop 0 36 1
+0 resume 0 site 26 probe loop 1 82 1
+0 resume 0 site 27 search loop 2 115 1
+0 resume 0 site 26 probe call 3 76 1
+0 resume 0 site 27 search post 4 52 1
+0 resume 0 site 3 check loop 5 75 1
+0 resume 0 counts 6 4963162 194
+0 resume 0 native 12501 0 0 1290898
+0 resume 1 counts 6 4964436 203
+0 resume 1 native 13320 0 0 1367297
+0 resume 2 counts 6 4964436 203
+0 resume 2 native 13320 0 0 1367297
+0 resume 3 counts 6 4964436 203
+0 resume 3 native 13320 0 0 1367297
+0 resume 4 counts 6 4964436 203
+0 resume 4 native 13320 0 0 1367297
+0 resume 5 counts 6 4964436 203
+0 resume 5 native 13320 0 0 1367297
+0 resume 6 counts 6 4964436 203
+0 resume 6 native 13320 0 0 1367297
+0 resume 7 site 31 batches post 6 35 1
+0 resume 7 counts 7 4964443 203
+0 resume 7 native 13320 0 0 1367297
+0 resume 8 counts 7 4964464 203
+0 resume 8 native 13320 0 0 1367297
+0 resume 9 counts 7 4964464 203
+0 resume 9 native 13320 0 0 1367297
+0 resume 10 counts 7 4964464 203
+0 resume 10 native 13320 0 0 1367297
+0 resume 11 counts 7 4964464 203
+0 resume 11 native 13320 0 0 1367297
+0 resume 12 counts 7 4964464 203
+0 resume 12 native 13320 0 0 1367297
+0 resume 13 counts 7 4964464 203
+0 resume 13 native 13320 0 0 1367297
+0 resume 14 counts 7 4964464 203
+0 resume 14 native 13320 0 0 1367297
+0 resume 15 site 27 search call 7 124 1
+0 resume 15 site 3 check call 8 72 1
+0 resume 15 counts 9 4964585 152
+0 resume 15 native 9990 3278 102950 1285311
+0 resume 16 counts 9 4964820 0
+0 resume 16 native 0 13112 400752 1049577
+0 resume 17 counts 9 4964820 0
+0 resume 17 native 0 13112 400752 1049577
+0 resume 18 counts 9 4964820 0
+0 resume 18 native 0 13112 400752 1049577
+0 resume 19 counts 9 4964820 0
+0 resume 19 native 0 13112 400752 1049577
+0 resume 20 counts 9 4964820 0
+0 resume 20 native 0 13112 400752 1049577
+0 resume 21 counts 9 4964820 0
+0 resume 21 native 0 13112 400752 1049577
+0 resume 22 counts 9 4964820 0
+0 resume 22 native 0 13112 400752 1049577
+0 resume 23 counts 9 4964820 0
+0 resume 23 native 0 13112 400752 1049577
+0 resume 24 release 9 3008
+0 resume 24 release 8 3008
+0 resume 24 release 7 3008
+0 resume 24 release 6 3008
+0 resume 24 release 5 3008
+0 resume 24 release 4 3008
+0 resume 24 release 3 3008
+0 resume 24 release 2 3008
+0 resume 24 release 1 3008
+1 resume 0 site 20 spin loop 0 36 1
+1 resume 0 site 26 probe loop 1 82 1
+1 resume 0 site 27 search loop 2 115 1
+1 resume 0 site 26 probe call 3 76 1
+1 resume 0 site 27 search post 4 52 1
+1 resume 0 site 3 check loop 5 75 1
+1 resume 0 counts 6 4963800 210
+1 resume 0 native 12501 0 0 1262847
+1 resume 1 counts 6 4964775 216
+1 resume 1 native 13320 0 0 1360905
+1 resume 2 counts 6 4964775 216
+1 resume 2 native 13320 0 0 1360905
+1 resume 3 counts 6 4964775 216
+1 resume 3 native 13320 0 0 1360905
+1 resume 4 counts 6 4964775 216
+1 resume 4 native 13320 0 0 1360905
+1 resume 5 counts 6 4964775 216
+1 resume 5 native 13320 0 0 1360905
+1 resume 6 counts 6 4964775 216
+1 resume 6 native 13320 0 0 1360905
+1 resume 7 site 31 batches post 6 35 1
+1 resume 7 counts 7 4964782 216
+1 resume 7 native 13320 0 0 1360905
+1 resume 8 counts 7 4964803 216
+1 resume 8 native 13320 0 0 1360905
+1 resume 9 counts 7 4964803 216
+1 resume 9 native 13320 0 0 1360905
+1 resume 10 counts 7 4964803 216
+1 resume 10 native 13320 0 0 1360905
+1 resume 11 counts 7 4964803 216
+1 resume 11 native 13320 0 0 1360905
+1 resume 12 counts 7 4964803 216
+1 resume 12 native 13320 0 0 1360905
+1 resume 13 counts 7 4964803 216
+1 resume 13 native 13320 0 0 1360905
+1 resume 14 counts 7 4964803 216
+1 resume 14 native 13320 0 0 1360905
+1 resume 15 site 27 search call 7 124 1
+1 resume 15 site 3 check call 8 72 1
+1 resume 15 counts 9 4964793 162
+1 resume 15 native 9990 3278 95695 1287495
+1 resume 16 counts 9 4964773 0
+1 resume 16 native 0 13112 384701 1065473
+1 resume 17 counts 9 4964773 0
+1 resume 17 native 0 13112 384701 1065473
+1 resume 18 counts 9 4964773 0
+1 resume 18 native 0 13112 384701 1065473
+1 resume 19 counts 9 4964773 0
+1 resume 19 native 0 13112 384701 1065473
+1 resume 20 counts 9 4964773 0
+1 resume 20 native 0 13112 384701 1065473
+1 resume 21 counts 9 4964773 0
+1 resume 21 native 0 13112 384701 1065473
+1 resume 22 counts 9 4964773 0
+1 resume 22 native 0 13112 384701 1065473
+1 resume 23 counts 9 4964773 0
+1 resume 23 native 0 13112 384701 1065473
+1 resume 24 release 9 3008
+1 resume 24 release 8 3008
+1 resume 24 release 7 3008
+1 resume 24 release 6 3008
+1 resume 24 release 5 3008
+1 resume 24 release 4 3008
+1 resume 24 release 3 3008
+1 resume 24 release 2 3008
+1 resume 24 release 1 3008
+2 resume 0 site 20 spin loop 0 36 1
+2 resume 0 site 26 probe loop 1 82 1
+2 resume 0 site 27 search loop 2 115 1
+2 resume 0 site 26 probe call 3 76 1
+2 resume 0 site 27 search post 4 52 1
+2 resume 0 site 3 check loop 5 75 1
+2 resume 0 counts 6 4963557 209
+2 resume 0 native 12501 0 0 1278388
+2 resume 1 counts 6 4964787 219
+2 resume 1 native 13320 0 0 1361453
+2 resume 2 counts 6 4964787 219
+2 resume 2 native 13320 0 0 1361453
+2 resume 3 counts 6 4964787 219
+2 resume 3 native 13320 0 0 1361453
+2 resume 4 counts 6 4964787 219
+2 resume 4 native 13320 0 0 1361453
+2 resume 5 counts 6 4964787 219
+2 resume 5 native 13320 0 0 1361453
+2 resume 6 counts 6 4964787 219
+2 resume 6 native 13320 0 0 1361453
+2 resume 7 site 31 batches post 6 35 1
+2 resume 7 counts 7 4964794 219
+2 resume 7 native 13320 0 0 1361453
+2 resume 8 counts 7 4964815 219
+2 resume 8 native 13320 0 0 1361453
+2 resume 9 counts 7 4964815 219
+2 resume 9 native 13320 0 0 1361453
+2 resume 10 counts 7 4964815 219
+2 resume 10 native 13320 0 0 1361453
+2 resume 11 counts 7 4964815 219
+2 resume 11 native 13320 0 0 1361453
+2 resume 12 counts 7 4964815 219
+2 resume 12 native 13320 0 0 1361453
+2 resume 13 counts 7 4964815 219
+2 resume 13 native 13320 0 0 1361453
+2 resume 14 counts 7 4964815 219
+2 resume 14 native 13320 0 0 1361453
+2 resume 15 site 27 search call 7 124 1
+2 resume 15 site 3 check call 8 72 1
+2 resume 15 counts 9 4964779 164
+2 resume 15 native 9990 3278 95349 1288387
+2 resume 16 counts 9 4964723 0
+2 resume 16 native 0 13151 390527 1059603
+2 resume 17 counts 9 4964723 0
+2 resume 17 native 0 13151 390527 1059603
+2 resume 18 counts 9 4964723 0
+2 resume 18 native 0 13151 390527 1059603
+2 resume 19 counts 9 4964723 0
+2 resume 19 native 0 13151 390527 1059603
+2 resume 20 counts 9 4964723 0
+2 resume 20 native 0 13151 390527 1059603
+2 resume 21 counts 9 4964723 0
+2 resume 21 native 0 13151 390527 1059603
+2 resume 22 counts 9 4964723 0
+2 resume 22 native 0 13151 390527 1059603
+2 resume 23 counts 9 4964723 0
+2 resume 23 native 0 13151 390527 1059603
+2 resume 24 release 9 3008
+2 resume 24 release 8 3008
+2 resume 24 release 7 3008
+2 resume 24 release 6 3008
+2 resume 24 release 5 3008
+2 resume 24 release 4 3008
+2 resume 24 release 3 3008
+2 resume 24 release 2 3008
+2 resume 24 release 1 3008
+3 resume 0 site 20 spin loop 0 36 1
+3 resume 0 site 26 probe loop 1 82 1
+3 resume 0 site 27 search loop 2 115 1
+3 resume 0 site 26 probe call 3 76 1
+3 resume 0 site 3 check loop 4 75 1
+3 resume 0 site 27 search post 5 52 1
+3 resume 0 counts 6 4963883 223
+3 resume 0 native 12501 0 0 1268446
+3 resume 1 counts 6 4965192 237
+3 resume 1 native 13320 0 0 1350876
+3 resume 2 counts 6 4965192 237
+3 resume 2 native 13320 0 0 1350876
+3 resume 3 counts 6 4965192 237
+3 resume 3 native 13320 0 0 1350876
+3 resume 4 counts 6 4965192 237
+3 resume 4 native 13320 0 0 1350876
+3 resume 5 counts 6 4965192 237
+3 resume 5 native 13320 0 0 1350876
+3 resume 6 counts 6 4965192 237
+3 resume 6 native 13320 0 0 1350876
+3 resume 7 site 31 batches post 6 35 1
+3 resume 7 counts 7 4965199 237
+3 resume 7 native 13320 0 0 1350876
+3 resume 8 counts 7 4965220 237
+3 resume 8 native 13320 0 0 1350876
+3 resume 9 counts 7 4965220 237
+3 resume 9 native 13320 0 0 1350876
+3 resume 10 counts 7 4965220 237
+3 resume 10 native 13320 0 0 1350876
+3 resume 11 counts 7 4965220 237
+3 resume 11 native 13320 0 0 1350876
+3 resume 12 counts 7 4965220 237
+3 resume 12 native 13320 0 0 1350876
+3 resume 13 counts 7 4965220 237
+3 resume 13 native 13320 0 0 1350876
+3 resume 14 counts 7 4965220 237
+3 resume 14 native 13320 0 0 1350876
+3 resume 15 site 27 search call 7 124 1
+3 resume 15 site 3 check call 8 72 1
+3 resume 15 counts 9 4965116 178
+3 resume 15 native 9990 3291 96706 1278821
+3 resume 16 counts 9 4964805 0
+3 resume 16 native 0 13125 377803 1072453
+3 resume 17 counts 9 4964805 0
+3 resume 17 native 0 13125 377803 1072453
+3 resume 18 counts 9 4964805 0
+3 resume 18 native 0 13125 377803 1072453
+3 resume 19 counts 9 4964805 0
+3 resume 19 native 0 13125 377803 1072453
+3 resume 20 counts 9 4964805 0
+3 resume 20 native 0 13125 377803 1072453
+3 resume 21 counts 9 4964805 0
+3 resume 21 native 0 13125 377803 1072453
+3 resume 22 counts 9 4964805 0
+3 resume 22 native 0 13125 377803 1072453
+3 resume 23 counts 9 4964805 0
+3 resume 23 native 0 13125 377803 1072453
+3 resume 24 release 9 3008
+3 resume 24 release 8 3008
+3 resume 24 release 7 3008
+3 resume 24 release 6 3008
+3 resume 24 release 5 3008
+3 resume 24 release 4 3008
+3 resume 24 release 3 3008
+3 resume 24 release 2 3008
+3 resume 24 release 1 3008
+4 resume 0 site 20 spin loop 0 36 1
+4 resume 0 site 26 probe loop 1 82 1
+4 resume 0 site 27 search loop 2 115 1
+4 resume 0 site 26 probe call 3 76 1
+4 resume 0 site 27 search post 4 52 1
+4 resume 0 site 3 check loop 5 75 1
+4 resume 0 counts 6 4964021 211
+4 resume 0 native 12488 0 0 1253991
+4 resume 1 counts 6 4965097 221
+4 resume 1 native 13320 0 0 1352482
+4 resume 2 counts 6 4965097 221
+4 resume 2 native 13320 0 0 1352482
+4 resume 3 counts 6 4965097 221
+4 resume 3 native 13320 0 0 1352482
+4 resume 4 counts 6 4965097 221
+4 resume 4 native 13320 0 0 1352482
+4 resume 5 counts 6 4965097 221
+4 resume 5 native 13320 0 0 1352482
+4 resume 6 counts 6 4965097 221
+4 resume 6 native 13320 0 0 1352482
+4 resume 7 site 31 batches post 6 35 1
+4 resume 7 counts 7 4965104 221
+4 resume 7 native 13320 0 0 1352482
+4 resume 8 counts 7 4965125 221
+4 resume 8 native 13320 0 0 1352482
+4 resume 9 counts 7 4965125 221
+4 resume 9 native 13320 0 0 1352482
+4 resume 10 counts 7 4965125 221
+4 resume 10 native 13320 0 0 1352482
+4 resume 11 counts 7 4965125 221
+4 resume 11 native 13320 0 0 1352482
+4 resume 12 counts 7 4965125 221
+4 resume 12 native 13320 0 0 1352482
+4 resume 13 counts 7 4965125 221
+4 resume 13 native 13320 0 0 1352482
+4 resume 14 counts 7 4965125 221
+4 resume 14 native 13320 0 0 1352482
+4 resume 15 site 27 search call 7 124 1
+4 resume 15 site 3 check call 8 72 1
+4 resume 15 counts 9 4965013 166
+4 resume 15 native 9990 3278 97585 1279208
+4 resume 16 counts 9 4964813 0
+4 resume 16 native 0 13151 386074 1064155
+4 resume 17 counts 9 4964813 0
+4 resume 17 native 0 13151 386074 1064155
+4 resume 18 counts 9 4964813 0
+4 resume 18 native 0 13151 386074 1064155
+4 resume 19 counts 9 4964813 0
+4 resume 19 native 0 13151 386074 1064155
+4 resume 20 counts 9 4964813 0
+4 resume 20 native 0 13151 386074 1064155
+4 resume 21 counts 9 4964813 0
+4 resume 21 native 0 13151 386074 1064155
+4 resume 22 counts 9 4964813 0
+4 resume 22 native 0 13151 386074 1064155
+4 resume 23 counts 9 4964813 0
+4 resume 23 native 0 13151 386074 1064155
+4 resume 24 release 9 3008
+4 resume 24 release 8 3008
+4 resume 24 release 7 3008
+4 resume 24 release 6 3008
+4 resume 24 release 5 3008
+4 resume 24 release 4 3008
+4 resume 24 release 3 3008
+4 resume 24 release 2 3008
+4 resume 24 release 1 3008
+5 resume 0 site 20 spin loop 0 36 1
+5 resume 0 site 26 probe loop 1 82 1
+5 resume 0 site 27 search loop 2 115 1
+5 resume 0 site 26 probe call 3 76 1
+5 resume 0 site 27 search post 4 52 1
+5 resume 0 site 3 check loop 5 75 1
+5 resume 0 counts 6 4963499 202
+5 resume 0 native 12488 0 0 1272628
+5 resume 1 counts 6 4964425 207
+5 resume 1 native 13320 0 0 1374276
+5 resume 2 counts 6 4964425 207
+5 resume 2 native 13320 0 0 1374276
+5 resume 3 counts 6 4964425 207
+5 resume 3 native 13320 0 0 1374276
+5 resume 4 counts 6 4964425 207
+5 resume 4 native 13320 0 0 1374276
+5 resume 5 counts 6 4964425 207
+5 resume 5 native 13320 0 0 1374276
+5 resume 6 counts 6 4964425 207
+5 resume 6 native 13320 0 0 1374276
+5 resume 7 site 31 batches post 6 35 1
+5 resume 7 counts 7 4964432 207
+5 resume 7 native 13320 0 0 1374276
+5 resume 8 counts 7 4964453 207
+5 resume 8 native 13320 0 0 1374276
+5 resume 9 counts 7 4964453 207
+5 resume 9 native 13320 0 0 1374276
+5 resume 10 counts 7 4964453 207
+5 resume 10 native 13320 0 0 1374276
+5 resume 11 counts 7 4964453 207
+5 resume 11 native 13320 0 0 1374276
+5 resume 12 counts 7 4964453 207
+5 resume 12 native 13320 0 0 1374276
+5 resume 13 counts 7 4964453 207
+5 resume 13 native 13320 0 0 1374276
+5 resume 14 counts 7 4964453 207
+5 resume 14 native 13320 0 0 1374276
+5 resume 15 site 27 search call 7 124 1
+5 resume 15 site 3 check call 8 72 1
+5 resume 15 counts 9 4964538 155
+5 resume 15 native 9990 3278 108755 1284600
+5 resume 16 counts 9 4964926 0
+5 resume 16 native 0 13151 404306 1046108
+5 resume 17 counts 9 4964926 0
+5 resume 17 native 0 13151 404306 1046108
+5 resume 18 counts 9 4964926 0
+5 resume 18 native 0 13151 404306 1046108
+5 resume 19 counts 9 4964926 0
+5 resume 19 native 0 13151 404306 1046108
+5 resume 20 counts 9 4964926 0
+5 resume 20 native 0 13151 404306 1046108
+5 resume 21 counts 9 4964926 0
+5 resume 21 native 0 13151 404306 1046108
+5 resume 22 counts 9 4964926 0
+5 resume 22 native 0 13151 404306 1046108
+5 resume 23 counts 9 4964926 0
+5 resume 23 native 0 13151 404306 1046108
+5 resume 24 release 9 3008
+5 resume 24 release 8 3008
+5 resume 24 release 7 3008
+5 resume 24 release 6 3008
+5 resume 24 release 5 3008
+5 resume 24 release 4 3008
+5 resume 24 release 3 3008
+5 resume 24 release 2 3008
+5 resume 24 release 1 3008
+6 resume 0 site 20 spin loop 0 36 1
+6 resume 0 site 26 probe loop 1 82 1
+6 resume 0 site 27 search loop 2 115 1
+6 resume 0 site 26 probe call 3 76 1
+6 resume 0 site 27 search post 4 52 1
+6 resume 0 site 3 check loop 5 75 1
+6 resume 0 counts 6 4962747 174
+6 resume 0 native 12501 0 0 1299651
+6 resume 1 counts 6 4964064 185
+6 resume 1 native 13320 0 0 1375416
+6 resume 2 counts 6 4964064 185
+6 resume 2 native 13320 0 0 1375416
+6 resume 3 counts 6 4964064 185
+6 resume 3 native 13320 0 0 1375416
+6 resume 4 counts 6 4964064 185
+6 resume 4 native 13320 0 0 1375416
+6 resume 5 counts 6 4964064 185
+6 resume 5 native 13320 0 0 1375416
+6 resume 6 counts 6 4964064 185
+6 resume 6 native 13320 0 0 1375416
+6 resume 7 site 31 batches post 6 35 1
+6 resume 7 counts 7 4964071 185
+6 resume 7 native 13320 0 0 1375416
+6 resume 8 counts 7 4964092 185
+6 resume 8 native 13320 0 0 1375416
+6 resume 9 counts 7 4964092 185
+6 resume 9 native 13320 0 0 1375416
+6 resume 10 counts 7 4964092 185
+6 resume 10 native 13320 0 0 1375416
+6 resume 11 counts 7 4964092 185
+6 resume 11 native 13320 0 0 1375416
+6 resume 12 counts 7 4964092 185
+6 resume 12 native 13320 0 0 1375416
+6 resume 13 counts 7 4964092 185
+6 resume 13 native 13320 0 0 1375416
+6 resume 14 counts 7 4964092 185
+6 resume 14 native 13320 0 0 1375416
+6 resume 15 site 27 search call 7 124 1
+6 resume 15 site 3 check call 8 72 1
+6 resume 15 counts 9 4964264 139
+6 resume 15 native 9990 3278 98001 1295881
+6 resume 16 counts 9 4964821 0
+6 resume 16 native 0 13151 392112 1058179
+6 resume 17 counts 9 4964821 0
+6 resume 17 native 0 13151 392112 1058179
+6 resume 18 counts 9 4964821 0
+6 resume 18 native 0 13151 392112 1058179
+6 resume 19 counts 9 4964821 0
+6 resume 19 native 0 13151 392112 1058179
+6 resume 20 counts 9 4964821 0
+6 resume 20 native 0 13151 392112 1058179
+6 resume 21 counts 9 4964821 0
+6 resume 21 native 0 13151 392112 1058179
+6 resume 22 counts 9 4964821 0
+6 resume 22 native 0 13151 392112 1058179
+6 resume 23 counts 9 4964821 0
+6 resume 23 native 0 13151 392112 1058179
+6 resume 24 release 9 3008
+6 resume 24 release 8 3008
+6 resume 24 release 7 3008
+6 resume 24 release 6 3008
+6 resume 24 release 5 3008
+6 resume 24 release 4 3008
+6 resume 24 release 3 3008
+6 resume 24 release 2 3008
+6 resume 24 release 1 3008
+7 resume 0 site 20 spin loop 0 36 1
+7 resume 0 site 26 probe loop 1 82 1
+7 resume 0 site 27 search loop 2 115 1
+7 resume 0 site 26 probe call 3 76 1
+7 resume 0 site 27 search post 4 52 1
+7 resume 0 site 3 check loop 5 75 1
+7 resume 0 counts 6 4963245 188
+7 resume 0 native 12501 0 0 1269860
+7 resume 1 counts 6 4964283 200
+7 resume 1 native 13320 0 0 1370341
+7 resume 2 counts 6 4964283 200
+7 resume 2 native 13320 0 0 1370341
+7 resume 3 counts 6 4964283 200
+7 resume 3 native 13320 0 0 1370341
+7 resume 4 counts 6 4964283 200
+7 resume 4 native 13320 0 0 1370341
+7 resume 5 counts 6 4964283 200
+7 resume 5 native 13320 0 0 1370341
+7 resume 6 counts 6 4964283 200
+7 resume 6 native 13320 0 0 1370341
+7 resume 7 site 31 batches post 6 35 1
+7 resume 7 counts 7 4964290 200
+7 resume 7 native 13320 0 0 1370341
+7 resume 8 counts 7 4964311 200
+7 resume 8 native 13320 0 0 1370341
+7 resume 9 counts 7 4964311 200
+7 resume 9 native 13320 0 0 1370341
+7 resume 10 counts 7 4964311 200
+7 resume 10 native 13320 0 0 1370341
+7 resume 11 counts 7 4964311 200
+7 resume 11 native 13320 0 0 1370341
+7 resume 12 counts 7 4964311 200
+7 resume 12 native 13320 0 0 1370341
+7 resume 13 counts 7 4964311 200
+7 resume 13 native 13320 0 0 1370341
+7 resume 14 counts 7 4964311 200
+7 resume 14 native 13320 0 0 1370341
+7 resume 15 site 27 search call 7 124 1
+7 resume 15 site 3 check call 8 72 1
+7 resume 15 counts 9 4964385 150
+7 resume 15 native 9990 3291 91049 1298980
+7 resume 16 counts 9 4964660 0
+7 resume 16 native 0 13151 383900 1066023
+7 resume 17 counts 9 4964660 0
+7 resume 17 native 0 13151 383900 1066023
+7 resume 18 counts 9 4964660 0
+7 resume 18 native 0 13151 383900 1066023
+7 resume 19 counts 9 4964660 0
+7 resume 19 native 0 13151 383900 1066023
+7 resume 20 counts 9 4964660 0
+7 resume 20 native 0 13151 383900 1066023
+7 resume 21 counts 9 4964660 0
+7 resume 21 native 0 13151 383900 1066023
+7 resume 22 counts 9 4964660 0
+7 resume 22 native 0 13151 383900 1066023
+7 resume 23 counts 9 4964660 0
+7 resume 23 native 0 13151 383900 1066023
+7 resume 24 release 9 3008
+7 resume 24 release 8 3008
+7 resume 24 release 7 3008
+7 resume 24 release 6 3008
+7 resume 24 release 5 3008
+7 resume 24 release 4 3008
+7 resume 24 release 3 3008
+7 resume 24 release 2 3008
+7 resume 24 release 1 3008
+8 resume 0 site 20 spin loop 0 36 1
+8 resume 0 site 26 probe loop 1 82 1
+8 resume 0 site 27 search loop 2 115 1
+8 resume 0 site 26 probe call 3 76 1
+8 resume 0 site 3 check loop 4 75 1
+8 resume 0 site 27 search post 5 52 1
+8 resume 0 counts 6 4963367 209
+8 resume 0 native 12501 0 0 1272272
+8 resume 1 counts 6 4964344 214
+8 resume 1 native 13320 0 0 1370227
+8 resume 2 counts 6 4964344 214
+8 resume 2 native 13320 0 0 1370227
+8 resume 3 counts 6 4964344 214
+8 resume 3 native 13320 0 0 1370227
+8 resume 4 counts 6 4964344 214
+8 resume 4 native 13320 0 0 1370227
+8 resume 5 counts 6 4964344 214
+8 resume 5 native 13320 0 0 1370227
+8 resume 6 counts 6 4964344 214
+8 resume 6 native 13320 0 0 1370227
+8 resume 7 site 31 batches post 6 35 1
+8 resume 7 counts 7 4964351 214
+8 resume 7 native 13320 0 0 1370227
+8 resume 8 counts 7 4964372 214
+8 resume 8 native 13320 0 0 1370227
+8 resume 9 counts 7 4964372 214
+8 resume 9 native 13320 0 0 1370227
+8 resume 10 counts 7 4964372 214
+8 resume 10 native 13320 0 0 1370227
+8 resume 11 counts 7 4964372 214
+8 resume 11 native 13320 0 0 1370227
+8 resume 12 counts 7 4964372 214
+8 resume 12 native 13320 0 0 1370227
+8 resume 13 counts 7 4964372 214
+8 resume 13 native 13320 0 0 1370227
+8 resume 14 counts 7 4964372 214
+8 resume 14 native 13320 0 0 1370227
+8 resume 15 site 27 search call 7 124 1
+8 resume 15 site 3 check call 8 72 1
+8 resume 15 counts 9 4964467 160
+8 resume 15 native 9990 3291 104275 1286240
+8 resume 16 counts 9 4964751 0
+8 resume 16 native 0 13151 391255 1058885
+8 resume 17 counts 9 4964751 0
+8 resume 17 native 0 13151 391255 1058885
+8 resume 18 counts 9 4964751 0
+8 resume 18 native 0 13151 391255 1058885
+8 resume 19 counts 9 4964751 0
+8 resume 19 native 0 13151 391255 1058885
+8 resume 20 counts 9 4964751 0
+8 resume 20 native 0 13151 391255 1058885
+8 resume 21 counts 9 4964751 0
+8 resume 21 native 0 13151 391255 1058885
+8 resume 22 counts 9 4964751 0
+8 resume 22 native 0 13151 391255 1058885
+8 resume 23 counts 9 4964751 0
+8 resume 23 native 0 13151 391255 1058885
+8 resume 24 release 9 3008
+8 resume 24 release 8 3008
+8 resume 24 release 7 3008
+8 resume 24 release 6 3008
+8 resume 24 release 5 3008
+8 resume 24 release 4 3008
+8 resume 24 release 3 3008
+8 resume 24 release 2 3008
+8 resume 24 release 1 3008
+0 score 0 site 20 spin loop 0 36 1
+0 score 0 site 26 probe loop 1 82 1
+0 score 0 site 27 search loop 2 115 1
+0 score 0 site 26 probe call 3 76 1
+0 score 0 site 27 search post 4 52 1
+0 score 0 site 3 check loop 5 75 1
+0 score 0 counts 6 4959004 6
+0 score 0 native 12501 0 0 1364663
+0 score 1 counts 6 4960085 5
+0 score 1 native 13320 0 0 1444611
+0 score 2 counts 6 4960085 5
+0 score 2 native 13320 0 0 1444611
+0 score 3 counts 6 4960085 5
+0 score 3 native 13320 0 0 1444611
+0 score 4 counts 6 4960085 5
+0 score 4 native 13320 0 0 1444611
+0 score 5 counts 6 4960085 5
+0 score 5 native 13320 0 0 1444611
+0 score 6 counts 6 4960085 5
+0 score 6 native 13320 0 0 1444611
+0 score 7 site 31 batches post 6 35 1
+0 score 7 counts 7 4960092 5
+0 score 7 native 13320 0 0 1444611
+0 score 8 counts 7 4960113 5
+0 score 8 native 13320 0 0 1444611
+0 score 9 counts 7 4960113 5
+0 score 9 native 13320 0 0 1444611
+0 score 10 counts 7 4960113 5
+0 score 10 native 13320 0 0 1444611
+0 score 11 counts 7 4960113 5
+0 score 11 native 13320 0 0 1444611
+0 score 12 counts 7 4960113 5
+0 score 12 native 13320 0 0 1444611
+0 score 13 counts 7 4960113 5
+0 score 13 native 13320 0 0 1444611
+0 score 14 counts 7 4960113 5
+0 score 14 native 13320 0 0 1444611
+0 score 15 site 27 search call 7 124 1
+0 score 15 site 3 check call 8 72 1
+0 score 15 counts 9 4961334 5
+0 score 15 native 9990 3278 102096 1343507
+0 score 16 counts 9 4964820 0
+0 score 16 native 0 13112 400752 1049577
+0 score 17 counts 9 4964820 0
+0 score 17 native 0 13112 400752 1049577
+0 score 18 counts 9 4964820 0
+0 score 18 native 0 13112 400752 1049577
+0 score 19 counts 9 4964820 0
+0 score 19 native 0 13112 400752 1049577
+0 score 20 counts 9 4964820 0
+0 score 20 native 0 13112 400752 1049577
+0 score 21 counts 9 4964820 0
+0 score 21 native 0 13112 400752 1049577
+0 score 22 counts 9 4964820 0
+0 score 22 native 0 13112 400752 1049577
+0 score 23 counts 9 4964820 0
+0 score 23 native 0 13112 400752 1049577
+0 score 24 release 9 3008
+0 score 24 release 8 3008
+0 score 24 release 7 3008
+0 score 24 release 6 3008
+0 score 24 release 5 3008
+0 score 24 release 4 3008
+0 score 24 release 3 3008
+0 score 24 release 2 3008
+0 score 24 release 1 3008
+1 score 0 site 20 spin loop 0 36 1
+1 score 0 site 26 probe loop 1 82 1
+1 score 0 site 27 search loop 2 115 1
+1 score 0 site 26 probe call 3 76 1
+1 score 0 site 27 search post 4 52 1
+1 score 0 site 3 check loop 5 75 1
+1 score 0 counts 6 4959300 6
+1 score 0 native 12501 0 0 1343633
+1 score 1 counts 6 4960038 0
+1 score 1 native 13320 0 0 1446608
+1 score 2 counts 6 4960038 0
+1 score 2 native 13320 0 0 1446608
+1 score 3 counts 6 4960038 0
+1 score 3 native 13320 0 0 1446608
+1 score 4 counts 6 4960038 0
+1 score 4 native 13320 0 0 1446608
+1 score 5 counts 6 4960038 0
+1 score 5 native 13320 0 0 1446608
+1 score 6 counts 6 4960038 0
+1 score 6 native 13320 0 0 1446608
+1 score 7 site 31 batches post 6 35 1
+1 score 7 counts 7 4960045 0
+1 score 7 native 13320 0 0 1446608
+1 score 8 counts 7 4960066 0
+1 score 8 native 13320 0 0 1446608
+1 score 9 counts 7 4960066 0
+1 score 9 native 13320 0 0 1446608
+1 score 10 counts 7 4960066 0
+1 score 10 native 13320 0 0 1446608
+1 score 11 counts 7 4960066 0
+1 score 11 native 13320 0 0 1446608
+1 score 12 counts 7 4960066 0
+1 score 12 native 13320 0 0 1446608
+1 score 13 counts 7 4960066 0
+1 score 13 native 13320 0 0 1446608
+1 score 14 counts 7 4960066 0
+1 score 14 native 13320 0 0 1446608
+1 score 15 site 27 search call 7 124 1
+1 score 15 site 3 check call 8 72 1
+1 score 15 counts 9 4961251 0
+1 score 15 native 9990 3278 98314 1349196
+1 score 16 counts 9 4964773 0
+1 score 16 native 0 13112 384701 1065473
+1 score 17 counts 9 4964773 0
+1 score 17 native 0 13112 384701 1065473
+1 score 18 counts 9 4964773 0
+1 score 18 native 0 13112 384701 1065473
+1 score 19 counts 9 4964773 0
+1 score 19 native 0 13112 384701 1065473
+1 score 20 counts 9 4964773 0
+1 score 20 native 0 13112 384701 1065473
+1 score 21 counts 9 4964773 0
+1 score 21 native 0 13112 384701 1065473
+1 score 22 counts 9 4964773 0
+1 score 22 native 0 13112 384701 1065473
+1 score 23 counts 9 4964773 0
+1 score 23 native 0 13112 384701 1065473
+1 score 24 release 9 3008
+1 score 24 release 8 3008
+1 score 24 release 7 3008
+1 score 24 release 6 3008
+1 score 24 release 5 3008
+1 score 24 release 4 3008
+1 score 24 release 3 3008
+1 score 24 release 2 3008
+1 score 24 release 1 3008
+2 score 0 site 20 spin loop 0 36 1
+2 score 0 site 26 probe loop 1 82 1
+2 score 0 site 27 search loop 2 115 1
+2 score 0 site 26 probe call 3 76 1
+2 score 0 site 27 search post 4 52 1
+2 score 0 site 3 check loop 5 75 1
+2 score 0 counts 6 4958995 1
+2 score 0 native 12501 0 0 1358974
+2 score 1 counts 6 4959956 3
+2 score 1 native 13320 0 0 1445501
+2 score 2 counts 6 4959956 3
+2 score 2 native 13320 0 0 1445501
+2 score 3 counts 6 4959956 3
+2 score 3 native 13320 0 0 1445501
+2 score 4 counts 6 4959956 3
+2 score 4 native 13320 0 0 1445501
+2 score 5 counts 6 4959956 3
+2 score 5 native 13320 0 0 1445501
+2 score 6 counts 6 4959956 3
+2 score 6 native 13320 0 0 1445501
+2 score 7 site 31 batches post 6 35 1
+2 score 7 counts 7 4959963 3
+2 score 7 native 13320 0 0 1445501
+2 score 8 counts 7 4959984 3
+2 score 8 native 13320 0 0 1445501
+2 score 9 counts 7 4959984 3
+2 score 9 native 13320 0 0 1445501
+2 score 10 counts 7 4959984 3
+2 score 10 native 13320 0 0 1445501
+2 score 11 counts 7 4959984 3
+2 score 11 native 13320 0 0 1445501
+2 score 12 counts 7 4959984 3
+2 score 12 native 13320 0 0 1445501
+2 score 13 counts 7 4959984 3
+2 score 13 native 13320 0 0 1445501
+2 score 14 counts 7 4959984 3
+2 score 14 native 13320 0 0 1445501
+2 score 15 site 27 search call 7 124 1
+2 score 15 site 3 check call 8 72 1
+2 score 15 counts 9 4961198 3
+2 score 15 native 9990 3291 104114 1342314
+2 score 16 counts 9 4964723 0
+2 score 16 native 0 13151 390527 1059603
+2 score 17 counts 9 4964723 0
+2 score 17 native 0 13151 390527 1059603
+2 score 18 counts 9 4964723 0
+2 score 18 native 0 13151 390527 1059603
+2 score 19 counts 9 4964723 0
+2 score 19 native 0 13151 390527 1059603
+2 score 20 counts 9 4964723 0
+2 score 20 native 0 13151 390527 1059603
+2 score 21 counts 9 4964723 0
+2 score 21 native 0 13151 390527 1059603
+2 score 22 counts 9 4964723 0
+2 score 22 native 0 13151 390527 1059603
+2 score 23 counts 9 4964723 0
+2 score 23 native 0 13151 390527 1059603
+2 score 24 release 9 3008
+2 score 24 release 8 3008
+2 score 24 release 7 3008
+2 score 24 release 6 3008
+2 score 24 release 5 3008
+2 score 24 release 4 3008
+2 score 24 release 3 3008
+2 score 24 release 2 3008
+2 score 24 release 1 3008
+3 score 0 site 20 spin loop 0 36 1
+3 score 0 site 26 probe loop 1 82 1
+3 score 0 site 27 search loop 2 115 1
+3 score 0 site 26 probe call 3 76 1
+3 score 0 site 27 search post 4 52 1
+3 score 0 site 3 check loop 5 75 1
+3 score 0 counts 6 4959444 22
+3 score 0 native 12501 0 0 1347975
+3 score 1 counts 6 4960009 2
+3 score 1 native 13320 0 0 1445256
+3 score 2 counts 6 4960009 2
+3 score 2 native 13320 0 0 1445256
+3 score 3 counts 6 4960009 2
+3 score 3 native 13320 0 0 1445256
+3 score 4 counts 6 4960009 2
+3 score 4 native 13320 0 0 1445256
+3 score 5 counts 6 4960009 2
+3 score 5 native 13320 0 0 1445256
+3 score 6 counts 6 4960009 2
+3 score 6 native 13320 0 0 1445256
+3 score 7 site 31 batches post 6 35 1
+3 score 7 counts 7 4960016 2
+3 score 7 native 13320 0 0 1445256
+3 score 8 counts 7 4960037 2
+3 score 8 native 13320 0 0 1445256
+3 score 9 counts 7 4960037 2
+3 score 9 native 13320 0 0 1445256
+3 score 10 counts 7 4960037 2
+3 score 10 native 13320 0 0 1445256
+3 score 11 counts 7 4960037 2
+3 score 11 native 13320 0 0 1445256
+3 score 12 counts 7 4960037 2
+3 score 12 native 13320 0 0 1445256
+3 score 13 counts 7 4960037 2
+3 score 13 native 13320 0 0 1445256
+3 score 14 counts 7 4960037 2
+3 score 14 native 13320 0 0 1445256
+3 score 15 site 27 search call 7 124 1
+3 score 15 site 3 check call 8 72 1
+3 score 15 counts 9 4961237 2
+3 score 15 native 9990 3278 95912 1350288
+3 score 16 counts 9 4964805 0
+3 score 16 native 0 13125 377803 1072453
+3 score 17 counts 9 4964805 0
+3 score 17 native 0 13125 377803 1072453
+3 score 18 counts 9 4964805 0
+3 score 18 native 0 13125 377803 1072453
+3 score 19 counts 9 4964805 0
+3 score 19 native 0 13125 377803 1072453
+3 score 20 counts 9 4964805 0
+3 score 20 native 0 13125 377803 1072453
+3 score 21 counts 9 4964805 0
+3 score 21 native 0 13125 377803 1072453
+3 score 22 counts 9 4964805 0
+3 score 22 native 0 13125 377803 1072453
+3 score 23 counts 9 4964805 0
+3 score 23 native 0 13125 377803 1072453
+3 score 24 release 9 3008
+3 score 24 release 8 3008
+3 score 24 release 7 3008
+3 score 24 release 6 3008
+3 score 24 release 5 3008
+3 score 24 release 4 3008
+3 score 24 release 3 3008
+3 score 24 release 2 3008
+3 score 24 release 1 3008
+4 score 0 site 20 spin loop 0 36 1
+4 score 0 site 26 probe loop 1 82 1
+4 score 0 site 27 search loop 2 115 1
+4 score 0 site 26 probe call 3 76 1
+4 score 0 site 27 search post 4 52 1
+4 score 0 site 3 check loop 5 75 1
+4 score 0 counts 6 4959215 6
+4 score 0 native 12501 0 0 1341759
+4 score 1 counts 6 4960032 3
+4 score 1 native 13320 0 0 1444961
+4 score 2 counts 6 4960032 3
+4 score 2 native 13320 0 0 1444961
+4 score 3 counts 6 4960032 3
+4 score 3 native 13320 0 0 1444961
+4 score 4 counts 6 4960032 3
+4 score 4 native 13320 0 0 1444961
+4 score 5 counts 6 4960032 3
+4 score 5 native 13320 0 0 1444961
+4 score 6 counts 6 4960032 3
+4 score 6 native 13320 0 0 1444961
+4 score 7 site 31 batches post 6 35 1
+4 score 7 counts 7 4960039 3
+4 score 7 native 13320 0 0 1444961
+4 score 8 counts 7 4960060 3
+4 score 8 native 13320 0 0 1444961
+4 score 9 counts 7 4960060 3
+4 score 9 native 13320 0 0 1444961
+4 score 10 counts 7 4960060 3
+4 score 10 native 13320 0 0 1444961
+4 score 11 counts 7 4960060 3
+4 score 11 native 13320 0 0 1444961
+4 score 12 counts 7 4960060 3
+4 score 12 native 13320 0 0 1444961
+4 score 13 counts 7 4960060 3
+4 score 13 native 13320 0 0 1444961
+4 score 14 counts 7 4960060 3
+4 score 14 native 13320 0 0 1444961
+4 score 15 site 27 search call 7 124 1
+4 score 15 site 3 check call 8 72 1
+4 score 15 counts 9 4961276 3
+4 score 15 native 9990 3291 92470 1353411
+4 score 16 counts 9 4964813 0
+4 score 16 native 0 13151 386074 1064155
+4 score 17 counts 9 4964813 0
+4 score 17 native 0 13151 386074 1064155
+4 score 18 counts 9 4964813 0
+4 score 18 native 0 13151 386074 1064155
+4 score 19 counts 9 4964813 0
+4 score 19 native 0 13151 386074 1064155
+4 score 20 counts 9 4964813 0
+4 score 20 native 0 13151 386074 1064155
+4 score 21 counts 9 4964813 0
+4 score 21 native 0 13151 386074 1064155
+4 score 22 counts 9 4964813 0
+4 score 22 native 0 13151 386074 1064155
+4 score 23 counts 9 4964813 0
+4 score 23 native 0 13151 386074 1064155
+4 score 24 release 9 3008
+4 score 24 release 8 3008
+4 score 24 release 7 3008
+4 score 24 release 6 3008
+4 score 24 release 5 3008
+4 score 24 release 4 3008
+4 score 24 release 3 3008
+4 score 24 release 2 3008
+4 score 24 release 1 3008
+5 score 0 site 20 spin loop 0 36 1
+5 score 0 site 26 probe loop 1 82 1
+5 score 0 site 27 search loop 2 115 1
+5 score 0 site 26 probe call 3 76 1
+5 score 0 site 27 search post 4 52 1
+5 score 0 site 3 check loop 5 75 1
+5 score 0 counts 6 4959208 0
+5 score 0 native 12501 0 0 1343530
+5 score 1 counts 6 4959971 0
+5 score 1 native 13320 0 0 1446613
+5 score 2 counts 6 4959971 0
+5 score 2 native 13320 0 0 1446613
+5 score 3 counts 6 4959971 0
+5 score 3 native 13320 0 0 1446613
+5 score 4 counts 6 4959971 0
+5 score 4 native 13320 0 0 1446613
+5 score 5 counts 6 4959971 0
+5 score 5 native 13320 0 0 1446613
+5 score 6 counts 6 4959971 0
+5 score 6 native 13320 0 0 1446613
+5 score 7 site 31 batches post 6 35 1
+5 score 7 counts 7 4959978 0
+5 score 7 native 13320 0 0 1446613
+5 score 8 counts 7 4959999 0
+5 score 8 native 13320 0 0 1446613
+5 score 9 counts 7 4959999 0
+5 score 9 native 13320 0 0 1446613
+5 score 10 counts 7 4959999 0
+5 score 10 native 13320 0 0 1446613
+5 score 11 counts 7 4959999 0
+5 score 11 native 13320 0 0 1446613
+5 score 12 counts 7 4959999 0
+5 score 12 native 13320 0 0 1446613
+5 score 13 counts 7 4959999 0
+5 score 13 native 13320 0 0 1446613
+5 score 14 counts 7 4959999 0
+5 score 14 native 13320 0 0 1446613
+5 score 15 site 27 search call 7 124 1
+5 score 15 site 3 check call 8 72 1
+5 score 15 counts 9 4961197 0
+5 score 15 native 9990 3291 94236 1353279
+5 score 16 counts 9 4964926 0
+5 score 16 native 0 13151 404306 1046108
+5 score 17 counts 9 4964926 0
+5 score 17 native 0 13151 404306 1046108
+5 score 18 counts 9 4964926 0
+5 score 18 native 0 13151 404306 1046108
+5 score 19 counts 9 4964926 0
+5 score 19 native 0 13151 404306 1046108
+5 score 20 counts 9 4964926 0
+5 score 20 native 0 13151 404306 1046108
+5 score 21 counts 9 4964926 0
+5 score 21 native 0 13151 404306 1046108
+5 score 22 counts 9 4964926 0
+5 score 22 native 0 13151 404306 1046108
+5 score 23 counts 9 4964926 0
+5 score 23 native 0 13151 404306 1046108
+5 score 24 release 9 3008
+5 score 24 release 8 3008
+5 score 24 release 7 3008
+5 score 24 release 6 3008
+5 score 24 release 5 3008
+5 score 24 release 4 3008
+5 score 24 release 3 3008
+5 score 24 release 2 3008
+5 score 24 release 1 3008
+6 score 0 site 20 spin loop 0 36 1
+6 score 0 site 26 probe loop 1 82 1
+6 score 0 site 27 search loop 2 115 1
+6 score 0 site 26 probe call 3 76 1
+6 score 0 site 27 search post 4 52 1
+6 score 0 site 3 check loop 5 75 1
+6 score 0 counts 6 4959313 14
+6 score 0 native 12501 0 0 1359891
+6 score 1 counts 6 4960244 8
+6 score 1 native 13320 0 0 1442485
+6 score 2 counts 6 4960244 8
+6 score 2 native 13320 0 0 1442485
+6 score 3 counts 6 4960244 8
+6 score 3 native 13320 0 0 1442485
+6 score 4 counts 6 4960244 8
+6 score 4 native 13320 0 0 1442485
+6 score 5 counts 6 4960244 8
+6 score 5 native 13320 0 0 1442485
+6 score 6 counts 6 4960244 8
+6 score 6 native 13320 0 0 1442485
+6 score 7 site 31 batches post 6 35 1
+6 score 7 counts 7 4960251 8
+6 score 7 native 13320 0 0 1442485
+6 score 8 counts 7 4960272 8
+6 score 8 native 13320 0 0 1442485
+6 score 9 counts 7 4960272 8
+6 score 9 native 13320 0 0 1442485
+6 score 10 counts 7 4960272 8
+6 score 10 native 13320 0 0 1442485
+6 score 11 counts 7 4960272 8
+6 score 11 native 13320 0 0 1442485
+6 score 12 counts 7 4960272 8
+6 score 12 native 13320 0 0 1442485
+6 score 13 counts 7 4960272 8
+6 score 13 native 13320 0 0 1442485
+6 score 14 counts 7 4960272 8
+6 score 14 native 13320 0 0 1442485
+6 score 15 site 27 search call 7 124 1
+6 score 15 site 3 check call 8 72 1
+6 score 15 counts 9 4961475 8
+6 score 15 native 9990 3291 89290 1354138
+6 score 16 counts 9 4964821 0
+6 score 16 native 0 13151 392112 1058179
+6 score 17 counts 9 4964821 0
+6 score 17 native 0 13151 392112 1058179
+6 score 18 counts 9 4964821 0
+6 score 18 native 0 13151 392112 1058179
+6 score 19 counts 9 4964821 0
+6 score 19 native 0 13151 392112 1058179
+6 score 20 counts 9 4964821 0
+6 score 20 native 0 13151 392112 1058179
+6 score 21 counts 9 4964821 0
+6 score 21 native 0 13151 392112 1058179
+6 score 22 counts 9 4964821 0
+6 score 22 native 0 13151 392112 1058179
+6 score 23 counts 9 4964821 0
+6 score 23 native 0 13151 392112 1058179
+6 score 24 release 9 3008
+6 score 24 release 8 3008
+6 score 24 release 7 3008
+6 score 24 release 6 3008
+6 score 24 release 5 3008
+6 score 24 release 4 3008
+6 score 24 release 3 3008
+6 score 24 release 2 3008
+6 score 24 release 1 3008
+7 score 0 site 20 spin loop 0 36 1
+7 score 0 site 26 probe loop 1 82 1
+7 score 0 site 27 search loop 2 115 1
+7 score 0 site 26 probe call 3 76 1
+7 score 0 site 27 search post 4 52 1
+7 score 0 site 3 check loop 5 75 1
+7 score 0 counts 6 4960154 45
+7 score 0 native 12501 0 0 1328313
+7 score 1 counts 6 4960940 46
+7 score 1 native 13320 0 0 1431936
+7 score 2 counts 6 4960940 46
+7 score 2 native 13320 0 0 1431936
+7 score 3 counts 6 4960940 46
+7 score 3 native 13320 0 0 1431936
+7 score 4 counts 6 4960940 46
+7 score 4 native 13320 0 0 1431936
+7 score 5 counts 6 4960940 46
+7 score 5 native 13320 0 0 1431936
+7 score 6 counts 6 4960940 46
+7 score 6 native 13320 0 0 1431936
+7 score 7 site 31 batches post 6 35 1
+7 score 7 counts 7 4960947 46
+7 score 7 native 13320 0 0 1431936
+7 score 8 counts 7 4960968 46
+7 score 8 native 13320 0 0 1431936
+7 score 9 counts 7 4960968 46
+7 score 9 native 13320 0 0 1431936
+7 score 10 counts 7 4960968 46
+7 score 10 native 13320 0 0 1431936
+7 score 11 counts 7 4960968 46
+7 score 11 native 13320 0 0 1431936
+7 score 12 counts 7 4960968 46
+7 score 12 native 13320 0 0 1431936
+7 score 13 counts 7 4960968 46
+7 score 13 native 13320 0 0 1431936
+7 score 14 counts 7 4960968 46
+7 score 14 native 13320 0 0 1431936
+7 score 15 site 27 search call 7 124 1
+7 score 15 site 3 check call 8 72 1
+7 score 15 counts 9 4961864 34
+7 score 15 native 9990 3291 91049 1345585
+7 score 16 counts 9 4964660 0
+7 score 16 native 0 13151 383900 1066023
+7 score 17 counts 9 4964660 0
+7 score 17 native 0 13151 383900 1066023
+7 score 18 counts 9 4964660 0
+7 score 18 native 0 13151 383900 1066023
+7 score 19 counts 9 4964660 0
+7 score 19 native 0 13151 383900 1066023
+7 score 20 counts 9 4964660 0
+7 score 20 native 0 13151 383900 1066023
+7 score 21 counts 9 4964660 0
+7 score 21 native 0 13151 383900 1066023
+7 score 22 counts 9 4964660 0
+7 score 22 native 0 13151 383900 1066023
+7 score 23 counts 9 4964660 0
+7 score 23 native 0 13151 383900 1066023
+7 score 24 release 9 3008
+7 score 24 release 8 3008
+7 score 24 release 7 3008
+7 score 24 release 6 3008
+7 score 24 release 5 3008
+7 score 24 release 4 3008
+7 score 24 release 3 3008
+7 score 24 release 2 3008
+7 score 24 release 1 3008
+8 score 0 site 20 spin loop 0 36 1
+8 score 0 site 26 probe loop 1 82 1
+8 score 0 site 27 search loop 2 115 1
+8 score 0 site 26 probe call 3 76 1
+8 score 0 site 3 check loop 4 75 1
+8 score 0 site 27 search post 5 52 1
+8 score 0 counts 6 4959116 3
+8 score 0 native 12501 0 0 1345925
+8 score 1 counts 6 4959942 0
+8 score 1 native 13320 0 0 1446539
+8 score 2 counts 6 4959942 0
+8 score 2 native 13320 0 0 1446539
+8 score 3 counts 6 4959942 0
+8 score 3 native 13320 0 0 1446539
+8 score 4 counts 6 4959942 0
+8 score 4 native 13320 0 0 1446539
+8 score 5 counts 6 4959942 0
+8 score 5 native 13320 0 0 1446539
+8 score 6 counts 6 4959942 0
+8 score 6 native 13320 0 0 1446539
+8 score 7 site 31 batches post 6 35 1
+8 score 7 counts 7 4959949 0
+8 score 7 native 13320 0 0 1446539
+8 score 8 counts 7 4959970 0
+8 score 8 native 13320 0 0 1446539
+8 score 9 counts 7 4959970 0
+8 score 9 native 13320 0 0 1446539
+8 score 10 counts 7 4959970 0
+8 score 10 native 13320 0 0 1446539
+8 score 11 counts 7 4959970 0
+8 score 11 native 13320 0 0 1446539
+8 score 12 counts 7 4959970 0
+8 score 12 native 13320 0 0 1446539
+8 score 13 counts 7 4959970 0
+8 score 13 native 13320 0 0 1446539
+8 score 14 counts 7 4959970 0
+8 score 14 native 13320 0 0 1446539
+8 score 15 site 27 search call 7 124 1
+8 score 15 site 3 check call 8 72 1
+8 score 15 counts 9 4961144 0
+8 score 15 native 9990 3291 94460 1352957
+8 score 16 counts 9 4964751 0
+8 score 16 native 0 13151 391255 1058885
+8 score 17 counts 9 4964751 0
+8 score 17 native 0 13151 391255 1058885
+8 score 18 counts 9 4964751 0
+8 score 18 native 0 13151 391255 1058885
+8 score 19 counts 9 4964751 0
+8 score 19 native 0 13151 391255 1058885
+8 score 20 counts 9 4964751 0
+8 score 20 native 0 13151 391255 1058885
+8 score 21 counts 9 4964751 0
+8 score 21 native 0 13151 391255 1058885
+8 score 22 counts 9 4964751 0
+8 score 22 native 0 13151 391255 1058885
+8 score 23 counts 9 4964751 0
+8 score 23 native 0 13151 391255 1058885
+8 score 24 release 9 3008
+8 score 24 release 8 3008
+8 score 24 release 7 3008
+8 score 24 release 6 3008
+8 score 24 release 5 3008
+8 score 24 release 4 3008
+8 score 24 release 3 3008
+8 score 24 release 2 3008
+8 score 24 release 1 3008

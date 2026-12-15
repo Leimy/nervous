@@ -1,0 +1,4 @@
+#!/bin/rc
+rfork e
+@{echo 'import intmap;'; cat spans.nv hist.inc} >raster.nv &&
+tree/nervous -L tree/lib -c raster.nv >raster.nvb && sha1sum raster.nvb >>saved/hashes || exit compile

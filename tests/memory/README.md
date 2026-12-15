@@ -9,19 +9,21 @@ nervous_gcstress=1 rc tests/run.rc
 ```
 
 The full runner includes this suite. It uses working-tree binaries, not
-installed commands. The agent's mk tool verifies compilation only; the
-user must execute the tests. `nervous_gcstress=1` makes CLI invocations
+installed commands. `mk tests` only builds the executables. `nervous_gcstress=1` makes CLI invocations
 (including -r/-x/-t) force collection at every allocating reservation.
 C tests retain their explicitly configured limits; autotest exercises
 both stress settings independently.
 
 ## gctest: the explicit core (M08-T04a)
 
-Seven groups, ending with `all memory collector tests passed`:
+Eight groups, ending with `all memory collector tests passed`:
 
 - 100 rounds of garbage allocation and exact-live-budget collection;
   every tagged/boxed kind, Ref payload bits resembling owned pointers,
   empty tuples, NvNil, aliases and exact live-word counts.
+- Two-, three- and four-word binaries in a single adopted fragment.
+  An invalid three-word integer header must fail after one copy. Restore
+  the binary header and retry, checking live words and every payload byte.
 - Adopted versus queued fragments: sender heap can be destroyed; only
   live adopted subterms remain; queued storage and cyclic host metadata
   stay untouched. Taking a queued fragment changes its classification.
@@ -40,6 +42,31 @@ Seven groups, ending with `all memory collector tests passed`:
   scratch for a wide adopted root; the heap descriptor is reused on
   success. A ten-frame exec exercises malloc-backed root views on
   failure, success and resumption.
+
+## Managed heap growth
+
+`mk growthtest && ./tests/memory/growthtest` runs the focused M38 test.
+The memory runner includes it automatically. It exercises a managed heap
+at exactly half capacity and one word beyond, then drops all live data.
+It checks the allocation sequence to distinguish relocation from a second
+copy, and verifies that the empty commit retains capacity.
+
+The [fixture](growthtest.c) supplies a known trial buffer. It stores that
+buffer's address in a binary and a reference, then verifies that those bits
+survive while tuple and list pointers move into the new heap. It checks
+root aliases, an adopted fragment, and a stable external object.
+
+The batch case forces growth with opaque runs ending at a two-element
+tuple, a list cell and the end of live storage. It checks binary lengths
+and bytes, reference fields, and the exact destinations of both tuple
+and list fields. Pointer-shaped payloads include addresses inside the
+trial buffer. The case runs in the ordinary memory suite on both CPUs.
+
+A failed relocation must fall back to copying. If either retry allocation
+fails, source bytes, roots and fragment ownership must stay intact for a
+later retry.
+Only the test collector object redirects malloc and mallocz. The automatic
+memory test links that object with the usual failure injector instead.
 
 ## autotest: reservation and hosts (M08-T04b/T04p)
 

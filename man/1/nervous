@@ -583,6 +583,13 @@ within the allocated segment. Before enabling either JIT or running
 mk jit-check on ARM64, verify that the
 kernel includes the segflush page-rounding fix (9front commit 4caf6c1b
 or equivalent). An older kernel can panic during code publication.
+On ARM64 with one scheduler the loop and AVL compilers share one
+executable segment, reserved on first use.
+It holds up to 16 loop sites and eight AVL sites in 96 KiB of
+virtual address space.
+The switches remain independent.
+A site that cannot publish code falls back to the interpreter.
+The last release detaches the segment.
 To compile hot integer, binary, list and tuple loops during execution:
 .EX
 nervous_loopjit=1 ./nervous-jit -s -p 1 -L lib -r tests/jit/loops.nv scan

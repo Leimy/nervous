@@ -1,5 +1,12 @@
 # Tests
 
+Run `mk jit-check` separately on AMD64 or on ARM64 with the
+[required kernel fix](../tools/jit/README.md). The ARM64 tests
+exercise the [shared code arena](../tools/jit/README.md#shared-arm64-code-arena)
+through allocation failures, partial release and repeated teardown.
+They also run loop-heavy and AVL-heavy code in both orders in the
+same process, checking native activity, results and reduction totals.
+
 The focused list driver takes the absolute project path and a fresh results directory. The aggregate includes this fixture, malformed list bytecode, REPL bindings, and the list-based Day 4 solver. [M32 commands and host coverage](../milestones/32-lists.md)
 
 The puzzle suite runs both published Perilous Pier samples from source and saved bytecode. Both answers are 16. A second fixture returns 4 for independent lines and 2 for the joined barcode, so swapping the entry points fails the regression. [Day 4 example](../examples/README.md#2026-day-4--perilous-pier)

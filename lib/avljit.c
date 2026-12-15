@@ -7,7 +7,7 @@
 #include "../include/nvavljit.h"
 #include "jitcode.h"
 
-enum { Hot = 1024, Maxsites = 8, Header = 3, Arity = 6 };
+enum { Hot = 1024, Maxsites = Maxavlsites, Header = 3, Arity = 6 };
 
 typedef struct Site Site;
 typedef struct Span Span;

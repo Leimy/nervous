@@ -1,0 +1,56 @@
+#!/bin/rc
+rfork e
+. env.rc
+if(test -e saved/life)exit duplicate
+@{
+    cd tree &&
+    echo '
+void
+audit(int stage, int empty)
+{
+    fprint(2,"arena %d %lud %lud\n",stage,live,top);
+    if(empty ? live || arena!=nil || top : !live || arena==nil || !top)
+        sysfatal("arena lifetime at %d",stage);
+}' >>lib/jitarm64.c &&
+    sed '/^extern int sharedmode;/a\
+extern void audit(int,int);
+s/trial==resetjit/trial==3/
+s/resetjit=100; nt=atoi\(flag\+1\)/resetjit=atoi(flag+1); nt=4/
+s/if\(nt<2/if(resetjit<2/
+    /^	if\(trial==nt-1\)/,/^	}/c\
+    audit(trial*2, 0);\
+    if(trial==0){\
+        if(resetjit==2)nvloopstop(0); else nvavlstop(0);\
+    }else if(trial==1){\
+        if(resetjit==2)nvloopstart(m,nsched); else nvavlstart(m,nsched);\
+    }else if(resetjit==2){\
+        nvloopstop(0); nvavlstop(0);\
+    }else{\
+        nvavlstop(0); nvloopstop(0);\
+    }\
+    audit(trial*2+1, trial>=2);
+' cmd/nervous/main.c >audit.c && cp audit.c cmd/nervous/main.c &&
+    mk jit >../audit.log >[2=1] && cp nervous-jit ../life
+} || {tail audit.log; exit build}
+for(k in hill air hist){
+    selectjob
+    cost=`{awk '$1==job && $2=="tree/nervous"{print $3}' job^'='^$k saved/reference}
+    for(m37reset in 12 13){
+        ./life -p 1 -s $args <$data >ans >[2]diag || {tail diag; exit run}
+        awk 'NR==1{ref=$0;next} $0!=ref{bad=1} END{if(bad || NR!=5)exit 1}' $ref ans || exit answer
+        awk '/^row /{
+            if($2!=n++ || $5!=red || !$6 || $11!=$12)bad=1
+            if(($2!=1 || mode==13) != ($9>0))bad=1
+            if(($2!=1 || mode==12) != ($14>0))bad=1
+            live=$8+$13
+            print job,mode,$0
+        }
+        /^arena /{
+            if($2!=s++ || ($2%2==0 && live!=$3))bad=1
+            print job,mode,$0
+        }
+        /^stats: GC /{if($5)bad=1}
+        END{if(n!=4 || s!=8 || bad)exit 1}' job^'='^$k mode^'='^$m37reset red^'='^$cost diag >>saved/life || {grep '^(row|arena)' diag; exit check}
+    }
+}
+wc saved/life

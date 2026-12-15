@@ -1,0 +1,15 @@
+#!/bin/rc
+rfork e
+. env.rc
+for(k in $jobs){
+    selectjob
+    for(bin in tree/nervous stock shared){
+        ./$bin -s -p 1 $args <$data >ans >[2]diag || {tail diag; exit run}
+        if(~ $bin tree/nervous)cp ans $ref
+        cmp ans $ref || exit answer
+        awk '/^stats: dispatches/{red=$5} /^stats: loop JIT/{l=$4;b=$6;w=$8} /^stats: AVL JIT/{a=$4;d=$6} /^stats: GC /{g=$3;if($5)bad=1}
+            END{if(!red || bad)exit 1; print k,bin,red,g,l+0,b+0,w+0,a+0,d+0}' k^'='^$k bin^'='^$bin diag >>saved/reference || exit stats
+    }
+    echo $k `{cat $ref}
+}
+cat saved/reference

@@ -6,6 +6,30 @@ With zero hoisted, the divisor search accounted for about 127 ms of a 156 ms pri
 
 ## Current performance work
 
+[M38 worker timings](runs/m38-afterbatch/README.md) compare through_fair with native Erlang on the Mac. Use the inner worker times for computation and the broader times for root creation and completion. The historical comparison mixes those scopes.
+
+[M38 large-heap profile](runs/m38-largepath/README.md) measures generated code, transitions, interpreter work and scheduling, including sensitivity to the remaining budget at a call.
+
+[M38 native continuation](runs/m38-resume/README.md) tests linked leaf calls across scheduler slices in a scratch ARM64 build at the usual 1,000 reductions.
+
+[M38 least-squares curve](runs/m38-distance/README.md) measures native continuation with short, long and alternating calls, including replay, GC and peer scheduling.
+
+[M38 linked call backoff](runs/m38-backoff/README.md) tests whether fallback cost predicts when to skip or limit the next native attempt.
+
+[M38 on-demand history](runs/m38-sparse/README.md) measures the control slowdown, allocator costs and 60-worker cases on limb.
+
+[M38 irregular calls](runs/m38-irregular/README.md) compares shuffled and grouped searches, runnable peer waits and history retention over 256 requests per worker.
+
+[M38 repeated expensive calls](runs/m38-streak/README.md) tests consecutive misses and a running score against the same searches and peer waits.
+
+[M38 heavy peer waits](runs/m38-tail/README.md) traces native retries, fallback, inline GC and the five available JIT segment slots on limb.
+
+[M38 shared code arena](runs/m38-arena/README.md) compares ARM64 JIT storage with eight or nine live blocks, including warmup and steady peer latency.
+
+[M38 mixed JIT workloads](runs/m38-mixedjit/README.md) checks AVL and loop code lifetimes, measures twelve workloads and isolates the cost of a five-block limit.
+
+[M38 batch relocation](runs/m38-batch/README.md) compares retained lists, low survival, forced growth and local messages on limb and zombie. The same-executable controls separate the cost of relocation from changes in code placement.
+
 On limb, compiling chained guards as branches and matching an indexed byte in one instruction reduced Foggy Forest elapsed time by 10–11% and Hill Climbing by 4%. [Matched controls and replay instructions](runs/byte-lookup/README.md)
 
 A verified divisor search can test two consecutive indices with one remainder operation. Counting primes through one million took 124 ms on limb and 322 ms on zombie, down from 136 ms and 417 ms in the matched series. [Divisor batches, application controls and Erlang comparison](runs/divisor-pairs/README.md)

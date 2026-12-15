@@ -1,0 +1,21 @@
+#!/bin/rc
+rfork e
+if(! ~ $objtype arm64 || ! ~ $#* 1 || ! ~ $1 /tmp/nervous-*)exit usage
+d=$1
+mkdir $d && mkdir $d/tree $d/saved &&
+cp input input6 input9 bench/runs/m37-direct/timer.patch bench/runs/m37-spans/^(spans.nv masks.rc) bench/runs/hill-climbing/fixture.awk bench/runs/m38-arena/arena.patch $d/ &&
+cp .git/fs/object/8988b9e71cb5b22dd030da58a9c966ca1c0c4ae0/tree/lib/jitarm64.c $d/original.c &&
+tar cf $d/code.tar cmd lib tools mkfile include tests/jit examples/^(foggy_forest hill_climbing soft_serve obscured_airfield)^.nv bench/sonar-list.nv &&
+cd $d && rc masks.rc && awk -f fixture.awk >hill &&
+cd tree && tar xf ../code.tar && cp ../original.c lib/jitarm64.c &&
+mk clean >../clean.log >[2=1] && mk jit >../mk.log >[2=1] || exit build
+for(f in foggy_forest hill_climbing soft_serve obscured_airfield)
+    ./nervous -L lib -c examples/$f.nv >../$f.nvb || exit compile
+./nervous -L lib -c tests/jit/loops.nv >../loops.nvb &&
+./nervous -L lib -c ../spans.nv >../spans.nvb &&
+cp nervous-jit ../stock &&
+patch -p 0 <../arena.patch &&
+mk jit-check >../saved/jit.log >[2=1] &&
+cp nervous-jit ../shared && cp lib/jitarm64.c ../shared.c &&
+cd .. && sha1sum *.nvb input input6 input9 hill mask.mixed original.c shared.c tree/lib/^(gc.c loopjit.c avljit.c) >saved/hashes || exit checks
+wc hill

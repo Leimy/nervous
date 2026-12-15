@@ -1,0 +1,5 @@
+Stack     7feff0000 7ffff0000    1
+Text   R     10000    5a000    1
+Data         60000    6b000    1
+Bss          6b000    d9000    1
+Bss       7fefd8000 7feff0000    1

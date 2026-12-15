@@ -11,6 +11,8 @@ enum {
 	Eq = 0, Ne = 1, Hs = 2, Lo = 3, Vs = 6,
 	Ge = 10, Lt = 11, Gt = 12, Le = 13,
 	Maxops = 1024,
+	Maxloopsites = 16,
+	Maxavlsites = 8,
 };
 typedef struct JitOp JitOp;
 struct JitOp {

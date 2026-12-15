@@ -92,14 +92,20 @@ latency: bench/latency.$O lib/alloc.$O lib/ast.$O lib/lex.$O lib/parse.$O lib/pa
 bench/latency.$O: bench/latency.c include/nervous.h include/nvbc.h include/nvvm.h include/nvexec.h include/nvproc.h include/nvsched.h include/nvcompile.h
 	$CC $CFLAGS -o bench/latency.$O bench/latency.c
 
-tests:V: all tests/multicore/ownerprobe tests/process/timercheck tests/port/driver tests/io/countercut tests/io/ninepsessions tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/multicore/stoptest tests/multicore/delprobe exitstormtest patterntest parsepatterntest patternbctest patterncompiletest processtest exectest schedtest iotest r2test memorytest automatictest offloadtest
+tests:V: all tests/multicore/ownerprobe tests/process/timercheck tests/port/driver tests/io/countercut tests/io/ninepsessions tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/multicore/stoptest tests/multicore/delprobe exitstormtest patterntest parsepatterntest patternbctest patterncompiletest processtest exectest schedtest iotest r2test memorytest growthtest automatictest offloadtest
 
 automatictest: tests/memory/autotest.$O lib/alloc.$O lib/ast.$O lib/lex.$O lib/parse.$O lib/patcompile.$O lib/patbc.$O lib/compile.$O lib/verify.$O lib/pattern.$O lib/process.$O lib/sched.$O lib/port.$O lib/value.$O lib/vm.$O lib/exec.$O lib/bytecode.$O tests/memory/gc-fail.$O
 	$LD $LDFLAGS -o tests/memory/autotest $prereq
 
-# Inject collector allocation failure only in the automatic-memory fixture.
+growthtest: tests/memory/growthtest.$O tests/memory/gc-fail.$O lib/value.$O lib/bytecode.$O
+	$LD $LDFLAGS -o tests/memory/growthtest $prereq
+
+tests/memory/growthtest.$O: tests/memory/growthtest.c include/nvalloc.h include/nvbc.h include/nvvm.h
+	$CC $CFLAGS -o $target tests/memory/growthtest.c
+
+# Only the growth and automatic-memory fixtures inject collector failures.
 tests/memory/gc-fail.$O: lib/gc.c include/nvbc.h include/nvvm.h
-	$CC $CFLAGS '-Dmalloc=nvmalloc' -o $target lib/gc.c
+	$CC $CFLAGS '-Dmalloc=nvmalloc' '-Dmallocz=nvmallocz' -o $target lib/gc.c
 
 tests/memory/autotest.$O: tests/memory/autotest.c include/nervous.h include/nvbc.h include/nvvm.h include/nvexec.h include/nvproc.h include/nvsched.h include/nvcompile.h
 	$CC $CFLAGS -o tests/memory/autotest.$O tests/memory/autotest.c
@@ -336,7 +342,7 @@ tests/port/driver.$O: tests/port/driver.c
 clean:V:
 	rm -f nervous-native nervous-jit nvrestart
 	rm -f tests/*/*.[$OS]
-	rm -f tests/multicore/ownerprobe tests/process/timercheck nvport cmd/nvport/main.$O tests/port/driver tests/io/countercut tests/io/ninepsessions tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/multicore/stoptest tests/multicore/delprobe tests/multicore/exitstormtest cmd/nervous/*.[$OS] lib/*.[$OS] tests/pattern/ptest tests/pattern/parsetest tests/pattern/bctest tests/pattern/compiletest tests/process/ptest tests/process/exectest tests/process/schedtest tests/process/iotest tests/process/r2test tests/memory/gctest tests/memory/autotest tests/memory/offloadtest bench/perftest.$O bench/perftest bench/largelive.$O bench/largelive bench/latency.$O bench/latency bench/benchcmp.$O bench/benchcmp bench/scale.$O bench/scale $TARG
+	rm -f tests/multicore/ownerprobe tests/process/timercheck nvport cmd/nvport/main.$O tests/port/driver tests/io/countercut tests/io/ninepsessions tests/io/tcpprobe tests/io/outputprobe tests/io/inputprobe tests/io/readtest tests/multicore/stoptest tests/multicore/delprobe tests/multicore/exitstormtest cmd/nervous/*.[$OS] lib/*.[$OS] tests/pattern/ptest tests/pattern/parsetest tests/pattern/bctest tests/pattern/compiletest tests/process/ptest tests/process/exectest tests/process/schedtest tests/process/iotest tests/process/r2test tests/memory/gctest tests/memory/growthtest tests/memory/autotest tests/memory/offloadtest bench/perftest.$O bench/perftest bench/largelive.$O bench/largelive bench/latency.$O bench/latency bench/benchcmp.$O bench/benchcmp bench/scale.$O bench/scale $TARG
 
 install:V: $TARG nvport nvrestart
 	cp $TARG nvrestart $BIN/

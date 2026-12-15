@@ -1,0 +1,14 @@
+#!/bin/rc
+# After the lifetime checks, restore the timer and change only its storage switch.
+rfork e
+@{
+    cd tree &&
+    sed 's/cycles\(/arenaclk(/g; /^extern int sharedmode;/a\
+extern void arenaclk(uvlong*);
+' timed.c >cmd/nervous/main.c &&
+    sed 's/if\(!sharedmode\) return origgenerate\(ops,n\);/if(!sharedmode \&\& live>=5) return nil;/; /origfree\(text\);/d' lib/jitarm64.c >cap.c &&
+    cp cap.c lib/jitarm64.c &&
+    mk jit >../cap.log >[2=1] && cp nervous-jit ../cap
+} || {tail cap.log;exit cap}
+sed 's/\.\/timed/.\/cap/;s/^\. env.rc/. both.rc/;s/seq 1 16/seq 1 12/;s/in \$jobs/in both reverse mixed hist through fog fog2/;s/saved\/times/saved\/limit/g;s/^        nt=8/        nt=8; if(~ $k both reverse)nt=3/' series.rc >limit.rc &&
+rc limit.rc || exit measure

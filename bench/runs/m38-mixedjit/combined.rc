@@ -1,0 +1,13 @@
+#!/bin/rc
+rfork e
+cat tree/examples/foggy_forest.nv both.inc >both.nv &&
+tree/nervous -L tree/lib -c both.nv >both.nvb &&
+sha1sum both.nvb >>saved/hashes || exit compile
+sed '/^jobs=/c\
+jobs=(both reverse)
+    /case fog fog2/i\
+    case both reverse; file=both; entry=$k
+' env.rc >both.rc &&
+sed 's/^\. env.rc/. both.rc/' reference.rc >refboth.rc &&
+sed 's/^\. env.rc/. both.rc/;s/nt=8/nt=3/;s/seq 1 16/seq 1 10/;s/saved\/times/saved\/pairs/g' series.rc >pairs.rc &&
+rc refboth.rc && rc pairs.rc || exit pairs

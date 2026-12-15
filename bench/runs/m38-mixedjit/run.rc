@@ -1,0 +1,10 @@
+#!/bin/rc
+rfork e
+if(! ~ $objtype arm64 || ! ~ $#* 1 || ! ~ $1 /tmp/nervous-*)exit usage
+d=$1
+b=bench/runs/m38-mixedjit
+rc $b/setup.rc $d &&
+cp $b/^(env.rc hist.inc raster.rc reference.rc build.rc series.rc both.inc combined.rc life.rc cap.rc repeat.rc) $d/ &&
+cd $d && rc raster.rc && rc reference.rc && rc build.rc && rc series.rc &&
+rc combined.rc && rc life.rc && rc cap.rc && rc repeat.rc || exit study
+echo Saved $d/saved
