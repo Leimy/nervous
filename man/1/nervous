@@ -585,7 +585,13 @@ kernel includes the segflush page-rounding fix (9front commit 4caf6c1b
 or equivalent). An older kernel can panic during code publication.
 On both architectures with one scheduler the loop and AVL compilers
 share an executable segment reserved on first use.
-It holds up to 16 loop sites and eight AVL sites.
+The JIT admits loops by their emitted size rounded up to 64 bytes.
+It reserves space for eight AVL sites, each up to 128 bytes on ARM64
+or 1024 bytes on AMD64.
+Loop headers, call chains and return continuations share a limit of
+512 compilation attempts per run, including unsuccessful attempts.
+The JIT admission statistics report attempts, candidates skipped
+at the limit or without space, and remaining bytes for loops.
 ARM64 reserves 96 KiB of virtual address space.
 AMD64 reserves 388 KiB including the leading page.
 The switches remain independent.

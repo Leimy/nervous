@@ -14,5 +14,5 @@ for(f in include/nvexec.h lib/exec.c lib/loopjit.c tests/jit/direct.c tests/jit/
     tar cf ../integrated.tar cmd lib tools include mkfile tests examples queue man bench/*.nv &&
     mk nervous >../mk.log >[2=1]} &&
 cd bench/runs &&
-cp m38-child/*.rc m38-child/oracle.inc m38-arena-resume/gaps.inc m38-distance/distance.nv m37-direct/timer.patch $d/ &&
+cp m38-child/*.rc m38-child/oracle.inc m38-irregular/gaps.inc m38-distance/distance.nv m37-direct/timer.patch $d/ &&
 cd $d && rc fixtures.rc || exit setup

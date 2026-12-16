@@ -1,0 +1,195 @@
+fn mark(x) { x }
+fn one([x | _]) { x }
+
+fn erra([], _, total) { total }
+fn erra([x | rest], guess, total) {
+    d = x - guess;
+    erra(rest, guess, total + d * d)
+}
+fn fita(0, _, _, out) { out }
+fn fita(g, xs, ys, out) {
+    if g < 0 { fita(g + 1, xs, ys, out) } else {
+        v = erra(xs, g, 0);
+        fita(g - 1, ys, xs, [v | out])
+    }
+}
+
+fn fitb(0, _, _, out) { out }
+fn fitb(g, xs, ys, out) {
+    if g < 0 { fitb(g + 1, xs, ys, out) } else {
+        v = erra(xs, g, 0);
+        fitb(g - 1, ys, xs, [v | out])
+    }
+}
+
+fn fitc(0, _, _, out) { out }
+fn fitc(g, xs, ys, out) {
+    if g < 0 { fitc(g + 1, xs, ys, out) } else {
+        v = erra(xs, g, 0);
+        fitc(g - 1, ys, xs, [v | out])
+    }
+}
+
+fn fitd(0, _, _, out) { out }
+fn fitd(g, xs, ys, out) {
+    if g < 0 { fitd(g + 1, xs, ys, out) } else {
+        v = erra(xs, g, 0);
+        fitd(g - 1, ys, xs, [v | out])
+    }
+}
+
+fn fite(0, _, _, out) { out }
+fn fite(g, xs, ys, out) {
+    if g < 0 { fite(g + 1, xs, ys, out) } else {
+        v = erra(xs, g, 0);
+        fite(g - 1, ys, xs, [v | out])
+    }
+}
+fn fitf(0, _, _, out) { out }
+fn fitf(g, xs, ys, out) {
+    if g < 0 { fitf(g + 1, xs, ys, out) } else {
+        v = erra(xs, g, 0);
+        fitf(g - 1, ys, xs, [v | out])
+    }
+}
+fn run(0, _, _, total) { total }
+fn run(n, i, xs, total) {
+    scores = if i == 0 { fita(64, xs, xs, []) } else {
+        if i == 1 { fitb(64, xs, xs, []) } else {
+        if i == 2 { fitc(64, xs, xs, []) } else {
+        if i == 3 { fitd(64, xs, xs, []) } else {
+        if i == 4 { fite(64, xs, xs, []) } else {
+        fitf(64, xs, xs, []) } } } } };
+    run(n - 1, i, xs, total + one(scores))
+}
+fn spin1(0, _, _, _, total) { total }
+fn spin1(n, count, xs, ys, total) {
+    a = run(count, 0, xs, 0);
+    spin1(n - 1, count, xs, ys, total + a)
+}
+fn test1(xs, ys, count) {
+    t = erra(data128(), 1, 0);
+    pa = fita(0 - 100, xs, xs, []);
+    w = mark(spin1(144, 1, xs, ys, 0));
+    r = mark(spin1(720 / count, count, xs, ys, 0));
+    w + r
+}
+fn long1() { test1(data128(), data128(), 1) }
+fn short1() { test1(data16(), data16(), 1) }
+fn mixed1() { test1(data128(), data16(), 1) }
+fn burst1() { test1(data128(), data128(), 6) }
+fn spin2(0, _, _, _, total) { total }
+fn spin2(n, count, xs, ys, total) {
+    a = run(count, 0, xs, 0);
+    b = run(count, 1, ys, 0);
+    spin2(n - 1, count, xs, ys, total + a + b)
+}
+fn test2(xs, ys, count) {
+    t = erra(data128(), 1, 0);
+    pa = fita(0 - 100, xs, xs, []);
+    pb = fitb(0 - 100, xs, xs, []);
+    w = mark(spin2(144, 1, xs, ys, 0));
+    r = mark(spin2(360 / count, count, xs, ys, 0));
+    w + r
+}
+fn long2() { test2(data128(), data128(), 1) }
+fn short2() { test2(data16(), data16(), 1) }
+fn mixed2() { test2(data128(), data16(), 1) }
+fn burst2() { test2(data128(), data128(), 6) }
+fn spin3(0, _, _, _, total) { total }
+fn spin3(n, count, xs, ys, total) {
+    a = run(count, 0, xs, 0);
+    b = run(count, 1, ys, 0);
+    c = run(count, 2, ys, 0);
+    spin3(n - 1, count, xs, ys, total + a + b + c)
+}
+fn test3(xs, ys, count) {
+    t = erra(data128(), 1, 0);
+    pa = fita(0 - 100, xs, xs, []);
+    pb = fitb(0 - 100, xs, xs, []);
+    pc = fitc(0 - 100, xs, xs, []);
+    w = mark(spin3(144, 1, xs, ys, 0));
+    r = mark(spin3(240 / count, count, xs, ys, 0));
+    w + r
+}
+fn long3() { test3(data128(), data128(), 1) }
+fn short3() { test3(data16(), data16(), 1) }
+fn mixed3() { test3(data128(), data16(), 1) }
+fn burst3() { test3(data128(), data128(), 6) }
+fn spin4(0, _, _, _, total) { total }
+fn spin4(n, count, xs, ys, total) {
+    a = run(count, 0, xs, 0);
+    b = run(count, 1, ys, 0);
+    c = run(count, 2, ys, 0);
+    d = run(count, 3, ys, 0);
+    spin4(n - 1, count, xs, ys, total + a + b + c + d)
+}
+fn test4(xs, ys, count) {
+    t = erra(data128(), 1, 0);
+    pa = fita(0 - 100, xs, xs, []);
+    pb = fitb(0 - 100, xs, xs, []);
+    pc = fitc(0 - 100, xs, xs, []);
+    pd = fitd(0 - 100, xs, xs, []);
+    w = mark(spin4(144, 1, xs, ys, 0));
+    r = mark(spin4(180 / count, count, xs, ys, 0));
+    w + r
+}
+fn long4() { test4(data128(), data128(), 1) }
+fn short4() { test4(data16(), data16(), 1) }
+fn mixed4() { test4(data128(), data16(), 1) }
+fn burst4() { test4(data128(), data128(), 6) }
+fn spin5(0, _, _, _, total) { total }
+fn spin5(n, count, xs, ys, total) {
+    a = run(count, 0, xs, 0);
+    b = run(count, 1, ys, 0);
+    c = run(count, 2, ys, 0);
+    d = run(count, 3, ys, 0);
+    e = run(count, 4, ys, 0);
+    spin5(n - 1, count, xs, ys, total + a + b + c + d + e)
+}
+fn test5(xs, ys, count) {
+    t = erra(data128(), 1, 0);
+    pa = fita(0 - 100, xs, xs, []);
+    pb = fitb(0 - 100, xs, xs, []);
+    pc = fitc(0 - 100, xs, xs, []);
+    pd = fitd(0 - 100, xs, xs, []);
+    pe = fite(0 - 100, xs, xs, []);
+    w = mark(spin5(144, 1, xs, ys, 0));
+    r = mark(spin5(144 / count, count, xs, ys, 0));
+    w + r
+}
+fn long5() { test5(data128(), data128(), 1) }
+fn short5() { test5(data16(), data16(), 1) }
+fn mixed5() { test5(data128(), data16(), 1) }
+fn burst5() { test5(data128(), data128(), 6) }
+fn spin6(0, _, _, _, total) { total }
+fn spin6(n, count, xs, ys, total) {
+    a = run(count, 0, xs, 0);
+    b = run(count, 1, ys, 0);
+    c = run(count, 2, ys, 0);
+    d = run(count, 3, ys, 0);
+    e = run(count, 4, ys, 0);
+    f = run(count, 5, ys, 0);
+    spin6(n - 1, count, xs, ys, total + a + b + c + d + e + f)
+}
+fn test6(xs, ys, count) {
+    t = erra(data128(), 1, 0);
+    pa = fita(0 - 100, xs, xs, []);
+    pb = fitb(0 - 100, xs, xs, []);
+    pc = fitc(0 - 100, xs, xs, []);
+    pd = fitd(0 - 100, xs, xs, []);
+    pe = fite(0 - 100, xs, xs, []);
+    pf = fitf(0 - 100, xs, xs, []);
+    w = mark(spin6(144, 1, xs, ys, 0));
+    r = mark(spin6(120 / count, count, xs, ys, 0));
+    w + r
+}
+fn long6() { test6(data128(), data128(), 1) }
+fn short6() { test6(data16(), data16(), 1) }
+fn mixed6() { test6(data128(), data16(), 1) }
+fn burst6() { test6(data128(), data128(), 6) }
+fn samples(0, xs) { xs }
+fn samples(k, xs) { samples(k - 1, [k | xs]) }
+fn data128() { samples(128, []) }
+fn data16() { samples(16, []) }
+fn fail() { xs = data128(); w = mark(0); r = mark(run(320, 0, xs, 0)); w + r }

@@ -63,6 +63,15 @@ if(~ $objtype arm64 amd64){
 		check arena $entry '${333483694016, ${260610, 1042440}}'
 		awk '/^stats: loop JIT / && $4>5 && $6>0 {ok=1} END{exit !ok}' $work/on.stats || fail arena-activity $entry
 	}
+	# Publish more than sixteen loops, then exhaust the attempt budget
+	# with nonrecursive callees. The late AVL site and peer must still run.
+	cat tests/jit/lookup.nv >$work/pressure.nv &&
+	awk -f tests/jit/pressure.awk >>$work/pressure.nv &&
+	./nervous -L lib -c $work/pressure.nv >$work/pressure.nvb || fail pressure-compile
+	check pressure pressure '${3072, 36864, ${260610, 1042440}}'
+	awk '/^stats: loop JIT / && $4>16 {sites=1}
+	     /^stats: JIT admission / && $4==512 && $6>0 && $8>0 {bounded=1}
+	     END{exit !(sites && bounded)}' $work/on.stats || fail pressure-limits
 	nervous_loopjit=0
 }
 p=2

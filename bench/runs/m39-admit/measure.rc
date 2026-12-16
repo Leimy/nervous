@@ -1,0 +1,28 @@
+#!/bin/rc
+rfork e
+nervous_loopjit=1
+nervous_avljit=1
+nervous_direct=1
+nervous_child=0
+nervous_gcstress=0
+nervous_gcoffload=0
+jobs=(afterfive aftersix aftershort aftermixed load32 load64 load128 load192 load224 load256 lateavl)
+for(round in 0 1 2 3 4 5 6 7 8 9 10 11 12){
+    for(job in $jobs){
+        image=bc
+        if(~ $job load*)image=wide
+        if(~ $job lateavl)image=mixed
+        order=(old new)
+        if(~ $round 2 4 6 8 10 12)order=(new old)
+        if(~ $round 0)order=(ref)
+        for(b in $order){
+            bin=./$b/nervous-jit
+            if(~ $b ref)bin=./old/nervous
+            echo run $job $round $b
+            $bin -s -p 1 -X $image $job >tmp >[2=1] || {cat tmp; exit run}
+            awk '/^elapsed / || /^stats: (JIT admission|loop JIT|AVL JIT) / || /^[0-9$]/{print}
+                /^stats: dispatches /{print "counts",$3,$5}
+                /^stats: GC /{print "gc",$3,$5}' tmp
+        }
+    }
+}

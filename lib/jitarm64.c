@@ -53,23 +53,31 @@ nvjitcanlink(void)
  * Keep absolute call targets stable until the last release. */
 enum {
 	Codealign = 64,
-	Codeblocks = Maxloopsites + Maxavlsites,
-	Codebytes = Codeblocks * Maxops * sizeof(u32int),
+	Codebytes = 96*1024,
+	Avlspan = 128, /* 26 ARM64 instructions, rounded to 64 bytes */
 };
 static uchar *arena;
-static ulong top, live;
+static ulong top, live, navl;
+
+/* Hold space for each unpublished AVL lookup. A successful publication
+ * consumes its actual span and releases any unused allowance to loops. */
+ulong
+nvjitroom(void)
+{
+	return Codebytes - top - (Maxavlsites-navl)*Avlspan;
+}
 
 static void
 releasecode(void)
 {
 	if(live == 0 && arena != nil && segdetach(arena) == 0){
 		arena = nil;
-		top = 0;
+		top = navl = 0;
 	}
 }
 
 void*
-nvjitgenerate(JitOp *ops, int n)
+nvjitgenerate(JitOp *ops, int n, int kind)
 {
 	u32int words[Maxops];
 	uchar *text;
@@ -85,7 +93,10 @@ nvjitgenerate(JitOp *ops, int n)
 	}
 	size = n*sizeof *words;
 	span = (size + Codealign-1) & ~(Codealign-1);
-	if(span > Codebytes-top)
+	if(kind == JitAvl){
+		if(navl >= Maxavlsites || span > Avlspan)
+			return nil;
+	}else if(kind != JitLoop || span > nvjitroom())
 		return nil;
 	if(arena == nil){
 		text = segattach(SG_CEXEC, "memory", nil, Codebytes);
@@ -100,6 +111,8 @@ nvjitgenerate(JitOp *ops, int n)
 		return nil;
 	}
 	top += span;
+	if(kind == JitAvl)
+		navl++;
 	live++;
 	return text;
 }

@@ -243,11 +243,19 @@ encode(Code *c, JitOp *v, JitOp *limit)
  * an extra page. Pack variable-length code without moving live sites. */
 enum {
 	Codealign = 64,
-	Codeblocks = Maxloopsites + Maxavlsites,
-	Codebytes = Codeblocks * Capacity,
+	Codebytes = 384*1024,
+	Avlspan = 1024, /* includes prologue, spills and epilogue */
 };
 static uchar *arena;
-static ulong top, live, issued;
+static ulong top, live, navl;
+
+/* Hold space for each unpublished AVL lookup. A successful publication
+ * consumes its actual span and releases any unused allowance to loops. */
+ulong
+nvjitroom(void)
+{
+	return Codebytes - top - (Maxavlsites-navl)*Avlspan;
+}
 
 static void
 releasecode(void)
@@ -256,11 +264,11 @@ releasecode(void)
 		return;
 	if(segdetach(arena) == 0)
 		arena = nil;
-	top = issued = 0;
+	top = navl = 0;
 }
 
 static void*
-build(Code *c, JitOp *ops, int n)
+build(Code *c, JitOp *ops, int n, int kind)
 {
 	int i, end;
 	u32int delta;
@@ -288,7 +296,10 @@ build(Code *c, JitOp *ops, int n)
 	}
 
 	span = (c->n + Codealign-1) & ~(Codealign-1);
-	if(issued >= Codeblocks || span > Codebytes-top)
+	if(kind == JitAvl){
+		if(navl >= Maxavlsites || span > Avlspan)
+			return nil;
+	}else if(kind != JitLoop || span > nvjitroom())
 		return nil;
 	if(arena == nil){
 		base = segattach(SG_CEXEC, "memory", nil, Page+Codebytes);
@@ -305,7 +316,8 @@ build(Code *c, JitOp *ops, int n)
 		return nil;
 	}
 	top += span;
-	issued++;
+	if(kind == JitAvl)
+		navl++;
 	live++;
 	return text;
 }
@@ -317,7 +329,7 @@ nvjitcanlink(void)
 }
 
 void*
-nvjitgenerate(JitOp *ops, int n)
+nvjitgenerate(JitOp *ops, int n, int kind)
 {
 	Code *c;
 	void *text;
@@ -327,7 +339,7 @@ nvjitgenerate(JitOp *ops, int n)
 	c = mallocz(sizeof *c, 1);
 	if(c == nil)
 		return nil;
-	text = build(c, ops, n);
+	text = build(c, ops, n, kind);
 	free(c);
 	return text;
 }

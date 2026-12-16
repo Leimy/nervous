@@ -1,0 +1,19 @@
+tree
+aftersix
+stats: JIT direct 0 completed, 0 grid, 0 retries
+stats: loop JIT 19 sites, 413691 batches, 254147032 reductions
+stats: JIT admission 26 attempts, 0 limited, 375168 loop bytes free
+stats: JIT calls 157370 returned, 255554 suspended, 122373 inside child
+stats: AVL JIT 0 sites, 0 descents
+stats: dispatches 259774, reductions 259645957 (999 per dispatch), timer wakes 0
+stats: GC 165 collections, 0 failed; per-process live heap 1586 words last, 1586 words largest collected
+7476224000
+lateavl
+stats: JIT direct 0 completed, 0 grid, 0 retries
+stats: loop JIT 257 sites, 1501 batches, 988718 reductions
+stats: JIT admission 272 attempts, 0 limited, 156032 loop bytes free
+stats: JIT calls 0 returned, 0 suspended, 0 inside child
+stats: AVL JIT 1 sites, 34678 descents
+stats: dispatches 2241, reductions 2222234 (991 per dispatch), timer wakes 0
+stats: GC 27 collections, 0 failed; per-process live heap 3451 words last, 3451 words largest collected
+${4172824576, ${260610, 1042440}}

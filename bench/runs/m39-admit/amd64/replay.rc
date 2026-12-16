@@ -1,0 +1,18 @@
+#!/bin/rc
+# On limb. Supply the CPU host and a fresh private path on both systems.
+rfork e
+if(! ~ $#* 2)exit usage
+echo $2 | grep -s '^/tmp/nervous-[a-zA-Z0-9_\-]+$' || exit usage
+host=$1
+d=$2
+rc bench/runs/m39-admit/amd64/stage6.rc $d || exit stage
+cd /tmp || exit tmp
+rcpu -h $host -c 'd='^$d^'
+    if(! ~ $objtype amd64)exit architecture
+    mkdir $d && cd $d && mkdir saved &&
+    cp /mnt/term^$d/payload.gz . &&
+    gunzip <payload.gz >payload.tar && tar xf payload.tar &&
+    rc verify6.rc && cmp saved/source /mnt/term^$d/current.sha &&
+    rc bench6.rc && rc reserve.rc >saved/reserve && cp saved/* /mnt/term^$d/saved/ || exit experiment' || exit remote
+cmp $d/saved/source $d/current.sha || exit sources
+echo Results in $d/saved

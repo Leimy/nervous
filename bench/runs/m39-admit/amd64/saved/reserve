@@ -1,0 +1,42 @@
+fill160
+stats: loop JIT 417 sites, 2438 batches, 1606338 reductions
+stats: JIT admission 418 attempts, 0 limited, 11840 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+stats: dispatches 2150, reductions 2139013 (994 per dispatch), timer wakes 0
+stats: GC 3 collections, 0 failed; per-process live heap 387 words last, 387 words largest collected
+${4172824576, 1678387200}
+reserve160
+stats: loop JIT 417 sites, 2438 batches, 1606338 reductions
+stats: JIT admission 432 attempts, 0 limited, 12672 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+stats: dispatches 3067, reductions 3044537 (992 per dispatch), timer wakes 0
+stats: GC 27 collections, 0 failed; per-process live heap 3451 words last, 3451 words largest collected
+${4172824576, 1678387200, ${260610, 1042440}}
+fill192
+stats: loop JIT 430 sites, 2514 batches, 1656510 reductions
+stats: JIT admission 450 attempts, 0 limited, 192 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+stats: dispatches 2315, reductions 2303469 (995 per dispatch), timer wakes 0
+stats: GC 3 collections, 0 failed; per-process live heap 387 words last, 387 words largest collected
+${4172824576, 2352361472}
+reserve192
+stats: loop JIT 430 sites, 2514 batches, 1656510 reductions
+stats: JIT admission 464 attempts, 0 limited, 1024 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+stats: dispatches 3231, reductions 3208993 (993 per dispatch), timer wakes 0
+stats: GC 27 collections, 0 failed; per-process live heap 3451 words last, 3451 words largest collected
+${4172824576, 2352361472, ${260610, 1042440}}
+fill256
+stats: loop JIT 430 sites, 2515 batches, 1656510 reductions
+stats: JIT admission 512 attempts, 2 limited, 192 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+stats: dispatches 2644, reductions 2632381 (995 per dispatch), timer wakes 0
+stats: GC 3 collections, 0 failed; per-process live heap 387 words last, 387 words largest collected
+${4172824576, 4172824576}
+reserve256
+stats: loop JIT 430 sites, 2515 batches, 1656510 reductions
+stats: JIT admission 512 attempts, 16 limited, 1024 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+stats: dispatches 3560, reductions 3537905 (993 per dispatch), timer wakes 0
+stats: GC 27 collections, 0 failed; per-process live heap 3451 words last, 3451 words largest collected
+${4172824576, 4172824576, ${260610, 1042440}}

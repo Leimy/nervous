@@ -1,0 +1,36 @@
+#!/bin/rc
+rfork e
+if(! ~ $objtype amd64)exit architecture
+nervous_loopjit=()
+nervous_avljit=()
+nervous_direct=()
+nervous_nested=()
+nervous_child=()
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+fn fail {
+    echo failed $sysname $1
+    tail -12 ../$1
+    exit failed
+}
+mkdir tree && cd tree && tar xf ../code.tar && tar xf ../overlay.tar || exit tree
+echo $sysname $objtype
+sha1sum lib/^(loopjit.c avljit.c jitarm64.c jitamd64.c jitcode.h) tests/jit/^(arena.c run.rc pressure.awk) >../saved/source
+mk tests >../testbuild.log >[2=1] || fail testbuild.log
+echo built
+mk jit-check >../jit.log >[2=1] || fail jit.log
+grep 'arena:|arena loops_first|arena avl_first|pressure pressure' ../jit.log >../saved/checks || exit jit
+cat ../saved/checks
+echo jit-ok
+rc tests/run.rc >../ordinary.log >[2=1] || fail ordinary.log
+tail -1 ../ordinary.log
+cp nervous ../stock && cp nervous-jit nervous || exit copy
+nervous_loopjit=1 nervous_avljit=1 rc tests/run.rc >../enabled.log >[2=1] || fail enabled.log
+tail -1 ../enabled.log
+for(f in ordinary enabled){
+    grep -s '^all nervous regression suites passed$' ../$f.log || exit suite
+    echo $f >>../saved/checks
+    tail -3 ../$f.log >>../saved/checks
+}
+echo suites-ok

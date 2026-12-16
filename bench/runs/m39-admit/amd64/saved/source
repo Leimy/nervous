@@ -1,0 +1,8 @@
+a4bba71c7cb9fd05090adeff49baac83fea5b4c6	lib/loopjit.c
+1f041fc86b440975173cb092f715e7e3dd9efdd9	lib/avljit.c
+832f41861b9e36c05f3614075c391214714b4110	lib/jitarm64.c
+d099112f109eb164926f390f2934f3b292585da2	lib/jitamd64.c
+b382ed4d2ff3f6b6a0b856cc16ac54f107c10462	lib/jitcode.h
+70b0ef4495d34ad46812fda67f74389efb7d6faf	tests/jit/arena.c
+8302c922e5cd9a7d52d6c9ee5b5c0ce72a5d14ce	tests/jit/run.rc
+f20f855219aab35d891a90b26e7d7757348bfc11	tests/jit/pressure.awk

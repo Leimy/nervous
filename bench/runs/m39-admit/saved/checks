@@ -1,0 +1,11 @@
+ok - multicore: per-sender order, PID stability across steals, and exit under a send storm at -p 1/2/4
+ok - fault and exit diagnostics and child fault isolation at 1, 2 and 4 schedulers
+all nervous regression suites passed
+ok - ARM64 arena: 71 loops, 8 reserved lookups, 8 lifetimes, failed attach and flush, partial release
+ok - AVL JIT arena loops_first -p 1
+ok - AVL JIT arena avl_first -p 1
+ok - AVL JIT pressure pressure -p 1
+stats: loop JIT 25 sites, 39 batches, 14423 reductions
+stats: JIT admission 512 attempts, 224 limited, 90880 loop bytes free
+stats: AVL JIT 1 sites, 34657 descents
+${3072, 36864, ${260610, 1042440}}

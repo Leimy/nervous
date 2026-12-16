@@ -3,7 +3,7 @@
 #include <libc.h>
 #include "../../lib/jitcode.h"
 
-enum { Blocks = Maxloopsites + Maxavlsites };
+enum { Blocks = 256 };
 static JitOp ops[Maxops];
 static void *base, *failed, *flushend;
 static ulong mapped;
@@ -55,7 +55,7 @@ arenadetach(void *addr)
 }
 
 static void*
-block(int value, int n)
+generate(int value, int n, int kind)
 {
 	int i;
 
@@ -68,7 +68,13 @@ block(int value, int n)
 	ops[0].op = Jliteral;
 	ops[0].b = value;
 	ops[n-1].op = Jret;
-	return nvjitgenerate(ops, n);
+	return nvjitgenerate(ops, n, kind);
+}
+
+static void*
+block(int value, int n)
+{
+	return generate(value, n, JitLoop);
 }
 
 static void
@@ -81,8 +87,12 @@ expect(void *p, int value)
 void
 main(void)
 {
-	void *text[Blocks], *a, *b;
-	int i, run;
+	void *text[Blocks], *avl[Maxavlsites], *a, *b;
+	int i, run, n;
+	ulong initial, room;
+
+	n = 0;
+	initial = nvjitroom();
 
 	failattach = 1;
 	if(block(1, 2) != nil || base != nil)
@@ -111,21 +121,42 @@ main(void)
 		sysfatal("arena leak after retry");
 
 	for(run=0; run<8; run++){
-		for(i=0; i<Blocks; i++){
-			text[i] = block(100*run+i+1, Maxops);
-			expect(text[i], 100*run+i+1);
+		if(nvjitroom() != initial)
+			sysfatal("stale charge");
+		/* Fill with large blocks, then use the tail for smaller ones. */
+		n = 0;
+		while(n < Blocks && (text[n] = block(n+1, Maxops)) != nil)
+			n++;
+		if(n <= 16)
+			sysfatal("premature site limit");
+		while(n < Blocks && (text[n] = block(n+1, 2)) != nil)
+			n++;
+		if(n == Blocks || block(42, 2) != nil)
+			sysfatal("exceeded loop space");
+		room = nvjitroom();
+		if(generate(42, Maxops, JitAvl) != nil)
+			sysfatal("oversize lookup");
+		failflush = 1;
+		if(generate(42, 26, JitAvl) != nil || nvjitroom() != room)
+			sysfatal("failed flush consumed reserve");
+		failflush = 0;
+		for(i=0; i<Maxavlsites; i++){
+			avl[i] = generate(i+1, 26, JitAvl);
+			expect(avl[i], i+1);
 		}
-		if(block(42, 2) != nil)
-			sysfatal("exceeded arena capacity");
-		for(i=0; i<Blocks; i+=2)
-			nvjitfree(text[i]);
-		for(i=1; i<Blocks; i+=2){
-			expect(text[i], 100*run+i+1);
+		if(generate(42, 2, JitAvl) != nil)
+			sysfatal("extra AVL site");
+		for(i=0; i<n; i++){
+			expect(text[i], i+1);
 			nvjitfree(text[i]);
 		}
-		if(base != nil)
+		for(i=0; i<Maxavlsites; i++){
+			expect(avl[i], i+1);
+			nvjitfree(avl[i]);
+		}
+		if(base != nil || nvjitroom() != initial)
 			sysfatal("arena leak");
 	}
-	print("ok - %s arena: %d full blocks, 8 lifetimes, attach and flush failures, partial release\n", Arch, Blocks);
+	print("ok - %s arena: %d loops, %d reserved lookups, 8 lifetimes, failed attach and flush, partial release\n", Arch, n, Maxavlsites);
 	exits(nil);
 }

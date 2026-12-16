@@ -2,7 +2,9 @@
 
 ## Current position
 
-[Resumable native children](milestones/38-native-execution.md#resumable-child-calls) are opt-in on ARM64. Both machines passed ordinary and JIT-enabled suites and JIT checks. [Curve, peer and AMD64 measurements](bench/runs/m38-child/README.md)
+[M39 native path selection](milestones/39-native-path-selection.md) is in progress. On limb the [same-executable comparison](bench/runs/m39-choice/README.md) recovered the direct loop's advantage on heavy searches with child resumption enabled. The selector is experimental and lives under benchmarks.
+
+M38 is complete. [Resumable native children](milestones/38-native-execution.md#resumable-child-calls) are opt-in on ARM64. Both machines passed ordinary and JIT-enabled suites and JIT checks. [Curve, peer and AMD64 measurements](bench/runs/m38-child/README.md)
 
 The [shared AMD64 code arena](milestones/38-native-execution.md#shared-amd64-code-arena) is integrated. Loop and AVL sites now share one segment on both supported JIT backends. Warm Forest on zombie with Part One first fell from 297.94 to 15.34 ms. [Matched runs and controls](bench/runs/m38-arena6/README.md)
 
@@ -68,6 +70,8 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 
 | Task | Milestone / role | State | Dependencies | Write set and objective |
 |---|---|---|---|---|
+| native path selection | M39 / coordinator | experiment | M38 | [Compare direct loops and call chains on limb](bench/runs/m39-choice/README.md). [Shared preferences slowed both actors](bench/runs/m39-actors/README.md). [Two entries per actor recovered most of the loss](bench/runs/m39-cache/README.md). [Five entries cover larger rotations on limb](bench/runs/m39-thrash/README.md). [Site limit measured on limb](bench/runs/m39-capacity/README.md). [Byte admission passed on limb](bench/runs/m39-admit/README.md). [AMD64 verified on zombie](bench/runs/m39-admit/amd64/README.md). |
+| irregular calls and defaults | M38 / coordinator | done | resumable child calls | [Keep child saving opt-in after the irregular and service runs on limb](bench/runs/m38-irregular-child/README.md) |
 | resumable child calls | M38 / coordinator | done | ARM64 native continuation | [Save a charged child or return across a yield](tools/jit/README.md#resumable-child-calls) |
 | shared AMD64 code arena | M38 / coordinator | done | shared ARM64 code arena | [Pack variable-length code in one segment](tools/jit/README.md#shared-code-arena) and check mixed execution, failure and release. |
 | ARM64 native continuation | M38 / coordinator | done | shared ARM64 code arena | [Retry direct leaves from a committed caller header](tools/jit/README.md#native-continuation) and check GC, scheduling and fallback. |

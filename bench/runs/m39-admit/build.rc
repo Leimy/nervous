@@ -1,0 +1,18 @@
+#!/bin/rc
+# From a fresh scratch directory with code.tar and a current lib overlay.
+rfork e
+for(b in old new){
+    mkdir $b && cd $b && tar xf ../code.tar || exit source
+    if(~ $b new){cp ../current/* lib/ || exit overlay}
+    patch -p 0 <../clock.patch && mk jit >../build.$b >[2=1] &&
+    cd .. || exit build
+}
+cat thrash.nv late.inc >jobs.nv &&
+awk -f fill.awk >banks &&
+cat jobs.nv banks >wide.nv &&
+./old/nervous -c jobs.nv >bc &&
+./old/nervous -c wide.nv >wide || exit compile
+# A real late lookup following the large scan, with a runnable peer.
+cat old/tests/jit/lookup.nv wide.nv >mixed.nv &&
+echo 'fn lateavl() { v = scan256(2, data128(), 0); ${v, main()} }' >>mixed.nv &&
+./old/nervous -L old/lib -c mixed.nv >mixed || exit mixed

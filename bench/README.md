@@ -6,6 +6,26 @@ With zero hoisted, the divisor search accounted for about 127 ms of a 156 ms pri
 
 ## Current performance work
 
+[M39 native path selection](runs/m39-choice/README.md) compares the
+direct loop, the compiled chain and an automatic choice in one ARM64
+executable, with resumption enabled and disabled. The [two-actor
+experiment](runs/m39-actors/README.md) isolates interference from sharing
+selection history while retaining one copy of the code. The [bounded
+cache](runs/m39-cache/README.md) tests two entries per actor, memory
+usage, allocation failures and PID reuse on limb. The [rotation
+experiment](runs/m39-thrash/README.md) compares two through six entries
+and tests recovery after failures of the optional allocation.
+The [capacity experiment](runs/m39-capacity/README.md) isolates
+the loop site limit, executable bytes and actor history on limb.
+The [integrated comparison](runs/m39-admit/README.md) checks admission
+by aligned code size, reserved AVL space and the attempt limit.
+The [AMD64 replay](runs/m39-admit/amd64/README.md) repeats the comparison
+on zombie with 6c and checks the frame path.
+
+[M38 irregular calls](runs/m38-irregular-child/README.md) compares child
+resumption off and on through warmup on limb. It includes peer waits,
+GC, 64-server workloads and a control that keeps the direct loop active.
+
 [M38 resumable child calls](runs/m38-child/README.md) compares the
 previous build, the integrated default and explicit opt-in at the
 1,000-reduction boundary, with peer latency and a native Erlang reference.

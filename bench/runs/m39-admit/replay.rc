@@ -1,0 +1,14 @@
+#!/bin/rc
+# From the checkout containing byte-based admission, on a fixed ARM64 kernel.
+rfork e
+if(! ~ $#* 1 || ! ~ $objtype arm64 || ! ~ $1 /tmp/nervous-*)exit usage
+d=$1
+rev=f62e784c0d3d320df76bbbfb70f7509647dbb15f
+b=bench/runs
+if(! test -d .git/fs/object/$rev/tree)git/fs
+mkdir $d && mkdir $d/current && mkdir $d/saved &&
+@{cd .git/fs/object/$rev/tree && tar cf $d/code.tar cmd lib tools include mkfile tests examples queue man bench/*.nv} &&
+cp lib/^(jitcode.h loopjit.c avljit.c jitarm64.c jitamd64.c) $d/current/ &&
+cp $b/m39-thrash/thrash.nv $b/m39-capacity/^(late.inc fill.awk) $d/ &&
+cp $b/m39-admit/^(build.rc measure.rc clock.patch) $d/ &&
+cd $d && rc build.rc && rc measure.rc >saved/series || exit experiment

@@ -1,0 +1,18 @@
+#!/bin/rc
+# From the checkout on limb. Transfer only source, tests and synthetic fixtures.
+rfork e
+if(! ~ $#* 1 || ! ~ $1 /tmp/nervous-*)exit usage
+d=$1
+b=bench/runs
+rev=f62e784c0d3d320df76bbbfb70f7509647dbb15f
+if(! test -d .git/fs/object/$rev/tree)git/fs
+mkdir $d && mkdir $d/current && mkdir $d/saved &&
+@{cd .git/fs/object/$rev/tree && tar cf $d/code.tar cmd lib tools include mkfile tests examples queue man bench/*.nv} &&
+tar cf $d/overlay.tar lib/^(loopjit.c jitarm64.c jitamd64.c avljit.c jitcode.h) tests/jit/^(arena.c run.rc pressure.awk) &&
+sha1sum lib/^(loopjit.c avljit.c jitarm64.c jitamd64.c jitcode.h) tests/jit/^(arena.c run.rc pressure.awk) >$d/current.sha &&
+cp lib/^(loopjit.c avljit.c jitarm64.c jitamd64.c jitcode.h) $d/current/ &&
+cp $b/m39-thrash/thrash.nv $b/m39-capacity/^(late.inc fill.awk) $d/ &&
+cp $b/m39-admit/^(build.rc measure.rc clock.patch) $d/ &&
+cp $b/m39-admit/amd64/^(verify6.rc bench6.rc reserve.rc) $d/ &&
+cd $d && tar cf payload.tar current code.tar overlay.tar *.rc *.patch *.nv *.inc *.awk &&
+gzip <payload.tar >payload.gz || exit stage

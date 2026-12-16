@@ -36,8 +36,12 @@ Check the loop batches and AVL descents in the two statistics lines.
 Small inputs may finish before a site becomes hot. There is no
 additional arena switch.
 
-The first publication reserves virtual address space for up to 16
-loop and eight AVL sites. The reservation depends on the backend.
+The first publication reserves a fixed amount of virtual address space.
+The loop compiler admits blocks by emitted size rounded up to 64 bytes.
+Each of eight unpublished AVL lookups has 128 bytes held for it on ARM64
+or 1 KiB on AMD64. This leaves 95 KiB and 376 KiB respectively available
+to loops at startup. After a lookup publishes, any unused allowance
+becomes available to loops. An oversized lookup falls back.
 
 | Backend | Maximum per block | Leading page | Virtual reservation |
 | --- | ---: | ---: | ---: |
@@ -62,8 +66,8 @@ This reduces the number of required process segment slots to one.
 On limb the previous backend could attach only five blocks in
 the [mixed workload study](../../bench/runs/m38-mixedjit/README.md).
 Running both Forest solvers in one process showed how the first solver
-could prevent the second from compiling. The site limits, hotness
-thresholds, interpreter fallback and scheduler quantum are unchanged.
+could prevent the second from compiling. The [M39 arena runs](../../bench/runs/m39-admit/README.md)
+exercise both byte pressure and the compilation budget.
 
 ## Hot loops
 
@@ -85,9 +89,19 @@ the entry guards. Both source and saved modules undergo ordinary verification.
 After 64 eligible recurrences in a function, the compiler follows forward
 branches from the observed header. It emits native code for supported paths
 back to that header. The current limits are one recurrence, one inlined call chain and
-one caller continuation per function, sixteen total loop sites per run and fewer than
-1,024 internal operations per loop. Generated code fits in 4 KiB on ARM64
+one caller continuation per function and fewer than 1,024 internal operations
+per loop. Generated code fits in 4 KiB on ARM64
 and under 16 KiB on AMD64. Oversized sites stay interpreted.
+All three kinds share 512 compilation attempts per run. A candidate
+reaching the hot threshold gets one chance. Failed matches, oversized
+blocks and failed publication all count. The limit bounds the number
+of compilation attempts, with no charge against actor reductions.
+Existing code keeps running. The independent AVL compiler can still
+publish. The `stats: JIT admission` line reports attempts, candidates
+skipped when the budget or loop space was exhausted, and bytes left
+for loops. A block larger than the remaining space can fail while a
+later, smaller one still fits.
+
 Registers 1 through 15 can carry tagged values, including lists, tuples and
 binaries. A list or tuple test checks the tag and exact header before any
 field load. A field can hold any term. Arithmetic checks the small-integer
@@ -273,7 +287,11 @@ schedulers, tracing, GC stress and explicit heap limits bypass child
 saving. AMD64 retains its existing frame path even when requested.
 Neither the 1,000-reduction quantum nor per-actor storage changes.
 
-[Results and controls](../../bench/runs/m38-child/README.md)
+A hot call chain can replace a direct loop. Watch the child counters
+through warmup before enabling this for a service. On limb the heavy
+irregular search saved about 798 children per early job and none
+after the chain took over. [Irregular calls and default decision](../../bench/runs/m38-irregular-child/README.md)
+and [fixed-length results](../../bench/runs/m38-child/README.md).
 
 `mk jit-check` compares leaf and grid calls with the interpreter across
 grant boundaries and moving GC. It also checks frame limits, faults,

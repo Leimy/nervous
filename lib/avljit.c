@@ -126,7 +126,7 @@ publish(NvFunc *f)
 	ops[11].d = 1+f->insn[7].c;
 	ops[17].d = 1+f->insn[9].c;
 	ops[18].d = 1+f->insn[10].c;
-	return nvjitgenerate(ops, nelem(ops));
+	return nvjitgenerate(ops, nelem(ops), JitAvl);
 }
 
 uvlong

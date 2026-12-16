@@ -17,7 +17,6 @@
 enum {
 	Hot = 64,
 	Minprefix = 8, /* avoid a round trip for a few guards and moves */
-	Maxsites = Maxloopsites,
 	Regs = JitRegs,
 	AtomRegs = 32,
 	Maxpaths = 64,
@@ -73,6 +72,7 @@ static NvModule *module;
 static LoopSite *sites, *posts;
 static uvlong entries, returned, continued, tails, handoffs, rematches;
 static CallSite *calls;
+static int attempts, limited;
 static int published, direct, nestedgrid, childresume;
 static uvlong savedchild, savedsuffix;
 static uvlong linkedruns, nestedruns, retries;
@@ -140,6 +140,8 @@ nvloopstop(int stats)
 	if(stats)
 		fprint(2, "stats: JIT heap %llud words committed\n", builtwords);
 	if(stats && sites != nil){
+		fprint(2, "stats: JIT admission %d attempts, %d limited, %lud loop bytes free\n",
+			attempts, limited, nvjitroom());
 		fprint(2, "stats: JIT code %d grid reads, %d spills, %d reloads\n", grids, spills, reloads);
 		fprint(2, "stats: JIT slices %llud paused, %llud resumed\n", pauses, resumes);
 	}
@@ -179,6 +181,7 @@ nvloopstop(int stats)
 	}
 	sites = nil;
 	module = nil;
+	attempts = limited = 0;
 	grids = spills = reloads = published = 0;
 	batches = reductions = pauses = resumes = builtwords = 0;
 }
@@ -1731,6 +1734,20 @@ stop:
 	jump(c, Done);
 }
 
+/* Called once when a candidate reaches Hot. Charge before scanning
+ * bytecode, including failed matches, oversized code and failed flushes.
+ * AVL recognition and publication have their own independent limits. */
+static int
+trycompile(void)
+{
+	if(attempts >= Maxlooptries || nvjitroom() == 0){
+		limited++;
+		return 0;
+	}
+	attempts++;
+	return 1;
+}
+
 static void
 compile(LoopSite *site, NvFunc *f, CallSite *chain)
 {
@@ -1795,7 +1812,7 @@ compile(LoopSite *site, NvFunc *f, CallSite *chain)
 	if((c->backedges || c->prefixes) && c->n < Maxops &&
 	   (chain == nil || (c->returns && c->inlined == chain->depth-1))){
 		site->grids = c->grids;
-		site->text = nvjitgenerate(c->code, c->n);
+		site->text = nvjitgenerate(c->code, c->n, JitLoop);
 		if(site->text != nil){
 			published++;
 			if(c->prefixes)
@@ -2003,7 +2020,7 @@ nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resum
 		return 0;
 	site = &sites[f-module->func];
 	if(site->text == nil){
-		if(site->hits >= Hot || ++site->hits < Hot || published >= Maxsites)
+		if(site->hits >= Hot || ++site->hits < Hot || !trycompile())
 			return 0;
 		site->pc = in->a;
 		site->keep = in->b;
@@ -2112,7 +2129,7 @@ nvloopafter(NvExec *e, NvFunc *f, NvTerm *r, int pc, int dst, uvlong budget, int
 		return 0;
 	site = &posts[f-module->func];
 	if(!site->post){
-		if(site->hits >= Hot || ++site->hits < Hot || published >= Maxsites)
+		if(site->hits >= Hot || ++site->hits < Hot || !trycompile())
 			return 0;
 		site->post = pc;
 		for(i = pc; i < f->ninsn && i-pc < 64; i++){
@@ -2241,7 +2258,7 @@ nvloopcall(NvExec *e, NvInsn *in, NvTerm *args, uvlong budget, NvJitCall *state)
 	chain = &calls[fn];
 	site = chain->loops;
 	if(site->text == nil){
-		if(site->hits >= Hot || ++site->hits < Hot || published >= Maxsites)
+		if(site->hits >= Hot || ++site->hits < Hot || !trycompile())
 			return 0;
 		compilecall(chain, fn, arity);
 		if(site->text == nil)

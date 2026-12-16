@@ -1,0 +1,31 @@
+--- lib/loopjit.c
++++ lib/loopjit.c
+@@ -96,4 +96,8 @@
+ }
+ 
++static vlong begintime;
++static int startidx;
++static uvlong startred;
++
+ void
+ nvloopstart(NvModule *m, int schedulers)
+@@ -103,4 +107,5 @@
+ 	if(schedulers != 1)
+ 		return;
++	startidx = nvfuncindex(m, "mark");
+ 	flag = getenv("nervous_loopjit");
+ 	if(flag != nil && strcmp(flag, "1") == 0){
+@@ -2231,4 +2236,13 @@
+ 	uvlong left, work;
+ 
++	if(module == e->module && in->op == Ocallregs && module->konst[in->b].call.index == startidx){
++		if(begintime == 0){
++			startred = reductions;
++			begintime = nsec();
++		}else{
++			fprint(2, "elapsed %lld %d %llud\n", nsec()-begintime, published, reductions-startred);
++			begintime = 0;
++		}
++	}
+ 	if(calls == nil || e->module != module || !e->countedloops || budget == 0 ||
+ 	   budget > 0x7fffffff || e->traceon || e->gcstress || e->gcpending ||

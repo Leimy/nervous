@@ -360,7 +360,17 @@ limb and zombie. In 616 first-iteration grants on limb, 496 saved a
 child and 96 saved a return. Both paths matched the interpreter
 across moving GC. [Benchmarks and reproduction](../bench/runs/m38-child/README.md)
 
-## Open work
+## Irregular calls and default decision
 
-Measure mixed call lengths and peer latency on irregular workloads
-before considering a default change. Backoff remains separate.
+M38 is complete. Keep child resumption opt-in and backoff separate.
+On limb, the [irregular workloads](../bench/runs/m38-irregular-child/README.md)
+matched the reference answers and search reductions. Collection counts
+and peak live words matched across pairs. During early heavy searches
+throughput rose 60.36% and runnable peer p99 fell from 0.583 to
+0.375 us. The smallest shuffled jobs lost 8.66% on a cold start.
+
+Once the JIT compiled the call chain, all five search cases recorded
+zero saves and less than 1% change in warm throughput. A diagnostic
+build kept the direct loop available and cut the warm heavy job from
+487.71 to 353.79 us with resumption enabled. Compare those paths in
+one executable before changing how hot calls are compiled.

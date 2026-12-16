@@ -1,0 +1,38 @@
+series 12 alternating pairs, ms, paired throughput and wins
+job         phase     old     new    ratio  wins   sites old/new   free
+afterfive   first  23.193  23.207   0.997x  4/12    16/ 18      89664
+afterfive   late    3.078   3.106   0.985x  3/12    16/ 18      89664
+afterfive   again  23.165  23.290   0.994x  1/12    16/ 18      89664
+afterfive   total  49.446  49.598   0.995x  3/12    16/ 18      89664
+aftersix    first  23.230  23.288   0.994x  3/12    16/ 19      88832
+aftersix    late   20.437   3.063   6.650x 12/12    16/ 19      88832
+aftersix    again  23.292  23.405   0.995x  2/12    16/ 19      88832
+aftersix    total  66.905  49.841   1.346x 12/12    16/ 19      88832
+aftershort  first   7.692   7.602   1.008x 10/12    16/ 24      87552
+aftershort  late   20.499   3.090   6.633x 12/12    16/ 24      87552
+aftershort  again   7.874   7.899   0.997x  3/12    16/ 24      87552
+aftershort  total  36.078  18.695   1.932x 12/12    16/ 24      87552
+aftermixed  first  10.989  11.041   0.990x  3/12    16/ 21      88896
+aftermixed  late   20.542   3.052   6.680x 12/12    16/ 21      88896
+aftermixed  again  10.894  10.942   0.992x  3/12    16/ 21      88896
+aftermixed  total  42.427  25.150   1.690x 12/12    16/ 21      88896
+load32      scan    1.191   0.224   5.398x 12/12    16/ 36      81920
+load32      late   20.476   3.030   6.775x 12/12    16/ 36      81920
+load32      total  21.675   3.248   6.666x 12/12    16/ 36      81920
+load64      scan    3.225   0.454   7.088x 12/12    16/ 68      67584
+load64      late   20.555   3.141   6.517x 12/12    16/ 68      67584
+load64      total  23.765   3.589   6.626x 12/12    16/ 68      67584
+load128     scan    7.316   0.878   8.322x 12/12    16/132      38912
+load128     late   20.501   3.118   6.563x 12/12    16/132      38912
+load128     total  27.832   3.987   6.942x 12/12    16/132      38912
+load192     scan   11.373   1.285   8.837x 12/12    16/196      10240
+load192     late   20.554   3.092   6.609x 12/12    16/196      10240
+load192     total  31.888   4.381   7.242x 12/12    16/196      10240
+load224     scan   13.428   2.005   6.701x 12/12    16/218         64
+load224     late   20.520  20.026   1.025x 12/12    16/218         64
+load224     total  33.947  22.017   1.544x 12/12    16/218         64
+load256     scan   15.438   4.115   3.747x 12/12    16/218          0
+load256     late   20.611   3.136   6.568x 12/12    16/218          0
+load256     total  36.023   7.233   4.976x 12/12    16/218          0
+lateavl new sites 217 native descents 34678
+Answers, reductions and GC counts matched the interpreter.

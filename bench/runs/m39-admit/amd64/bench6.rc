@@ -1,0 +1,27 @@
+#!/bin/rc
+# On zombie, in the same private directory as verify6.rc.
+rfork e
+if(! ~ $objtype amd64)exit architecture
+for(f in ordinary enabled)
+    grep -s '^all nervous regression suites passed$' $f.log || exit suite
+rc build.rc >benchbuild.log >[2=1] || {tail benchbuild.log;exit build}
+sha1sum bc wide mixed >saved/inputs
+rc measure.rc >saved/series || {tail saved/series;exit integrated}
+echo integrated-ok
+# Check the production launcher on the same lookup and confirm the frame path.
+nervous_loopjit=1
+nervous_avljit=1
+nervous_direct=1
+nervous_child=0
+nervous_gcstress=0
+nervous_gcoffload=0
+@{
+    echo tree
+    for(job in aftersix lateavl){
+        image=bc
+        if(~ $job lateavl)image=mixed
+        echo $job
+        ./tree/nervous-jit -s -p 1 -X $image $job >sample >[2=1] || exit production
+        grep '^stats: (loop JIT|JIT admission|JIT direct|JIT calls|AVL JIT|dispatches|GC) |^[0-9$]' sample || exit sample
+    }
+} >saved/activity || exit activity

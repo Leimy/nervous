@@ -1,0 +1,40 @@
+#!/bin/rc
+# Extend the same bank workload past AMD64's byte and attempt limits.
+rfork e
+cat mixed.nv >reserve.nv &&
+sed 's/calc/copycalc/g; s/bank/copybank/g; s/scan/copyscan/g; s/load/copyload/g' banks >>reserve.nv &&
+for(n in 160 192 256){
+    echo 'fn reserve'^$n^'() {
+        xs = data128();
+        a = scan256(2, xs, 0);
+        b = copyscan'^$n^'(2, xs, 0);
+        ${a, b, main()}
+    }
+    fn fill'^$n^'() {
+        xs = data128();
+        a = scan256(2, xs, 0);
+        b = copyscan'^$n^'(2, xs, 0);
+        ${a, b}
+    }' >>reserve.nv
+}
+./stock -L old/lib -c reserve.nv >reserve.bc || exit compile
+nervous_loopjit=1
+nervous_avljit=1
+nervous_direct=1
+nervous_child=0
+nervous_gcstress=0
+nervous_gcoffload=0
+for(job in fill160 reserve160 fill192 reserve192 fill256 reserve256){
+    echo $job
+    ./stock -s -p 1 -X reserve.bc $job >want >[2]stats || exit reference
+    awk '/^stats: dispatches /{print $5}' stats >cost
+    ./tree/nervous-jit -s -p 1 -X reserve.bc $job >got >[2]stats && cmp got want || exit answer
+    awk '/^stats: dispatches /{print $5}' stats >actual && cmp cost actual || exit reductions
+    lookup=0
+    if(~ $job reserve*)lookup=1
+    awk '/^stats: AVL JIT / && $4==lookup && ($6>0)==lookup {avl=1}
+        /^stats: JIT admission / && $4<=512 {budget=1}
+        END{exit !(budget && avl)}' lookup^'='^$lookup stats || exit publication
+    grep '^stats: (JIT admission|loop JIT|AVL JIT|dispatches|GC) ' stats
+    cat got
+}

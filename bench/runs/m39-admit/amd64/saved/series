@@ -1,0 +1,2336 @@
+run afterfive 0 ref
+counts 244210, 244089297
+gc 156 0
+7376737280
+run aftersix 0 ref
+counts 259772, 259645957
+gc 165 0
+7476224000
+run aftershort 0 ref
+counts 45020, 44948229
+gc 320 0
+5887293440
+run aftermixed 0 ref
+counts 83291, 83066449
+gc 295 0
+6185039360
+run load32 0 ref
+counts 12004, 12001255
+gc 3 0
+7092193280
+run load64 0 ref
+counts 13155, 13152447
+gc 3 0
+8730869760
+run load128 0 ref
+counts 15457, 15454831
+gc 3 0
+13906538496
+run load192 0 ref
+counts 17760, 17757215
+gc 3 0
+22396231680
+run load224 0 ref
+counts 18911, 18908407
+gc 3 0
+28177438720
+run load256 0 ref
+counts 20062, 20059599
+gc 3 0
+35139473408
+run lateavl 0 ref
+counts 2235, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run afterfive 1 old
+elapsed 61705417 15 76184362
+elapsed 7548844 16 10493954
+elapsed 68946255 16 76184106
+stats: loop JIT 16 sites, 388529 batches, 239040826 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 244261, 244089297
+gc 156 0
+7376737280
+run afterfive 1 new
+elapsed 62561909 15 76184362
+elapsed 7626968 18 10397374
+elapsed 61505558 18 76184073
+stats: loop JIT 18 sites, 389114 batches, 238943373 reductions
+stats: JIT admission 25 attempts, 0 limited, 375936 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 244212, 244089297
+gc 156 0
+7376737280
+run aftersix 1 old
+elapsed 116815717 16 76184984
+elapsed 48130417 16 0
+elapsed 61929362 16 76184670
+stats: loop JIT 16 sites, 394784 batches, 243587165 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 259773, 259645957
+gc 165 0
+7476224000
+run aftersix 1 new
+elapsed 59316360 16 76184984
+elapsed 7887944 19 10397349
+elapsed 60948920 19 76184622
+stats: loop JIT 19 sites, 413691 batches, 254147032 reductions
+stats: JIT admission 26 attempts, 0 limited, 375168 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 259774, 259645957
+gc 165 0
+7476224000
+run aftershort 1 old
+elapsed 21432295 16 9831779
+elapsed 48513648 16 0
+elapsed 21619846 16 9825707
+stats: loop JIT 16 sites, 207409 batches, 31319159 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 45021, 44948229
+gc 320 0
+5887293440
+run aftershort 1 new
+elapsed 20513328 21 9992320
+elapsed 7639770 24 10397419
+elapsed 20578782 24 9986639
+stats: loop JIT 24 sites, 255025 batches, 42309970 reductions
+stats: JIT admission 31 attempts, 0 limited, 373248 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 45022, 44948229
+gc 320 0
+5887293440
+run aftermixed 1 old
+elapsed 28223615 16 23189342
+elapsed 48550682 16 0
+elapsed 27867053 16 23187619
+stats: loop JIT 16 sites, 230931 batches, 69403843 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run aftermixed 1 new
+elapsed 28481554 18 23227262
+elapsed 7591755 21 10397349
+elapsed 28177722 21 23226147
+stats: loop JIT 21 sites, 271517 batches, 80061511 reductions
+stats: JIT admission 28 attempts, 0 limited, 374784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run load32 1 old
+elapsed 2674069 16 461060
+elapsed 48196102 16 0
+stats: loop JIT 16 sites, 726 batches, 519494 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 12006, 12001255
+gc 3 0
+7092193280
+run load32 1 new
+elapsed 710292 33 983588
+elapsed 7682722 36 10478562
+stats: loop JIT 36 sites, 20602 batches, 11748838 reductions
+stats: JIT admission 41 attempts, 0 limited, 354816 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 12009, 12001255
+gc 3 0
+7092193280
+run load64 1 old
+elapsed 9888873 16 461080
+elapsed 48532057 16 0
+stats: loop JIT 16 sites, 729 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 13157, 13152447
+gc 3 0
+8730869760
+run load64 1 new
+elapsed 1442853 65 1967356
+elapsed 8115310 68 10478637
+stats: loop JIT 68 sites, 22154 batches, 12856214 reductions
+stats: JIT admission 78 attempts, 0 limited, 326144 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 13165, 13152447
+gc 3 0
+8730869760
+run load128 1 old
+elapsed 15687005 16 461040
+elapsed 68585863 16 0
+stats: loop JIT 16 sites, 726 batches, 519474 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 15460, 15454831
+gc 3 0
+13906538496
+run load128 1 new
+elapsed 2871659 129 3934612
+elapsed 7673919 132 10478627
+stats: loop JIT 132 sites, 25261 batches, 15070531 reductions
+stats: JIT admission 150 attempts, 0 limited, 268800 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 15477, 15454831
+gc 3 0
+13906538496
+run load192 1 old
+elapsed 24545181 16 461100
+elapsed 48654873 16 0
+stats: loop JIT 16 sites, 730 batches, 519554 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 17762, 17757215
+gc 3 0
+22396231680
+run load192 1 new
+elapsed 4296895 193 5901928
+elapsed 8225396 196 10478612
+stats: loop JIT 196 sites, 28368 batches, 17284838 reductions
+stats: JIT admission 222 attempts, 0 limited, 211456 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 17788, 17757215
+gc 3 0
+22396231680
+run load224 1 old
+elapsed 28869078 16 461100
+elapsed 48612172 16 0
+stats: loop JIT 16 sites, 730 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 18913, 18908407
+gc 3 0
+28177438720
+run load224 1 new
+elapsed 5011290 225 6885576
+elapsed 7543950 228 10478637
+stats: loop JIT 228 sites, 29931 batches, 18392064 reductions
+stats: JIT admission 258 attempts, 0 limited, 182784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 18944, 18908407
+gc 3 0
+28177438720
+run load256 1 old
+elapsed 33025261 16 461160
+elapsed 48395012 16 0
+stats: loop JIT 16 sites, 724 batches, 519614 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 20064, 20059599
+gc 3 0
+35139473408
+run load256 1 new
+elapsed 6130549 257 7869244
+elapsed 7624902 260 10478562
+stats: loop JIT 260 sites, 31493 batches, 19499150 reductions
+stats: JIT admission 294 attempts, 0 limited, 154112 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 20100, 20059599
+gc 3 0
+35139473408
+run lateavl 1 old
+stats: loop JIT 16 sites, 88 batches, 58454 reductions
+stats: AVL JIT 1 sites, 34678 descents
+counts 2236, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run lateavl 1 new
+stats: loop JIT 257 sites, 1501 batches, 988718 reductions
+stats: JIT admission 272 attempts, 0 limited, 156032 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+counts 2241, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run afterfive 2 new
+elapsed 63383935 15 76184362
+elapsed 7580010 18 10397374
+elapsed 66922812 18 76184073
+stats: loop JIT 18 sites, 389114 batches, 238943373 reductions
+stats: JIT admission 25 attempts, 0 limited, 375936 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 244212, 244089297
+gc 156 0
+7376737280
+run afterfive 2 old
+elapsed 61170808 15 76184362
+elapsed 9677648 16 10493954
+elapsed 64403379 16 76184106
+stats: loop JIT 16 sites, 388529 batches, 239040826 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 244261, 244089297
+gc 156 0
+7376737280
+run aftersix 2 new
+elapsed 59510995 16 76184984
+elapsed 8283656 19 10397349
+elapsed 59818851 19 76184622
+stats: loop JIT 19 sites, 413691 batches, 254147032 reductions
+stats: JIT admission 26 attempts, 0 limited, 375168 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 259774, 259645957
+gc 165 0
+7476224000
+run aftersix 2 old
+elapsed 60286415 16 76184984
+elapsed 47700722 16 0
+elapsed 62976582 16 76184670
+stats: loop JIT 16 sites, 394784 batches, 243587165 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 259773, 259645957
+gc 165 0
+7476224000
+run aftershort 2 new
+elapsed 22769268 21 9992320
+elapsed 7535453 24 10397419
+elapsed 20584465 24 9986639
+stats: loop JIT 24 sites, 255025 batches, 42309970 reductions
+stats: JIT admission 31 attempts, 0 limited, 373248 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 45022, 44948229
+gc 320 0
+5887293440
+run aftershort 2 old
+elapsed 21294889 16 9831779
+elapsed 47700593 16 0
+elapsed 21648382 16 9825707
+stats: loop JIT 16 sites, 207409 batches, 31319159 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 45021, 44948229
+gc 320 0
+5887293440
+run aftermixed 2 new
+elapsed 28392759 18 23227262
+elapsed 7533641 21 10397349
+elapsed 27899622 21 23226147
+stats: loop JIT 21 sites, 271517 batches, 80061511 reductions
+stats: JIT admission 28 attempts, 0 limited, 374784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run aftermixed 2 old
+elapsed 28040220 16 23189342
+elapsed 48307658 16 0
+elapsed 27877086 16 23187619
+stats: loop JIT 16 sites, 230931 batches, 69403843 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run load32 2 new
+elapsed 711549 33 983588
+elapsed 7619266 36 10478562
+stats: loop JIT 36 sites, 20602 batches, 11748838 reductions
+stats: JIT admission 41 attempts, 0 limited, 354816 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 12009, 12001255
+gc 3 0
+7092193280
+run load32 2 old
+elapsed 2629057 16 461060
+elapsed 48075609 16 0
+stats: loop JIT 16 sites, 726 batches, 519494 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 12006, 12001255
+gc 3 0
+7092193280
+run load64 2 new
+elapsed 1445130 65 1967356
+elapsed 7968963 68 10478637
+stats: loop JIT 68 sites, 22154 batches, 12856214 reductions
+stats: JIT admission 78 attempts, 0 limited, 326144 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 13165, 13152447
+gc 3 0
+8730869760
+run load64 2 old
+elapsed 6998777 16 461080
+elapsed 51469374 16 0
+stats: loop JIT 16 sites, 729 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 13157, 13152447
+gc 3 0
+8730869760
+run load128 2 new
+elapsed 3456770 129 3934612
+elapsed 7830526 132 10478627
+stats: loop JIT 132 sites, 25261 batches, 15070531 reductions
+stats: JIT admission 150 attempts, 0 limited, 268800 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 15477, 15454831
+gc 3 0
+13906538496
+run load128 2 old
+elapsed 16446599 16 461040
+elapsed 47858806 16 0
+stats: loop JIT 16 sites, 726 batches, 519474 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 15460, 15454831
+gc 3 0
+13906538496
+run load192 2 new
+elapsed 4261819 193 5901928
+elapsed 7650827 196 10478612
+stats: loop JIT 196 sites, 28368 batches, 17284838 reductions
+stats: JIT admission 222 attempts, 0 limited, 211456 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 17788, 17757215
+gc 3 0
+22396231680
+run load192 2 old
+elapsed 24502354 16 461100
+elapsed 49497646 16 0
+stats: loop JIT 16 sites, 730 batches, 519554 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 17762, 17757215
+gc 3 0
+22396231680
+run load224 2 new
+elapsed 5013849 225 6885576
+elapsed 7651599 228 10478637
+stats: loop JIT 228 sites, 29931 batches, 18392064 reductions
+stats: JIT admission 258 attempts, 0 limited, 182784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 18944, 18908407
+gc 3 0
+28177438720
+run load224 2 old
+elapsed 28889467 16 461100
+elapsed 48295877 16 0
+stats: loop JIT 16 sites, 730 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 18913, 18908407
+gc 3 0
+28177438720
+run load256 2 new
+elapsed 5711724 257 7869244
+elapsed 7669673 260 10478562
+stats: loop JIT 260 sites, 31493 batches, 19499150 reductions
+stats: JIT admission 294 attempts, 0 limited, 154112 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 20100, 20059599
+gc 3 0
+35139473408
+run load256 2 old
+elapsed 33336019 16 461160
+elapsed 48832793 16 0
+stats: loop JIT 16 sites, 724 batches, 519614 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 20064, 20059599
+gc 3 0
+35139473408
+run lateavl 2 new
+stats: loop JIT 257 sites, 1501 batches, 988718 reductions
+stats: JIT admission 272 attempts, 0 limited, 156032 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+counts 2241, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run lateavl 2 old
+stats: loop JIT 16 sites, 88 batches, 58454 reductions
+stats: AVL JIT 1 sites, 34678 descents
+counts 2236, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run afterfive 3 old
+elapsed 63477887 15 76184362
+elapsed 7544920 16 10493954
+elapsed 63800521 16 76184106
+stats: loop JIT 16 sites, 388529 batches, 239040826 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 244261, 244089297
+gc 156 0
+7376737280
+run afterfive 3 new
+elapsed 62261233 15 76184362
+elapsed 7615923 18 10397374
+elapsed 62580026 18 76184073
+stats: loop JIT 18 sites, 389114 batches, 238943373 reductions
+stats: JIT admission 25 attempts, 0 limited, 375936 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 244212, 244089297
+gc 156 0
+7376737280
+run aftersix 3 old
+elapsed 98325788 16 76184984
+elapsed 48455796 16 0
+elapsed 63280014 16 76184670
+stats: loop JIT 16 sites, 394784 batches, 243587165 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 259773, 259645957
+gc 165 0
+7476224000
+run aftersix 3 new
+elapsed 59649640 16 76184984
+elapsed 7556121 19 10397349
+elapsed 61554659 19 76184622
+stats: loop JIT 19 sites, 413691 batches, 254147032 reductions
+stats: JIT admission 26 attempts, 0 limited, 375168 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 259774, 259645957
+gc 165 0
+7476224000
+run aftershort 3 old
+elapsed 21154412 16 9831779
+elapsed 47972127 16 0
+elapsed 21666785 16 9825707
+stats: loop JIT 16 sites, 207409 batches, 31319159 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 45021, 44948229
+gc 320 0
+5887293440
+run aftershort 3 new
+elapsed 20235107 21 9992320
+elapsed 7537172 24 10397419
+elapsed 20527961 24 9986639
+stats: loop JIT 24 sites, 255025 batches, 42309970 reductions
+stats: JIT admission 31 attempts, 0 limited, 373248 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 45022, 44948229
+gc 320 0
+5887293440
+run aftermixed 3 old
+elapsed 28217101 16 23189342
+elapsed 47771431 16 0
+elapsed 27655225 16 23187619
+stats: loop JIT 16 sites, 230931 batches, 69403843 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run aftermixed 3 new
+elapsed 28461889 18 23227262
+elapsed 9622264 21 10397349
+elapsed 28096877 21 23226147
+stats: loop JIT 21 sites, 271517 batches, 80061511 reductions
+stats: JIT admission 28 attempts, 0 limited, 374784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run load32 3 old
+elapsed 2656016 16 461060
+elapsed 48716182 16 0
+stats: loop JIT 16 sites, 726 batches, 519494 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 12006, 12001255
+gc 3 0
+7092193280
+run load32 3 new
+elapsed 725687 33 983588
+elapsed 7627840 36 10478562
+stats: loop JIT 36 sites, 20602 batches, 11748838 reductions
+stats: JIT admission 41 attempts, 0 limited, 354816 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 12009, 12001255
+gc 3 0
+7092193280
+run load64 3 old
+elapsed 6973136 16 461080
+elapsed 47950595 16 0
+stats: loop JIT 16 sites, 729 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 13157, 13152447
+gc 3 0
+8730869760
+run load64 3 new
+elapsed 1629146 65 1967356
+elapsed 7694266 68 10478637
+stats: loop JIT 68 sites, 22154 batches, 12856214 reductions
+stats: JIT admission 78 attempts, 0 limited, 326144 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 13165, 13152447
+gc 3 0
+8730869760
+run load128 3 old
+elapsed 15768602 16 461040
+elapsed 87316994 16 0
+stats: loop JIT 16 sites, 726 batches, 519474 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 15460, 15454831
+gc 3 0
+13906538496
+run load128 3 new
+elapsed 2862938 129 3934612
+elapsed 7681786 132 10478627
+stats: loop JIT 132 sites, 25261 batches, 15070531 reductions
+stats: JIT admission 150 attempts, 0 limited, 268800 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 15477, 15454831
+gc 3 0
+13906538496
+run load192 3 old
+elapsed 25201492 16 461100
+elapsed 48455106 16 0
+stats: loop JIT 16 sites, 730 batches, 519554 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 17762, 17757215
+gc 3 0
+22396231680
+run load192 3 new
+elapsed 4284165 193 5901928
+elapsed 7779482 196 10478612
+stats: loop JIT 196 sites, 28368 batches, 17284838 reductions
+stats: JIT admission 222 attempts, 0 limited, 211456 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 17788, 17757215
+gc 3 0
+22396231680
+run load224 3 old
+elapsed 28654932 16 461100
+elapsed 47870499 16 0
+stats: loop JIT 16 sites, 730 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 18913, 18908407
+gc 3 0
+28177438720
+run load224 3 new
+elapsed 5026085 225 6885576
+elapsed 7592668 228 10478637
+stats: loop JIT 228 sites, 29931 batches, 18392064 reductions
+stats: JIT admission 258 attempts, 0 limited, 182784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 18944, 18908407
+gc 3 0
+28177438720
+run load256 3 old
+elapsed 33003139 16 461160
+elapsed 48597985 16 0
+stats: loop JIT 16 sites, 724 batches, 519614 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 20064, 20059599
+gc 3 0
+35139473408
+run load256 3 new
+elapsed 5726534 257 7869244
+elapsed 7607622 260 10478562
+stats: loop JIT 260 sites, 31493 batches, 19499150 reductions
+stats: JIT admission 294 attempts, 0 limited, 154112 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 20100, 20059599
+gc 3 0
+35139473408
+run lateavl 3 old
+stats: loop JIT 16 sites, 88 batches, 58454 reductions
+stats: AVL JIT 1 sites, 34678 descents
+counts 2236, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run lateavl 3 new
+stats: loop JIT 257 sites, 1501 batches, 988718 reductions
+stats: JIT admission 272 attempts, 0 limited, 156032 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+counts 2241, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run afterfive 4 new
+elapsed 61216696 15 76184362
+elapsed 9353139 18 10397374
+elapsed 59847189 18 76184073
+stats: loop JIT 18 sites, 389114 batches, 238943373 reductions
+stats: JIT admission 25 attempts, 0 limited, 375936 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 244212, 244089297
+gc 156 0
+7376737280
+run afterfive 4 old
+elapsed 63335168 15 76184362
+elapsed 7959190 16 10493954
+elapsed 64643090 16 76184106
+stats: loop JIT 16 sites, 388529 batches, 239040826 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 244261, 244089297
+gc 156 0
+7376737280
+run aftersix 4 new
+elapsed 65052366 16 76184984
+elapsed 7608739 19 10397349
+elapsed 62232584 19 76184622
+stats: loop JIT 19 sites, 413691 batches, 254147032 reductions
+stats: JIT admission 26 attempts, 0 limited, 375168 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 259774, 259645957
+gc 165 0
+7476224000
+run aftersix 4 old
+elapsed 59505109 16 76184984
+elapsed 47770497 16 0
+elapsed 59777311 16 76184670
+stats: loop JIT 16 sites, 394784 batches, 243587165 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 259773, 259645957
+gc 165 0
+7476224000
+run aftershort 4 new
+elapsed 19897285 21 9992320
+elapsed 7593322 24 10397419
+elapsed 20475914 24 9986639
+stats: loop JIT 24 sites, 255025 batches, 42309970 reductions
+stats: JIT admission 31 attempts, 0 limited, 373248 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 45022, 44948229
+gc 320 0
+5887293440
+run aftershort 4 old
+elapsed 21832742 16 9831779
+elapsed 48284925 16 0
+elapsed 21980258 16 9825707
+stats: loop JIT 16 sites, 207409 batches, 31319159 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 45021, 44948229
+gc 320 0
+5887293440
+run aftermixed 4 new
+elapsed 28389645 18 23227262
+elapsed 7596199 21 10397349
+elapsed 28159952 21 23226147
+stats: loop JIT 21 sites, 271517 batches, 80061511 reductions
+stats: JIT admission 28 attempts, 0 limited, 374784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run aftermixed 4 old
+elapsed 28160405 16 23189342
+elapsed 48390787 16 0
+elapsed 27931414 16 23187619
+stats: loop JIT 16 sites, 230931 batches, 69403843 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run load32 4 new
+elapsed 709378 33 983588
+elapsed 7670993 36 10478562
+stats: loop JIT 36 sites, 20602 batches, 11748838 reductions
+stats: JIT admission 41 attempts, 0 limited, 354816 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 12009, 12001255
+gc 3 0
+7092193280
+run load32 4 old
+elapsed 2734991 16 461060
+elapsed 48002000 16 0
+stats: loop JIT 16 sites, 726 batches, 519494 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 12006, 12001255
+gc 3 0
+7092193280
+run load64 4 new
+elapsed 1791325 65 1967356
+elapsed 11078888 68 10478637
+stats: loop JIT 68 sites, 22154 batches, 12856214 reductions
+stats: JIT admission 78 attempts, 0 limited, 326144 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 13165, 13152447
+gc 3 0
+8730869760
+run load64 4 old
+elapsed 7361915 16 461080
+elapsed 48157968 16 0
+stats: loop JIT 16 sites, 729 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 13157, 13152447
+gc 3 0
+8730869760
+run load128 4 new
+elapsed 5389532 129 3934612
+elapsed 7609765 132 10478627
+stats: loop JIT 132 sites, 25261 batches, 15070531 reductions
+stats: JIT admission 150 attempts, 0 limited, 268800 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 15477, 15454831
+gc 3 0
+13906538496
+run load128 4 old
+elapsed 15995767 16 461040
+elapsed 48260911 16 0
+stats: loop JIT 16 sites, 726 batches, 519474 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 15460, 15454831
+gc 3 0
+13906538496
+run load192 4 new
+elapsed 4289366 193 5901928
+elapsed 7624044 196 10478612
+stats: loop JIT 196 sites, 28368 batches, 17284838 reductions
+stats: JIT admission 222 attempts, 0 limited, 211456 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 17788, 17757215
+gc 3 0
+22396231680
+run load192 4 old
+elapsed 24893273 16 461100
+elapsed 48083719 16 0
+stats: loop JIT 16 sites, 730 batches, 519554 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 17762, 17757215
+gc 3 0
+22396231680
+run load224 4 new
+elapsed 5009737 225 6885576
+elapsed 7545877 228 10478637
+stats: loop JIT 228 sites, 29931 batches, 18392064 reductions
+stats: JIT admission 258 attempts, 0 limited, 182784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 18944, 18908407
+gc 3 0
+28177438720
+run load224 4 old
+elapsed 29005181 16 461100
+elapsed 48426302 16 0
+stats: loop JIT 16 sites, 730 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 18913, 18908407
+gc 3 0
+28177438720
+run load256 4 new
+elapsed 7275292 257 7869244
+elapsed 9194387 260 10478562
+stats: loop JIT 260 sites, 31493 batches, 19499150 reductions
+stats: JIT admission 294 attempts, 0 limited, 154112 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 20100, 20059599
+gc 3 0
+35139473408
+run load256 4 old
+elapsed 32894281 16 461160
+elapsed 47933708 16 0
+stats: loop JIT 16 sites, 724 batches, 519614 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 20064, 20059599
+gc 3 0
+35139473408
+run lateavl 4 new
+stats: loop JIT 257 sites, 1501 batches, 988718 reductions
+stats: JIT admission 272 attempts, 0 limited, 156032 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+counts 2241, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run lateavl 4 old
+stats: loop JIT 16 sites, 88 batches, 58454 reductions
+stats: AVL JIT 1 sites, 34678 descents
+counts 2236, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run afterfive 5 old
+elapsed 61274700 15 76184362
+elapsed 7566946 16 10493954
+elapsed 61738801 16 76184106
+stats: loop JIT 16 sites, 388529 batches, 239040826 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 244261, 244089297
+gc 156 0
+7376737280
+run afterfive 5 new
+elapsed 61391088 15 76184362
+elapsed 7953902 18 10397374
+elapsed 61644859 18 76184073
+stats: loop JIT 18 sites, 389114 batches, 238943373 reductions
+stats: JIT admission 25 attempts, 0 limited, 375936 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 244212, 244089297
+gc 156 0
+7376737280
+run aftersix 5 old
+elapsed 103807148 16 76184984
+elapsed 48178353 16 0
+elapsed 61984976 16 76184670
+stats: loop JIT 16 sites, 394784 batches, 243587165 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 259773, 259645957
+gc 165 0
+7476224000
+run aftersix 5 new
+elapsed 59639681 16 76184984
+elapsed 7591235 19 10397349
+elapsed 60029599 19 76184622
+stats: loop JIT 19 sites, 413691 batches, 254147032 reductions
+stats: JIT admission 26 attempts, 0 limited, 375168 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 259774, 259645957
+gc 165 0
+7476224000
+run aftershort 5 old
+elapsed 21299089 16 9831779
+elapsed 49792666 16 0
+elapsed 23853757 16 9825707
+stats: loop JIT 16 sites, 207409 batches, 31319159 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 45021, 44948229
+gc 320 0
+5887293440
+run aftershort 5 new
+elapsed 20029443 21 9992320
+elapsed 11153469 24 10397419
+elapsed 20679917 24 9986639
+stats: loop JIT 24 sites, 255025 batches, 42309970 reductions
+stats: JIT admission 31 attempts, 0 limited, 373248 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 45022, 44948229
+gc 320 0
+5887293440
+run aftermixed 5 old
+elapsed 30009813 16 23189342
+elapsed 47780133 16 0
+elapsed 30063954 16 23187619
+stats: loop JIT 16 sites, 230931 batches, 69403843 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run aftermixed 5 new
+elapsed 29692423 18 23227262
+elapsed 9683892 21 10397349
+elapsed 28294581 21 23226147
+stats: loop JIT 21 sites, 271517 batches, 80061511 reductions
+stats: JIT admission 28 attempts, 0 limited, 374784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run load32 5 old
+elapsed 2627976 16 461060
+elapsed 48002190 16 0
+stats: loop JIT 16 sites, 726 batches, 519494 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 12006, 12001255
+gc 3 0
+7092193280
+run load32 5 new
+elapsed 1349392 33 983588
+elapsed 7621214 36 10478562
+stats: loop JIT 36 sites, 20602 batches, 11748838 reductions
+stats: JIT admission 41 attempts, 0 limited, 354816 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 12009, 12001255
+gc 3 0
+7092193280
+run load64 5 old
+elapsed 7078570 16 461080
+elapsed 47979384 16 0
+stats: loop JIT 16 sites, 729 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 13157, 13152447
+gc 3 0
+8730869760
+run load64 5 new
+elapsed 1452215 65 1967356
+elapsed 7612464 68 10478637
+stats: loop JIT 68 sites, 22154 batches, 12856214 reductions
+stats: JIT admission 78 attempts, 0 limited, 326144 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 13165, 13152447
+gc 3 0
+8730869760
+run load128 5 old
+elapsed 20380516 16 461040
+elapsed 51358886 16 0
+stats: loop JIT 16 sites, 726 batches, 519474 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 15460, 15454831
+gc 3 0
+13906538496
+run load128 5 new
+elapsed 3060306 129 3934612
+elapsed 7614516 132 10478627
+stats: loop JIT 132 sites, 25261 batches, 15070531 reductions
+stats: JIT admission 150 attempts, 0 limited, 268800 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 15477, 15454831
+gc 3 0
+13906538496
+run load192 5 old
+elapsed 24902386 16 461100
+elapsed 48695834 16 0
+stats: loop JIT 16 sites, 730 batches, 519554 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 17762, 17757215
+gc 3 0
+22396231680
+run load192 5 new
+elapsed 4296357 193 5901928
+elapsed 11993632 196 10478612
+stats: loop JIT 196 sites, 28368 batches, 17284838 reductions
+stats: JIT admission 222 attempts, 0 limited, 211456 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 17788, 17757215
+gc 3 0
+22396231680
+run load224 5 old
+elapsed 29804030 16 461100
+elapsed 48057510 16 0
+stats: loop JIT 16 sites, 730 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 18913, 18908407
+gc 3 0
+28177438720
+run load224 5 new
+elapsed 5023068 225 6885576
+elapsed 7759893 228 10478637
+stats: loop JIT 228 sites, 29931 batches, 18392064 reductions
+stats: JIT admission 258 attempts, 0 limited, 182784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 18944, 18908407
+gc 3 0
+28177438720
+run load256 5 old
+elapsed 33515330 16 461160
+elapsed 48450519 16 0
+stats: loop JIT 16 sites, 724 batches, 519614 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 20064, 20059599
+gc 3 0
+35139473408
+run load256 5 new
+elapsed 5737267 257 7869244
+elapsed 8864906 260 10478562
+stats: loop JIT 260 sites, 31493 batches, 19499150 reductions
+stats: JIT admission 294 attempts, 0 limited, 154112 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 20100, 20059599
+gc 3 0
+35139473408
+run lateavl 5 old
+stats: loop JIT 16 sites, 88 batches, 58454 reductions
+stats: AVL JIT 1 sites, 34678 descents
+counts 2236, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run lateavl 5 new
+stats: loop JIT 257 sites, 1501 batches, 988718 reductions
+stats: JIT admission 272 attempts, 0 limited, 156032 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+counts 2241, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run afterfive 6 new
+elapsed 59658458 15 76184362
+elapsed 7594673 18 10397374
+elapsed 62100642 18 76184073
+stats: loop JIT 18 sites, 389114 batches, 238943373 reductions
+stats: JIT admission 25 attempts, 0 limited, 375936 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 244212, 244089297
+gc 156 0
+7376737280
+run afterfive 6 old
+elapsed 59485288 15 76184362
+elapsed 7561030 16 10493954
+elapsed 64824629 16 76184106
+stats: loop JIT 16 sites, 388529 batches, 239040826 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 244261, 244089297
+gc 156 0
+7376737280
+run aftersix 6 new
+elapsed 116551953 16 76184984
+elapsed 8050619 19 10397349
+elapsed 60283248 19 76184622
+stats: loop JIT 19 sites, 413691 batches, 254147032 reductions
+stats: JIT admission 26 attempts, 0 limited, 375168 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 259774, 259645957
+gc 165 0
+7476224000
+run aftersix 6 old
+elapsed 60899033 16 76184984
+elapsed 47851709 16 0
+elapsed 61545491 16 76184670
+stats: loop JIT 16 sites, 394784 batches, 243587165 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 259773, 259645957
+gc 165 0
+7476224000
+run aftershort 6 new
+elapsed 20447674 21 9992320
+elapsed 7545352 24 10397419
+elapsed 20610765 24 9986639
+stats: loop JIT 24 sites, 255025 batches, 42309970 reductions
+stats: JIT admission 31 attempts, 0 limited, 373248 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 45022, 44948229
+gc 320 0
+5887293440
+run aftershort 6 old
+elapsed 21291591 16 9831779
+elapsed 47760258 16 0
+elapsed 21621261 16 9825707
+stats: loop JIT 16 sites, 207409 batches, 31319159 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 45021, 44948229
+gc 320 0
+5887293440
+run aftermixed 6 new
+elapsed 32376424 18 23227262
+elapsed 7558994 21 10397349
+elapsed 28332896 21 23226147
+stats: loop JIT 21 sites, 271517 batches, 80061511 reductions
+stats: JIT admission 28 attempts, 0 limited, 374784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run aftermixed 6 old
+elapsed 30917799 16 23189342
+elapsed 47758806 16 0
+elapsed 27895236 16 23187619
+stats: loop JIT 16 sites, 230931 batches, 69403843 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run load32 6 new
+elapsed 711900 33 983588
+elapsed 7732241 36 10478562
+stats: loop JIT 36 sites, 20602 batches, 11748838 reductions
+stats: JIT admission 41 attempts, 0 limited, 354816 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 12009, 12001255
+gc 3 0
+7092193280
+run load32 6 old
+elapsed 2718382 16 461060
+elapsed 51096459 16 0
+stats: loop JIT 16 sites, 726 batches, 519494 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 12006, 12001255
+gc 3 0
+7092193280
+run load64 6 new
+elapsed 1462368 65 1967356
+elapsed 7580414 68 10478637
+stats: loop JIT 68 sites, 22154 batches, 12856214 reductions
+stats: JIT admission 78 attempts, 0 limited, 326144 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 13165, 13152447
+gc 3 0
+8730869760
+run load64 6 old
+elapsed 7087953 16 461080
+elapsed 47972833 16 0
+stats: loop JIT 16 sites, 729 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 13157, 13152447
+gc 3 0
+8730869760
+run load128 6 new
+elapsed 2869938 129 3934612
+elapsed 7663117 132 10478627
+stats: loop JIT 132 sites, 25261 batches, 15070531 reductions
+stats: JIT admission 150 attempts, 0 limited, 268800 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 15477, 15454831
+gc 3 0
+13906538496
+run load128 6 old
+elapsed 26191129 16 461040
+elapsed 48033066 16 0
+stats: loop JIT 16 sites, 726 batches, 519474 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 15460, 15454831
+gc 3 0
+13906538496
+run load192 6 new
+elapsed 6389786 193 5901928
+elapsed 9656102 196 10478612
+stats: loop JIT 196 sites, 28368 batches, 17284838 reductions
+stats: JIT admission 222 attempts, 0 limited, 211456 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 17788, 17757215
+gc 3 0
+22396231680
+run load192 6 old
+elapsed 24735549 16 461100
+elapsed 48435032 16 0
+stats: loop JIT 16 sites, 730 batches, 519554 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 17762, 17757215
+gc 3 0
+22396231680
+run load224 6 new
+elapsed 5010671 225 6885576
+elapsed 7622035 228 10478637
+stats: loop JIT 228 sites, 29931 batches, 18392064 reductions
+stats: JIT admission 258 attempts, 0 limited, 182784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 18944, 18908407
+gc 3 0
+28177438720
+run load224 6 old
+elapsed 29013690 16 461100
+elapsed 48147825 16 0
+stats: loop JIT 16 sites, 730 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 18913, 18908407
+gc 3 0
+28177438720
+run load256 6 new
+elapsed 8445073 257 7869244
+elapsed 7886281 260 10478562
+stats: loop JIT 260 sites, 31493 batches, 19499150 reductions
+stats: JIT admission 294 attempts, 0 limited, 154112 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 20100, 20059599
+gc 3 0
+35139473408
+run load256 6 old
+elapsed 33414103 16 461160
+elapsed 48425872 16 0
+stats: loop JIT 16 sites, 724 batches, 519614 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 20064, 20059599
+gc 3 0
+35139473408
+run lateavl 6 new
+stats: loop JIT 257 sites, 1501 batches, 988718 reductions
+stats: JIT admission 272 attempts, 0 limited, 156032 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+counts 2241, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run lateavl 6 old
+stats: loop JIT 16 sites, 88 batches, 58454 reductions
+stats: AVL JIT 1 sites, 34678 descents
+counts 2236, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run afterfive 7 old
+elapsed 63604659 15 76184362
+elapsed 7552527 16 10493954
+elapsed 61591695 16 76184106
+stats: loop JIT 16 sites, 388529 batches, 239040826 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 244261, 244089297
+gc 156 0
+7376737280
+run afterfive 7 new
+elapsed 62352863 15 76184362
+elapsed 7611738 18 10397374
+elapsed 62073314 18 76184073
+stats: loop JIT 18 sites, 389114 batches, 238943373 reductions
+stats: JIT admission 25 attempts, 0 limited, 375936 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 244212, 244089297
+gc 156 0
+7376737280
+run aftersix 7 old
+elapsed 117685604 16 76184984
+elapsed 47994550 16 0
+elapsed 60165314 16 76184670
+stats: loop JIT 16 sites, 394784 batches, 243587165 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 259773, 259645957
+gc 165 0
+7476224000
+run aftersix 7 new
+elapsed 63073736 16 76184984
+elapsed 7539337 19 10397349
+elapsed 63158702 19 76184622
+stats: loop JIT 19 sites, 413691 batches, 254147032 reductions
+stats: JIT admission 26 attempts, 0 limited, 375168 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 259774, 259645957
+gc 165 0
+7476224000
+run aftershort 7 old
+elapsed 23238113 16 9831779
+elapsed 51776640 16 0
+elapsed 21705159 16 9825707
+stats: loop JIT 16 sites, 207409 batches, 31319159 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 45021, 44948229
+gc 320 0
+5887293440
+run aftershort 7 new
+elapsed 20130176 21 9992320
+elapsed 7589290 24 10397419
+elapsed 21214048 24 9986639
+stats: loop JIT 24 sites, 255025 batches, 42309970 reductions
+stats: JIT admission 31 attempts, 0 limited, 373248 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 45022, 44948229
+gc 320 0
+5887293440
+run aftermixed 7 old
+elapsed 30813492 16 23189342
+elapsed 47860173 16 0
+elapsed 30755277 16 23187619
+stats: loop JIT 16 sites, 230931 batches, 69403843 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run aftermixed 7 new
+elapsed 29459483 18 23227262
+elapsed 7662618 21 10397349
+elapsed 27948841 21 23226147
+stats: loop JIT 21 sites, 271517 batches, 80061511 reductions
+stats: JIT admission 28 attempts, 0 limited, 374784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run load32 7 old
+elapsed 2655223 16 461060
+elapsed 48111555 16 0
+stats: loop JIT 16 sites, 726 batches, 519494 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 12006, 12001255
+gc 3 0
+7092193280
+run load32 7 new
+elapsed 710641 33 983588
+elapsed 7630143 36 10478562
+stats: loop JIT 36 sites, 20602 batches, 11748838 reductions
+stats: JIT admission 41 attempts, 0 limited, 354816 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 12009, 12001255
+gc 3 0
+7092193280
+run load64 7 old
+elapsed 6988800 16 461080
+elapsed 47950468 16 0
+stats: loop JIT 16 sites, 729 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 13157, 13152447
+gc 3 0
+8730869760
+run load64 7 new
+elapsed 1476486 65 1967356
+elapsed 9884402 68 10478637
+stats: loop JIT 68 sites, 22154 batches, 12856214 reductions
+stats: JIT admission 78 attempts, 0 limited, 326144 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 13165, 13152447
+gc 3 0
+8730869760
+run load128 7 old
+elapsed 15719399 16 461040
+elapsed 82227585 16 0
+stats: loop JIT 16 sites, 726 batches, 519474 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 15460, 15454831
+gc 3 0
+13906538496
+run load128 7 new
+elapsed 3764061 129 3934612
+elapsed 7599410 132 10478627
+stats: loop JIT 132 sites, 25261 batches, 15070531 reductions
+stats: JIT admission 150 attempts, 0 limited, 268800 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 15477, 15454831
+gc 3 0
+13906538496
+run load192 7 old
+elapsed 24423064 16 461100
+elapsed 48735459 16 0
+stats: loop JIT 16 sites, 730 batches, 519554 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 17762, 17757215
+gc 3 0
+22396231680
+run load192 7 new
+elapsed 4302334 193 5901928
+elapsed 7652686 196 10478612
+stats: loop JIT 196 sites, 28368 batches, 17284838 reductions
+stats: JIT admission 222 attempts, 0 limited, 211456 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 17788, 17757215
+gc 3 0
+22396231680
+run load224 7 old
+elapsed 30256590 16 461100
+elapsed 47977289 16 0
+stats: loop JIT 16 sites, 730 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 18913, 18908407
+gc 3 0
+28177438720
+run load224 7 new
+elapsed 5539656 225 6885576
+elapsed 7608632 228 10478637
+stats: loop JIT 228 sites, 29931 batches, 18392064 reductions
+stats: JIT admission 258 attempts, 0 limited, 182784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 18944, 18908407
+gc 3 0
+28177438720
+run load256 7 old
+elapsed 33004250 16 461160
+elapsed 48003898 16 0
+stats: loop JIT 16 sites, 724 batches, 519614 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 20064, 20059599
+gc 3 0
+35139473408
+run load256 7 new
+elapsed 5737280 257 7869244
+elapsed 7738155 260 10478562
+stats: loop JIT 260 sites, 31493 batches, 19499150 reductions
+stats: JIT admission 294 attempts, 0 limited, 154112 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 20100, 20059599
+gc 3 0
+35139473408
+run lateavl 7 old
+stats: loop JIT 16 sites, 88 batches, 58454 reductions
+stats: AVL JIT 1 sites, 34678 descents
+counts 2236, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run lateavl 7 new
+stats: loop JIT 257 sites, 1501 batches, 988718 reductions
+stats: JIT admission 272 attempts, 0 limited, 156032 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+counts 2241, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run afterfive 8 new
+elapsed 59888535 15 76184362
+elapsed 7585272 18 10397374
+elapsed 64203230 18 76184073
+stats: loop JIT 18 sites, 389114 batches, 238943373 reductions
+stats: JIT admission 25 attempts, 0 limited, 375936 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 244212, 244089297
+gc 156 0
+7376737280
+run afterfive 8 old
+elapsed 63017694 15 76184362
+elapsed 7549965 16 10493954
+elapsed 59972379 16 76184106
+stats: loop JIT 16 sites, 388529 batches, 239040826 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 244261, 244089297
+gc 156 0
+7376737280
+run aftersix 8 new
+elapsed 94777801 16 76184984
+elapsed 7577005 19 10397349
+elapsed 59806774 19 76184622
+stats: loop JIT 19 sites, 413691 batches, 254147032 reductions
+stats: JIT admission 26 attempts, 0 limited, 375168 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 259774, 259645957
+gc 165 0
+7476224000
+run aftersix 8 old
+elapsed 61045824 16 76184984
+elapsed 47848044 16 0
+elapsed 59844436 16 76184670
+stats: loop JIT 16 sites, 394784 batches, 243587165 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 259773, 259645957
+gc 165 0
+7476224000
+run aftershort 8 new
+elapsed 20052052 21 9992320
+elapsed 7523553 24 10397419
+elapsed 20463966 24 9986639
+stats: loop JIT 24 sites, 255025 batches, 42309970 reductions
+stats: JIT admission 31 attempts, 0 limited, 373248 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 45022, 44948229
+gc 320 0
+5887293440
+run aftershort 8 old
+elapsed 21293169 16 9831779
+elapsed 47840846 16 0
+elapsed 25359126 16 9825707
+stats: loop JIT 16 sites, 207409 batches, 31319159 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 45021, 44948229
+gc 320 0
+5887293440
+run aftermixed 8 new
+elapsed 28355867 18 23227262
+elapsed 7704993 21 10397349
+elapsed 28032298 21 23226147
+stats: loop JIT 21 sites, 271517 batches, 80061511 reductions
+stats: JIT admission 28 attempts, 0 limited, 374784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run aftermixed 8 old
+elapsed 28066918 16 23189342
+elapsed 48129753 16 0
+elapsed 27714523 16 23187619
+stats: loop JIT 16 sites, 230931 batches, 69403843 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run load32 8 new
+elapsed 712383 33 983588
+elapsed 7625976 36 10478562
+stats: loop JIT 36 sites, 20602 batches, 11748838 reductions
+stats: JIT admission 41 attempts, 0 limited, 354816 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 12009, 12001255
+gc 3 0
+7092193280
+run load32 8 old
+elapsed 2643241 16 461060
+elapsed 48277817 16 0
+stats: loop JIT 16 sites, 726 batches, 519494 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 12006, 12001255
+gc 3 0
+7092193280
+run load64 8 new
+elapsed 1448194 65 1967356
+elapsed 7654845 68 10478637
+stats: loop JIT 68 sites, 22154 batches, 12856214 reductions
+stats: JIT admission 78 attempts, 0 limited, 326144 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 13165, 13152447
+gc 3 0
+8730869760
+run load64 8 old
+elapsed 6991336 16 461080
+elapsed 48098832 16 0
+stats: loop JIT 16 sites, 729 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 13157, 13152447
+gc 3 0
+8730869760
+run load128 8 new
+elapsed 2863853 129 3934612
+elapsed 7743033 132 10478627
+stats: loop JIT 132 sites, 25261 batches, 15070531 reductions
+stats: JIT admission 150 attempts, 0 limited, 268800 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 15477, 15454831
+gc 3 0
+13906538496
+run load128 8 old
+elapsed 18894087 16 461040
+elapsed 88618144 16 0
+stats: loop JIT 16 sites, 726 batches, 519474 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 15460, 15454831
+gc 3 0
+13906538496
+run load192 8 new
+elapsed 4367247 193 5901928
+elapsed 7657700 196 10478612
+stats: loop JIT 196 sites, 28368 batches, 17284838 reductions
+stats: JIT admission 222 attempts, 0 limited, 211456 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 17788, 17757215
+gc 3 0
+22396231680
+run load192 8 old
+elapsed 24411597 16 461100
+elapsed 48065377 16 0
+stats: loop JIT 16 sites, 730 batches, 519554 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 17762, 17757215
+gc 3 0
+22396231680
+run load224 8 new
+elapsed 5014291 225 6885576
+elapsed 11563649 228 10478637
+stats: loop JIT 228 sites, 29931 batches, 18392064 reductions
+stats: JIT admission 258 attempts, 0 limited, 182784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 18944, 18908407
+gc 3 0
+28177438720
+run load224 8 old
+elapsed 28838540 16 461100
+elapsed 47641602 16 0
+stats: loop JIT 16 sites, 730 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 18913, 18908407
+gc 3 0
+28177438720
+run load256 8 new
+elapsed 5747193 257 7869244
+elapsed 7663828 260 10478562
+stats: loop JIT 260 sites, 31493 batches, 19499150 reductions
+stats: JIT admission 294 attempts, 0 limited, 154112 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 20100, 20059599
+gc 3 0
+35139473408
+run load256 8 old
+elapsed 33829250 16 461160
+elapsed 47787386 16 0
+stats: loop JIT 16 sites, 724 batches, 519614 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 20064, 20059599
+gc 3 0
+35139473408
+run lateavl 8 new
+stats: loop JIT 257 sites, 1501 batches, 988718 reductions
+stats: JIT admission 272 attempts, 0 limited, 156032 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+counts 2241, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run lateavl 8 old
+stats: loop JIT 16 sites, 88 batches, 58454 reductions
+stats: AVL JIT 1 sites, 34678 descents
+counts 2236, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run afterfive 9 old
+elapsed 59876287 15 76184362
+elapsed 9800895 16 10493954
+elapsed 60975291 16 76184106
+stats: loop JIT 16 sites, 388529 batches, 239040826 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 244261, 244089297
+gc 156 0
+7376737280
+run afterfive 9 new
+elapsed 61128342 15 76184362
+elapsed 7614168 18 10397374
+elapsed 62192239 18 76184073
+stats: loop JIT 18 sites, 389114 batches, 238943373 reductions
+stats: JIT admission 25 attempts, 0 limited, 375936 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 244212, 244089297
+gc 156 0
+7376737280
+run aftersix 9 old
+elapsed 62575756 16 76184984
+elapsed 47738205 16 0
+elapsed 60535444 16 76184670
+stats: loop JIT 16 sites, 394784 batches, 243587165 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 259773, 259645957
+gc 165 0
+7476224000
+run aftersix 9 new
+elapsed 60670774 16 76184984
+elapsed 7548023 19 10397349
+elapsed 60067867 19 76184622
+stats: loop JIT 19 sites, 413691 batches, 254147032 reductions
+stats: JIT admission 26 attempts, 0 limited, 375168 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 259774, 259645957
+gc 165 0
+7476224000
+run aftershort 9 old
+elapsed 21137211 16 9831779
+elapsed 47834768 16 0
+elapsed 21896886 16 9825707
+stats: loop JIT 16 sites, 207409 batches, 31319159 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 45021, 44948229
+gc 320 0
+5887293440
+run aftershort 9 new
+elapsed 20167485 21 9992320
+elapsed 7528829 24 10397419
+elapsed 20401234 24 9986639
+stats: loop JIT 24 sites, 255025 batches, 42309970 reductions
+stats: JIT admission 31 attempts, 0 limited, 373248 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 45022, 44948229
+gc 320 0
+5887293440
+run aftermixed 9 old
+elapsed 28448697 16 23189342
+elapsed 48590798 16 0
+elapsed 29093140 16 23187619
+stats: loop JIT 16 sites, 230931 batches, 69403843 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run aftermixed 9 new
+elapsed 28461220 18 23227262
+elapsed 7632040 21 10397349
+elapsed 28243522 21 23226147
+stats: loop JIT 21 sites, 271517 batches, 80061511 reductions
+stats: JIT admission 28 attempts, 0 limited, 374784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run load32 9 old
+elapsed 2668836 16 461060
+elapsed 47948232 16 0
+stats: loop JIT 16 sites, 726 batches, 519494 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 12006, 12001255
+gc 3 0
+7092193280
+run load32 9 new
+elapsed 714437 33 983588
+elapsed 7689374 36 10478562
+stats: loop JIT 36 sites, 20602 batches, 11748838 reductions
+stats: JIT admission 41 attempts, 0 limited, 354816 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 12009, 12001255
+gc 3 0
+7092193280
+run load64 9 old
+elapsed 7013706 16 461080
+elapsed 47993194 16 0
+stats: loop JIT 16 sites, 729 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 13157, 13152447
+gc 3 0
+8730869760
+run load64 9 new
+elapsed 1455470 65 1967356
+elapsed 7774819 68 10478637
+stats: loop JIT 68 sites, 22154 batches, 12856214 reductions
+stats: JIT admission 78 attempts, 0 limited, 326144 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 13165, 13152447
+gc 3 0
+8730869760
+run load128 9 old
+elapsed 15683917 16 461040
+elapsed 65601581 16 0
+stats: loop JIT 16 sites, 726 batches, 519474 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 15460, 15454831
+gc 3 0
+13906538496
+run load128 9 new
+elapsed 2873790 129 3934612
+elapsed 10450504 132 10478627
+stats: loop JIT 132 sites, 25261 batches, 15070531 reductions
+stats: JIT admission 150 attempts, 0 limited, 268800 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 15477, 15454831
+gc 3 0
+13906538496
+run load192 9 old
+elapsed 24392999 16 461100
+elapsed 47632561 16 0
+stats: loop JIT 16 sites, 730 batches, 519554 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 17762, 17757215
+gc 3 0
+22396231680
+run load192 9 new
+elapsed 4272693 193 5901928
+elapsed 7624542 196 10478612
+stats: loop JIT 196 sites, 28368 batches, 17284838 reductions
+stats: JIT admission 222 attempts, 0 limited, 211456 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 17788, 17757215
+gc 3 0
+22396231680
+run load224 9 old
+elapsed 28956485 16 461100
+elapsed 48031355 16 0
+stats: loop JIT 16 sites, 730 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 18913, 18908407
+gc 3 0
+28177438720
+run load224 9 new
+elapsed 5132232 225 6885576
+elapsed 7706480 228 10478637
+stats: loop JIT 228 sites, 29931 batches, 18392064 reductions
+stats: JIT admission 258 attempts, 0 limited, 182784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 18944, 18908407
+gc 3 0
+28177438720
+run load256 9 old
+elapsed 33115765 16 461160
+elapsed 48029648 16 0
+stats: loop JIT 16 sites, 724 batches, 519614 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 20064, 20059599
+gc 3 0
+35139473408
+run load256 9 new
+elapsed 5722645 257 7869244
+elapsed 7709054 260 10478562
+stats: loop JIT 260 sites, 31493 batches, 19499150 reductions
+stats: JIT admission 294 attempts, 0 limited, 154112 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 20100, 20059599
+gc 3 0
+35139473408
+run lateavl 9 old
+stats: loop JIT 16 sites, 88 batches, 58454 reductions
+stats: AVL JIT 1 sites, 34678 descents
+counts 2236, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run lateavl 9 new
+stats: loop JIT 257 sites, 1501 batches, 988718 reductions
+stats: JIT admission 272 attempts, 0 limited, 156032 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+counts 2241, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run afterfive 10 new
+elapsed 61201322 15 76184362
+elapsed 7606189 18 10397374
+elapsed 61946295 18 76184073
+stats: loop JIT 18 sites, 389114 batches, 238943373 reductions
+stats: JIT admission 25 attempts, 0 limited, 375936 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 244212, 244089297
+gc 156 0
+7376737280
+run afterfive 10 old
+elapsed 59768258 15 76184362
+elapsed 7609343 16 10493954
+elapsed 59736715 16 76184106
+stats: loop JIT 16 sites, 388529 batches, 239040826 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 244261, 244089297
+gc 156 0
+7376737280
+run aftersix 10 new
+elapsed 86887795 16 76184984
+elapsed 7574350 19 10397349
+elapsed 59921809 19 76184622
+stats: loop JIT 19 sites, 413691 batches, 254147032 reductions
+stats: JIT admission 26 attempts, 0 limited, 375168 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 259774, 259645957
+gc 165 0
+7476224000
+run aftersix 10 old
+elapsed 59447294 16 76184984
+elapsed 47474582 16 0
+elapsed 61799621 16 76184670
+stats: loop JIT 16 sites, 394784 batches, 243587165 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 259773, 259645957
+gc 165 0
+7476224000
+run aftershort 10 new
+elapsed 19991491 21 9992320
+elapsed 7546631 24 10397419
+elapsed 20477009 24 9986639
+stats: loop JIT 24 sites, 255025 batches, 42309970 reductions
+stats: JIT admission 31 attempts, 0 limited, 373248 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 45022, 44948229
+gc 320 0
+5887293440
+run aftershort 10 old
+elapsed 21397274 16 9831779
+elapsed 48030004 16 0
+elapsed 21715017 16 9825707
+stats: loop JIT 16 sites, 207409 batches, 31319159 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 45021, 44948229
+gc 320 0
+5887293440
+run aftermixed 10 new
+elapsed 28059457 18 23227262
+elapsed 9290980 21 10397349
+elapsed 28024780 21 23226147
+stats: loop JIT 21 sites, 271517 batches, 80061511 reductions
+stats: JIT admission 28 attempts, 0 limited, 374784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run aftermixed 10 old
+elapsed 28126064 16 23189342
+elapsed 47785380 16 0
+elapsed 27911008 16 23187619
+stats: loop JIT 16 sites, 230931 batches, 69403843 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run load32 10 new
+elapsed 820107 33 983588
+elapsed 7622373 36 10478562
+stats: loop JIT 36 sites, 20602 batches, 11748838 reductions
+stats: JIT admission 41 attempts, 0 limited, 354816 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 12009, 12001255
+gc 3 0
+7092193280
+run load32 10 old
+elapsed 2655932 16 461060
+elapsed 48558259 16 0
+stats: loop JIT 16 sites, 726 batches, 519494 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 12006, 12001255
+gc 3 0
+7092193280
+run load64 10 new
+elapsed 1466417 65 1967356
+elapsed 7667063 68 10478637
+stats: loop JIT 68 sites, 22154 batches, 12856214 reductions
+stats: JIT admission 78 attempts, 0 limited, 326144 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 13165, 13152447
+gc 3 0
+8730869760
+run load64 10 old
+elapsed 8135767 16 461080
+elapsed 47656501 16 0
+stats: loop JIT 16 sites, 729 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 13157, 13152447
+gc 3 0
+8730869760
+run load128 10 new
+elapsed 2848788 129 3934612
+elapsed 10552370 132 10478627
+stats: loop JIT 132 sites, 25261 batches, 15070531 reductions
+stats: JIT admission 150 attempts, 0 limited, 268800 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 15477, 15454831
+gc 3 0
+13906538496
+run load128 10 old
+elapsed 17600309 16 461040
+elapsed 89031485 16 0
+stats: loop JIT 16 sites, 726 batches, 519474 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 15460, 15454831
+gc 3 0
+13906538496
+run load192 10 new
+elapsed 4291237 193 5901928
+elapsed 7675699 196 10478612
+stats: loop JIT 196 sites, 28368 batches, 17284838 reductions
+stats: JIT admission 222 attempts, 0 limited, 211456 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 17788, 17757215
+gc 3 0
+22396231680
+run load192 10 old
+elapsed 24978298 16 461100
+elapsed 48490762 16 0
+stats: loop JIT 16 sites, 730 batches, 519554 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 17762, 17757215
+gc 3 0
+22396231680
+run load224 10 new
+elapsed 5008201 225 6885576
+elapsed 8321752 228 10478637
+stats: loop JIT 228 sites, 29931 batches, 18392064 reductions
+stats: JIT admission 258 attempts, 0 limited, 182784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 18944, 18908407
+gc 3 0
+28177438720
+run load224 10 old
+elapsed 28607232 16 461100
+elapsed 52697276 16 0
+stats: loop JIT 16 sites, 730 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 18913, 18908407
+gc 3 0
+28177438720
+run load256 10 new
+elapsed 5745210 257 7869244
+elapsed 10838743 260 10478562
+stats: loop JIT 260 sites, 31493 batches, 19499150 reductions
+stats: JIT admission 294 attempts, 0 limited, 154112 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 20100, 20059599
+gc 3 0
+35139473408
+run load256 10 old
+elapsed 34177229 16 461160
+elapsed 47920634 16 0
+stats: loop JIT 16 sites, 724 batches, 519614 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 20064, 20059599
+gc 3 0
+35139473408
+run lateavl 10 new
+stats: loop JIT 257 sites, 1501 batches, 988718 reductions
+stats: JIT admission 272 attempts, 0 limited, 156032 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+counts 2241, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run lateavl 10 old
+stats: loop JIT 16 sites, 88 batches, 58454 reductions
+stats: AVL JIT 1 sites, 34678 descents
+counts 2236, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run afterfive 11 old
+elapsed 60165025 15 76184362
+elapsed 7537675 16 10493954
+elapsed 60506762 16 76184106
+stats: loop JIT 16 sites, 388529 batches, 239040826 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 244261, 244089297
+gc 156 0
+7376737280
+run afterfive 11 new
+elapsed 59762212 15 76184362
+elapsed 7628655 18 10397374
+elapsed 59883052 18 76184073
+stats: loop JIT 18 sites, 389114 batches, 238943373 reductions
+stats: JIT admission 25 attempts, 0 limited, 375936 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 244212, 244089297
+gc 156 0
+7376737280
+run aftersix 11 old
+elapsed 67198633 16 76184984
+elapsed 48495388 16 0
+elapsed 59778110 16 76184670
+stats: loop JIT 16 sites, 394784 batches, 243587165 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 259773, 259645957
+gc 165 0
+7476224000
+run aftersix 11 new
+elapsed 60823700 16 76184984
+elapsed 7575947 19 10397349
+elapsed 61164179 19 76184622
+stats: loop JIT 19 sites, 413691 batches, 254147032 reductions
+stats: JIT admission 26 attempts, 0 limited, 375168 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 259774, 259645957
+gc 165 0
+7476224000
+run aftershort 11 old
+elapsed 20984619 16 9831779
+elapsed 48249840 16 0
+elapsed 21456512 16 9825707
+stats: loop JIT 16 sites, 207409 batches, 31319159 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 45021, 44948229
+gc 320 0
+5887293440
+run aftershort 11 new
+elapsed 19967448 21 9992320
+elapsed 7628700 24 10397419
+elapsed 20507322 24 9986639
+stats: loop JIT 24 sites, 255025 batches, 42309970 reductions
+stats: JIT admission 31 attempts, 0 limited, 373248 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 45022, 44948229
+gc 320 0
+5887293440
+run aftermixed 11 old
+elapsed 28184121 16 23189342
+elapsed 48030142 16 0
+elapsed 27826768 16 23187619
+stats: loop JIT 16 sites, 230931 batches, 69403843 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run aftermixed 11 new
+elapsed 29568508 18 23227262
+elapsed 7649420 21 10397349
+elapsed 28270445 21 23226147
+stats: loop JIT 21 sites, 271517 batches, 80061511 reductions
+stats: JIT admission 28 attempts, 0 limited, 374784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run load32 11 old
+elapsed 2656766 16 461060
+elapsed 47929372 16 0
+stats: loop JIT 16 sites, 726 batches, 519494 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 12006, 12001255
+gc 3 0
+7092193280
+run load32 11 new
+elapsed 711180 33 983588
+elapsed 7802491 36 10478562
+stats: loop JIT 36 sites, 20602 batches, 11748838 reductions
+stats: JIT admission 41 attempts, 0 limited, 354816 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 12009, 12001255
+gc 3 0
+7092193280
+run load64 11 old
+elapsed 7166002 16 461080
+elapsed 48428427 16 0
+stats: loop JIT 16 sites, 729 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 13157, 13152447
+gc 3 0
+8730869760
+run load64 11 new
+elapsed 1471302 65 1967356
+elapsed 7635818 68 10478637
+stats: loop JIT 68 sites, 22154 batches, 12856214 reductions
+stats: JIT admission 78 attempts, 0 limited, 326144 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 13165, 13152447
+gc 3 0
+8730869760
+run load128 11 old
+elapsed 15750911 16 461040
+elapsed 71250471 16 0
+stats: loop JIT 16 sites, 726 batches, 519474 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 15460, 15454831
+gc 3 0
+13906538496
+run load128 11 new
+elapsed 2947634 129 3934612
+elapsed 7617190 132 10478627
+stats: loop JIT 132 sites, 25261 batches, 15070531 reductions
+stats: JIT admission 150 attempts, 0 limited, 268800 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 15477, 15454831
+gc 3 0
+13906538496
+run load192 11 old
+elapsed 24343668 16 461100
+elapsed 48124192 16 0
+stats: loop JIT 16 sites, 730 batches, 519554 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 17762, 17757215
+gc 3 0
+22396231680
+run load192 11 new
+elapsed 5097282 193 5901928
+elapsed 7637813 196 10478612
+stats: loop JIT 196 sites, 28368 batches, 17284838 reductions
+stats: JIT admission 222 attempts, 0 limited, 211456 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 17788, 17757215
+gc 3 0
+22396231680
+run load224 11 old
+elapsed 28656392 16 461100
+elapsed 48123271 16 0
+stats: loop JIT 16 sites, 730 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 18913, 18908407
+gc 3 0
+28177438720
+run load224 11 new
+elapsed 5532601 225 6885576
+elapsed 10009887 228 10478637
+stats: loop JIT 228 sites, 29931 batches, 18392064 reductions
+stats: JIT admission 258 attempts, 0 limited, 182784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 18944, 18908407
+gc 3 0
+28177438720
+run load256 11 old
+elapsed 33106120 16 461160
+elapsed 48761972 16 0
+stats: loop JIT 16 sites, 724 batches, 519614 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 20064, 20059599
+gc 3 0
+35139473408
+run load256 11 new
+elapsed 5733061 257 7869244
+elapsed 7631288 260 10478562
+stats: loop JIT 260 sites, 31493 batches, 19499150 reductions
+stats: JIT admission 294 attempts, 0 limited, 154112 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 20100, 20059599
+gc 3 0
+35139473408
+run lateavl 11 old
+stats: loop JIT 16 sites, 88 batches, 58454 reductions
+stats: AVL JIT 1 sites, 34678 descents
+counts 2236, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run lateavl 11 new
+stats: loop JIT 257 sites, 1501 batches, 988718 reductions
+stats: JIT admission 272 attempts, 0 limited, 156032 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+counts 2241, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run afterfive 12 new
+elapsed 64602901 15 76184362
+elapsed 7655519 18 10397374
+elapsed 60112331 18 76184073
+stats: loop JIT 18 sites, 389114 batches, 238943373 reductions
+stats: JIT admission 25 attempts, 0 limited, 375936 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 244212, 244089297
+gc 156 0
+7376737280
+run afterfive 12 old
+elapsed 65004270 15 76184362
+elapsed 8092282 16 10493954
+elapsed 62726059 16 76184106
+stats: loop JIT 16 sites, 388529 batches, 239040826 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 244261, 244089297
+gc 156 0
+7376737280
+run aftersix 12 new
+elapsed 103119729 16 76184984
+elapsed 7710095 19 10397349
+elapsed 61322024 19 76184622
+stats: loop JIT 19 sites, 413691 batches, 254147032 reductions
+stats: JIT admission 26 attempts, 0 limited, 375168 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 259774, 259645957
+gc 165 0
+7476224000
+run aftersix 12 old
+elapsed 59692326 16 76184984
+elapsed 47761829 16 0
+elapsed 59697708 16 76184670
+stats: loop JIT 16 sites, 394784 batches, 243587165 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 259773, 259645957
+gc 165 0
+7476224000
+run aftershort 12 new
+elapsed 20871317 21 9992320
+elapsed 7521394 24 10397419
+elapsed 23179610 24 9986639
+stats: loop JIT 24 sites, 255025 batches, 42309970 reductions
+stats: JIT admission 31 attempts, 0 limited, 373248 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 45022, 44948229
+gc 320 0
+5887293440
+run aftershort 12 old
+elapsed 21238090 16 9831779
+elapsed 48147692 16 0
+elapsed 21814004 16 9825707
+stats: loop JIT 16 sites, 207409 batches, 31319159 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 45021, 44948229
+gc 320 0
+5887293440
+run aftermixed 12 new
+elapsed 28227845 18 23227262
+elapsed 7578749 21 10397349
+elapsed 28226780 21 23226147
+stats: loop JIT 21 sites, 271517 batches, 80061511 reductions
+stats: JIT admission 28 attempts, 0 limited, 374784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run aftermixed 12 old
+elapsed 29831830 16 23189342
+elapsed 47808712 16 0
+elapsed 27949606 16 23187619
+stats: loop JIT 16 sites, 230931 batches, 69403843 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 83291, 83066449
+gc 295 0
+6185039360
+run load32 12 new
+elapsed 733162 33 983588
+elapsed 7608391 36 10478562
+stats: loop JIT 36 sites, 20602 batches, 11748838 reductions
+stats: JIT admission 41 attempts, 0 limited, 354816 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 12009, 12001255
+gc 3 0
+7092193280
+run load32 12 old
+elapsed 2640045 16 461060
+elapsed 47941482 16 0
+stats: loop JIT 16 sites, 726 batches, 519494 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 12006, 12001255
+gc 3 0
+7092193280
+run load64 12 new
+elapsed 1463806 65 1967356
+elapsed 7656735 68 10478637
+stats: loop JIT 68 sites, 22154 batches, 12856214 reductions
+stats: JIT admission 78 attempts, 0 limited, 326144 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 13165, 13152447
+gc 3 0
+8730869760
+run load64 12 old
+elapsed 6993071 16 461080
+elapsed 47650803 16 0
+stats: loop JIT 16 sites, 729 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 13157, 13152447
+gc 3 0
+8730869760
+run load128 12 new
+elapsed 2967368 129 3934612
+elapsed 7713356 132 10478627
+stats: loop JIT 132 sites, 25261 batches, 15070531 reductions
+stats: JIT admission 150 attempts, 0 limited, 268800 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 15477, 15454831
+gc 3 0
+13906538496
+run load128 12 old
+elapsed 25632736 16 461040
+elapsed 50676794 16 0
+stats: loop JIT 16 sites, 726 batches, 519474 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 15460, 15454831
+gc 3 0
+13906538496
+run load192 12 new
+elapsed 4276382 193 5901928
+elapsed 7731610 196 10478612
+stats: loop JIT 196 sites, 28368 batches, 17284838 reductions
+stats: JIT admission 222 attempts, 0 limited, 211456 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 17788, 17757215
+gc 3 0
+22396231680
+run load192 12 old
+elapsed 24448297 16 461100
+elapsed 48356705 16 0
+stats: loop JIT 16 sites, 730 batches, 519554 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 17762, 17757215
+gc 3 0
+22396231680
+run load224 12 new
+elapsed 5586964 225 6885576
+elapsed 7812945 228 10478637
+stats: loop JIT 228 sites, 29931 batches, 18392064 reductions
+stats: JIT admission 258 attempts, 0 limited, 182784 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 18944, 18908407
+gc 3 0
+28177438720
+run load224 12 old
+elapsed 29095971 16 461100
+elapsed 50334946 16 0
+stats: loop JIT 16 sites, 730 batches, 519534 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 18913, 18908407
+gc 3 0
+28177438720
+run load256 12 new
+elapsed 5740388 257 7869244
+elapsed 7658714 260 10478562
+stats: loop JIT 260 sites, 31493 batches, 19499150 reductions
+stats: JIT admission 294 attempts, 0 limited, 154112 loop bytes free
+stats: AVL JIT 0 sites, 0 descents
+counts 20100, 20059599
+gc 3 0
+35139473408
+run load256 12 old
+elapsed 32964518 16 461160
+elapsed 47992484 16 0
+stats: loop JIT 16 sites, 724 batches, 519614 reductions
+stats: AVL JIT 0 sites, 0 descents
+counts 20064, 20059599
+gc 3 0
+35139473408
+run lateavl 12 new
+stats: loop JIT 257 sites, 1501 batches, 988718 reductions
+stats: JIT admission 272 attempts, 0 limited, 156032 loop bytes free
+stats: AVL JIT 1 sites, 34678 descents
+counts 2241, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}
+run lateavl 12 old
+stats: loop JIT 16 sites, 88 batches, 58454 reductions
+stats: AVL JIT 1 sites, 34678 descents
+counts 2236, 2222234
+gc 27 0
+${4172824576, ${260610, 1042440}}

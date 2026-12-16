@@ -1,0 +1,12 @@
+ok - AMD64 arena: 80 loops, 8 reserved lookups, 8 lifetimes, failed attach and flush, partial release
+ok - AVL JIT arena loops_first -p 1
+ok - AVL JIT arena avl_first -p 1
+ok - AVL JIT pressure pressure -p 1
+ordinary
+ok - multicore: per-sender order, PID stability across steals, and exit under a send storm at -p 1/2/4
+ok - fault and exit diagnostics and child fault isolation at 1, 2 and 4 schedulers
+all nervous regression suites passed
+enabled
+ok - multicore: per-sender order, PID stability across steals, and exit under a send storm at -p 1/2/4
+ok - fault and exit diagnostics and child fault isolation at 1, 2 and 4 schedulers
+all nervous regression suites passed
