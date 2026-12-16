@@ -614,7 +614,7 @@ If a leaf call or the construction of its result runs out of reductions,
 the actor can yield at its last completed caller iteration.
 It retries the unfinished iteration on its next turn.
 The same checkpoint permits a short grid call to retry.
-If no iteration completed, ordinary dispatch allows the actor to
+By default, if no iteration completed, ordinary dispatch allows the actor to
 make progress even when the child needs more than one quantum.
 Set
 .B nervous_nested=0
@@ -624,6 +624,20 @@ to disable both direct paths.
 Leave these variables unset for the defaults.
 Neither switch enables the JIT or changes the scheduler quantum.
 AMD64 retains its ordinary frame and inlined call paths.
+.PP
+On ARM64, to save a direct leaf call that cannot finish the first
+iteration of a batch, run with one scheduler and both switches:
+.EX
+nervous_loopjit=1 nervous_child=1 ./nervous-jit -s -p 1 -r file.nv main
+.EE
+Only the exact value 1 enables child saving.
+An unfinished child resumes from its last charged loop header.
+If the child returned but its caller could not finish the iteration,
+the caller resumes with the result already in its destination register.
+Both use ordinary frames across collection.
+The JIT child line counts saved children and saved returns (suffix).
+This option requires direct calls and a recoverable register layout.
+It leaves grid calls, AMD64 and batches with completed iterations unchanged.
 
 .PP
 A scheduled loop can yield early at a completed iteration and retry

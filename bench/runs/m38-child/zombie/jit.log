@@ -1,0 +1,139 @@
+6c -FTVw -o cmd/nervous/owner.6 cmd/nervous/owner.c
+6c -FTVw -o cmd/nervous/repl.6 cmd/nervous/repl.c
+6c -FTVw -o cmd/nervous/modules.6 cmd/nervous/modules.c
+6c -FTVw -o cmd/nervous/main.6 cmd/nervous/main.c
+6c -FTVw -o lib/alloc.6 lib/alloc.c
+6c -FTVw -o lib/ast.6 lib/ast.c
+6c -FTVw -o lib/bcread.6 lib/bcread.c
+6c -FTVw -o lib/bytecode.6 lib/bytecode.c
+6c -FTVw -o lib/compile.6 lib/compile.c
+6c -FTVw -o lib/exec.6 lib/exec.c
+6c -FTVw -o lib/format.6 lib/format.c
+6c -FTVw -o lib/gc.6 lib/gc.c
+6c -FTVw -o lib/lex.6 lib/lex.c
+6c -FTVw -o lib/parse.6 lib/parse.c
+6c -FTVw -o lib/patbc.6 lib/patbc.c
+6c -FTVw -o lib/patcompile.6 lib/patcompile.c
+6c -FTVw -o lib/pattern.6 lib/pattern.c
+6c -FTVw -o lib/process.6 lib/process.c
+6c -FTVw -o lib/port.6 lib/port.c
+6c -FTVw -o lib/sched.6 lib/sched.c
+6c -FTVw -o lib/value.6 lib/value.c
+6c -FTVw -o lib/verify.6 lib/verify.c
+6c -FTVw -o lib/vm.6 lib/vm.c
+warning: lib/value.c:196 32-bit unsigned complement zero-extended to 64 bits
+warning: lib/exec.c:848 used and not set: divisor 
+warning: lib/exec.c:1920 32-bit unsigned complement zero-extended to 64 bits
+6l $LDFLAGS -o nervous cmd/nervous/owner.6 cmd/nervous/repl.6 cmd/nervous/modules.6 cmd/nervous/main.6 lib/alloc.6 lib/ast.6 lib/bcread.6 lib/bytecode.6 lib/compile.6 lib/exec.6 lib/format.6 lib/gc.6 lib/lex.6 lib/parse.6 lib/patbc.6 lib/patcompile.6 lib/pattern.6 lib/process.6 lib/port.6 lib/sched.6 lib/value.6 lib/verify.6 lib/vm.6
+rc tools/jit/build.rc
+warning: lib/exec.c:848 used and not set: divisor 
+warning: lib/exec.c:1920 32-bit unsigned complement zero-extended to 64 bits
+rc tests/jit/run.rc
+ok - AVL JIT boxed main -p 1
+ok - AVL JIT boxed main -p 1 -G
+ok - AVL JIT lookup main -p 1
+ok - AVL JIT lookup deep -p 1
+ok - AMD64 arena: 24 full blocks, 8 lifetimes, attach and flush failures, partial release
+ok - AVL JIT arena loops_first -p 1
+ok - AVL JIT arena avl_first -p 1
+ok - AVL JIT boxed main -p 2
+ok - loop JIT arithmetic -p 1
+ok - loop JIT multiply -p 1
+ok - loop JIT scan -p 1
+ok - loop JIT fair -p 1
+ok - loop JIT calls -p 1
+ok - loop JIT call_fair -p 1
+ok - loop JIT point_fair -p 1
+ok - loop JIT heap_fair -p 1
+ok - loop JIT through_fair -p 1
+ok - loop JIT grid_fair -p 1
+ok - loop JIT arm_fair -p 1
+ok - loop JIT arm_fair -p 1 -o 1
+ok - loop JIT arm_fair -p 1 -G
+ok - loop JIT arm_fair -p 1 -H 100000
+ok - loop JIT boundary -p 1
+ok - loop JIT widen -p 1
+ok - loop JIT boxed -p 1
+ok - loop JIT through_fair -p 1 -o 1
+ok - loop JIT through_fair -p 1 -G
+ok - loop JIT through_fair -p 1 -H 100000
+ok - loop JIT heap_fair -p 1 -o 1
+ok - loop JIT heap_fair -p 1 -H 100000
+ok - loop JIT singleton -p 1 -G
+ok - loop JIT arithmetic -p 1 -G
+ok - loop JIT calls -p 1 -G
+ok - loop JIT point_fair -p 1 -G
+ok - loop JIT grid_fair -p 1 -G
+ok - loop JIT arm_fair -p 2
+ok - loop JIT grid_fair -p 2
+ok - loop JIT point_fair -p 2
+ok - loop JIT heap_fair -p 2
+ok - loop JIT through_fair -p 2
+ok - loop JIT scan -p 2
+ok - loop JIT calls -p 2
+ok - loop JIT main -p 1
+ok - loop JIT child_fair -p 1
+ok - loop JIT child_fair -p 1
+ok - loop JIT child_fair -p 1
+ok - loop JIT child_fair -p 1
+ok - loop JIT child_fair -p 1 -H 100000
+warning: lib/exec.c:848 used and not set: divisor 
+warning: lib/exec.c:1920 32-bit unsigned complement zero-extended to 64 bits
+ok - JIT slices: 243 overlapping pauses, 523 collections, 160 tiny retries
+ok - loop JIT swap_probe: 26312 boundaries
+ok - loop JIT product_probe: 23248 boundaries
+ok - loop JIT scan_probe: 24800 boundaries
+ok - loop JIT boundary: 10408 boundaries
+ok - loop JIT widen: 20384 boundaries
+ok - loop JIT bad_index: 17861 boundaries
+ok - 48 collections in nested
+ok - loop JIT nested: 5776 boundaries
+ok - 8 collections in nested_fault
+ok - loop JIT nested_fault: 1568 boundaries
+ok - 96 collections in nested_rows
+ok - loop JIT nested_rows: 4376 boundaries
+ok - 224 collections in tagged
+ok - loop JIT tagged: 2200 boundaries
+ok - 16 collections in allocate
+ok - loop JIT allocate: 2536 boundaries
+ok - 480 collections in singleton
+ok - loop JIT singleton: 3200 boundaries
+ok - 160 collections in broken_tail
+ok - loop JIT broken_tail: 1440 boundaries
+ok - loop JIT bad_field: 1024 boundaries
+ok - loop JIT binary_slot: 1736 boundaries
+ok - 8 collections in wide_probe
+ok - loop JIT wide_probe: 3480 boundaries
+ok - 40 collections in grid_probe
+ok - loop JIT grid_probe: 9698 boundaries
+ok - 16 collections in grid_column
+ok - loop JIT grid_column: 4216 boundaries
+ok - 16 collections in grid_short
+ok - loop JIT grid_short: 3741 boundaries
+ok - loop JIT choice_probe: 3418 boundaries
+ok - loop JIT choice_boxed: 2265 boundaries
+ok - loop JIT choice_fault: 1616 boundaries
+ok - 392 collections in through_call
+ok - loop JIT through_call: 5040 boundaries
+ok - 400 collections in through_tail
+ok - loop JIT through_tail: 5144 boundaries
+ok - 96 collections in through_fault
+ok - loop JIT through_fault: 1304 boundaries
+ok - exact grant and moving GC before and after match call
+ok - 40 collections in grid_arms
+ok - loop JIT grid_arms: 9205 boundaries
+ok - 24 collections in grid_other
+ok - loop JIT grid_other: 5808 boundaries
+ok - 16 collections in grid_truncated
+ok - loop JIT grid_truncated: 5424 boundaries
+ok - loop JIT nested: 600 boundaries
+ok - 48 collections in grid_rows
+ok - loop JIT grid_rows: 11700 boundaries
+ok - loop JIT choice_other: 2120 boundaries
+ok - loop JIT nested_fair -p 1
+ok - loop JIT nested_fair -p 1
+ok - loop JIT nested_fair -p 1
+ok - loop JIT nested_fair -p 1
+ok - loop JIT nested_fair -p 1 -G
+ok - loop JIT nested_fair -p 1 -H 100000
+ok - loop JIT nested_fair -p 2

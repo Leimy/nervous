@@ -1,0 +1,31 @@
+// Fit a constant to samples 1..n. Keep the entire squared-error
+// curve and check it in order. Each child takes more than a full grant.
+fn samples(0, xs) { xs }
+fn samples(n, xs) { samples(n - 1, [n | xs]) }
+
+fn error([], _, total) { total }
+fn error([x | rest], guess, total) {
+    d = x - guess;
+    error(rest, guess, total + d * d)
+}
+
+fn curve(0, _, _, out) { out }
+fn curve(guess, xs, ys, out) {
+    score = error(xs, guess, 0);
+    curve(guess - 1, ys, xs, [score | out])
+}
+
+fn check([], _, total) { total }
+fn check([score | rest], i, total) {
+    check(rest, i + 1, total + i * score)
+}
+
+fn ping() { receive { parent => parent ! 'ran } }
+fn child_fair() {
+    xs = samples(128, []);
+    ys = samples(128, []);
+    peer = spawn ping();
+    peer ! self;
+    scores = curve(128, xs, ys, []);
+    receive { 'ran => check(scores, 1, 0); after 0 => exit 'starved }
+}

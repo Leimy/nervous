@@ -1,0 +1,8 @@
+33fd04985fca4d979804469b012df01fadfa3e0f	../integrated.tar
+7f017392b980bfaa4f57ee362c0db7b6e6d343ae	lib/loopjit.c
+de63b3e91ab496d59f6526abf9af3d6b3ff3a5eb	lib/exec.c
+0b48bab87c22b4c54fb62e2476d868b235c2f779	include/nvexec.h
+624e8bfc85e91967c82e6d8812c4c5e8653cc71c	tests/jit/direct.c
+399f9280715dcf9c7b466ecdb8a0f1f76c721fb1	tests/jit/leaf.inc
+595e8dc26180b47d7011a1599f5242010d65042f	tests/jit/loop.rc
+b6a46f357663847dddef579c946fc6fda57fe9c8	tests/jit/child.nv

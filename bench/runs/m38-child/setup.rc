@@ -1,0 +1,18 @@
+#!/bin/rc
+# Overlay the tested files on the preceding clean revision.
+rfork e
+if(! ~ $#* 1 || ! ~ $objtype arm64 || ! ~ $1 /tmp/nervous-*)exit usage
+d=$1
+rev=1673b2234da9bf57303fe05b753f0e4898088261
+if(! test -d .git/fs/object/$rev/tree)git/fs
+mkdir $d && mkdir $d/clean &&
+@{cd .git/fs/object/$rev/tree &&
+    tar cf $d/code.tar cmd lib tools include mkfile tests examples queue bench/*.nv man} &&
+@{cd $d/clean && tar xf ../code.tar} || exit path
+for(f in include/nvexec.h lib/exec.c lib/loopjit.c tests/jit/direct.c tests/jit/leaf.inc tests/jit/loop.rc tests/jit/child.nv)cp $f $d/clean/$f || exit overlay
+@{cd $d/clean &&
+    tar cf ../integrated.tar cmd lib tools include mkfile tests examples queue man bench/*.nv &&
+    mk nervous >../mk.log >[2=1]} &&
+cd bench/runs &&
+cp m38-child/*.rc m38-child/oracle.inc m38-arena-resume/gaps.inc m38-distance/distance.nv m37-direct/timer.patch $d/ &&
+cd $d && rc fixtures.rc || exit setup

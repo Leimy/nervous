@@ -118,8 +118,9 @@ struct NvExec {
 	 */
 	int guardfail;
 	int countedloops; /* enable only for verified code images */
-	/* Scheduled loop JIT only. Verified recur index plus one, consumed
-	 * once on redispatch. The PC and all roots stay in the VM frame. */
+	/* Scheduled loop JIT only. Positive is recur index plus one.
+	 * Negative is the negated return PC after a direct call. Consume
+	 * once on redispatch. PC and all roots stay in ordinary frames. */
 	int loopresume;
 	int branchpending; /* second reduction of a successful ordering branch at a quantum boundary */
 	/*

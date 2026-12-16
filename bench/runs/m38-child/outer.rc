@@ -1,0 +1,40 @@
+#!/bin/rc
+# AMD64 timing control. Keep the executor, scheduler and JIT uninstrumented.
+rfork e
+if(! ~ $objtype amd64 || test -e outer)exit usage
+nervous_avljit=1
+nervous_loopjit=1
+nervous_gcoffload=0
+nervous_gcstress=0
+nervous_child=()
+for(mode in prior live){
+	tarfile=code.tar
+	if(~ $mode live)tarfile=integrated.tar
+	mkdir outer$mode && cd outer$mode && tar xf ../$tarfile &&
+	patch -p 0 <../timer.patch &&
+	sed '/^extern void linkstats/d
+		s/resetjit=flag.*/resetjit=100;/
+		s/trial==3/trial==23/
+		s/trial<4/trial<24/
+		s/fastticks\(\&hz\);/hz = 1000000000;/
+		/if\(hz<23900000/d
+		s/cycles\(\&a\);/a=nsec();/
+		s/cycles\(\&b\);/b=nsec();/
+		s/linkstats\(\);/fprint(2,"\\n");/' cmd/nervous/main.c >m.c &&
+	cp m.c cmd/nervous/main.c &&
+	mk jit >../outer$mode.log >[2=1] &&
+	cd .. || exit build
+}
+for(k in `{seq 1 32}){
+	order=(prior live)
+	if(~ $k *1 *3 *5 *7 *9)order=(live prior)
+	for(job in mixed fits suffix long){
+		for(mode in $order){
+			echo series $k $job $mode >>outer
+			./outer$mode/nervous-jit -s -p 1 -X wait.nvb $job >a >[2]b || exit run
+			cat a >>outer
+			grep '^row ' b >>outer || exit row
+		}
+	}
+}
+gzip <outer >numbers/outer.gz && wc numbers/outer.gz || exit save

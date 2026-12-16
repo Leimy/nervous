@@ -30,6 +30,8 @@ typedef struct Compiler Compiler;
 struct LoopSite {
 	int hits, pc, keep, binary, tagged, framewords, builds, linked;
 	int grids, helperarity;
+	int suspendpc, childfn, childentry; /* verified direct-call restart map */
+	uint savemask;
 	LoopSite *helper; /* resolved only for the lifetime of this module */
 	int entry; /* cached recur index + 1, -1 if unavailable */
 	int unpack; /* zero unknown, -1 ineligible, otherwise tuple arity */
@@ -71,13 +73,14 @@ static NvModule *module;
 static LoopSite *sites, *posts;
 static uvlong entries, returned, continued, tails, handoffs, rematches;
 static CallSite *calls;
-static int published, direct, nestedgrid;
+static int published, direct, nestedgrid, childresume;
+static uvlong savedchild, savedsuffix;
 static uvlong linkedruns, nestedruns, retries;
 static uvlong completed, suspended, nested;
 static uvlong batches, reductions, pauses, resumes, builtwords;
 static int grids, spills, reloads;
 
-/* These kill switches apply only inside the opt-in single-scheduler JIT. */
+/* These default-on controls apply only inside the opt-in single-scheduler JIT. */
 static int
 enabled(char *name)
 {
@@ -104,6 +107,13 @@ nvloopstart(NvModule *m, int schedulers)
 			module = m;
 			direct = nvjitcanlink() && enabled("nervous_direct");
 			nestedgrid = direct && enabled("nervous_nested");
+			if(direct){
+				char *opt;
+
+				opt = getenv("nervous_child");
+				childresume = opt != nil && strcmp(opt, "1") == 0;
+				free(opt);
+			}
 			posts = mallocz(m->nfunc * sizeof *posts, 1);
 			calls = mallocz(m->nfunc * sizeof *calls, 1);
 		}
@@ -119,7 +129,10 @@ nvloopstop(int stats)
 	if(stats && sites != nil)
 		fprint(2, "stats: JIT direct %llud completed, %llud grid, %llud retries\n",
 			linkedruns, nestedruns, retries);
-	direct = nestedgrid = 0;
+	if(stats && sites != nil)
+		fprint(2, "stats: JIT child %llud saved, %llud suffix\n", savedchild, savedsuffix);
+	savedchild = savedsuffix = 0;
+	direct = nestedgrid = childresume = 0;
 	linkedruns = nestedruns = retries = 0;
 	if(stats)
 		fprint(2, "stats: loop JIT %d sites, %llud batches, %llud reductions\n",
@@ -1254,6 +1267,14 @@ invokechild(Compiler *c, LoopSite *site, Path *p, LoopSite *child, int grid, int
 	miss = c->n;
 	branch(c, Hs, Done);
 	*shortundo = c->n;
+	/* A short child returns ~left, a short suffix has ordinary left.
+	 * Retain both the precise remainder and the old rollback exit for
+	 * standalone execution. Guard failures skip this block. */
+	if(!grid && site->suspendpc){
+		emit(c, Jstore, 16, 0, Helper);
+		literal(c, 17, 1);
+		emit(c, Jstore, 17, 0, Attempts);
+	}
 	emit(c, Jload, 16, 0, Savefuel);
 	if(grid){
 		/* With no committed work, reconstruct the grid match below. */
@@ -1289,6 +1310,41 @@ invokechild(Compiler *c, LoopSite *site, Path *p, LoopSite *child, int grid, int
 		emit(c, Jadd, 16, 16, 1);
 	}
 	return undo;
+}
+
+/* A suspended direct call needs every scratch register visible at
+ * callregs, including dead arguments. The parent header occupies 1..keep.
+ * Its unused slots through Regs-1 can hold the unchanged register map.
+ * Refuse virtual atoms, remapped temporaries and checked grid paths. */
+static void
+childmap(Compiler *c, LoopSite *site, Path *p, int fn)
+{
+	NvFunc *callee;
+	NvInsn *v;
+	LoopSite *child;
+	int i;
+
+	if(!childresume || p->mapped || c->func->nreg > Regs || p->ntags)
+		return;
+	for(i = 1; i < AtomRegs; i++)
+		if(p->atom[i])
+			return;
+	child = sites+fn;
+	callee = module->func+fn;
+	for(i = child->pc; i < callee->ninsn; i++){
+		v = callee->insn+i;
+		if(v->op == Orecur && v->a == child->pc && v->b == child->keep)
+			break;
+	}
+	if(i == callee->ninsn)
+		return;
+	site->childfn = fn;
+	site->childentry = i+1;
+	site->suspendpc = p->pc;
+	site->savemask = p->dirty;
+	for(i = site->keep+1; i < c->func->nreg; i++)
+		if(p->dirty & (1U<<i))
+			spill(c, 0, i);
 }
 
 static int
@@ -1346,9 +1402,10 @@ directcall(Compiler *c, LoopSite *site, Path *p, NvInsn *in)
 	 * owns both the heap and the last completely charged backedge. */
 	site->builds = 1;
 	site->linked = 1;
-	if(!grid)
+	if(!grid){
 		requireframe(site, callee);
-	else{
+		childmap(c, site, p, fn);
+	}else{
 		site->helper = child;
 		site->helperarity = in->d;
 	}
@@ -1780,6 +1837,48 @@ gridtarget(LoopSite *site, NvExec *e)
 	return child->text;
 }
 
+/* Install only normal, GC-scanned registers. execute() checked frame
+ * limits and reserved stack capacity before entering the generated code.
+ * No address into the snapshot or heap survives a scheduler turn. */
+static void
+parkchild(LoopSite *site, NvExec *e, NvFunc *f, NvTerm *r, NvTerm *snap, int *resume)
+{
+	NvInsn *call;
+	NvTerm *frame;
+	NvFunc *child;
+	int i;
+
+	call = &f->insn[site->suspendpc-1];
+	memmove(r+1, snap+1, site->keep*sizeof *r);
+	r[0] = NvNil;
+	for(i = site->keep+1; i < f->nreg; i++)
+		r[i] = site->savemask & (1U<<i) ? snap[i] : NvNil;
+	e->stack[e->fp+NvFramepc] = site->suspendpc;
+	if(snap[Child+Regs] == 1){
+		r[call->a] = snap[Child+1];
+		*resume = site->suspendpc;
+		e->loopresume = -site->suspendpc;
+		savedsuffix++;
+		return;
+	}
+	child = &module->func[site->childfn];
+	frame = e->stack+e->sp;
+	frame[NvFramefunc] = site->childfn;
+	frame[NvFramepc] = call->d+1;
+	frame[NvFramecaller] = e->fp;
+	frame[NvFramedst] = call->a;
+	frame += NvFramehdr;
+	frame[0] = NvNil;
+	memmove(frame+1, snap+Child+1, call->d*sizeof *frame);
+	memset(frame+1+call->d, 0, (child->nreg-1-call->d)*sizeof *frame);
+	e->fp = e->sp;
+	e->sp += NvFramehdr+child->nreg;
+	e->nframe++;
+	*resume = call->d+1;
+	e->loopresume = site->childentry;
+	savedchild++;
+}
+
 static uvlong
 execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 	uvlong budget, int *resume, int canreturn)
@@ -1788,7 +1887,7 @@ execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 	NvChunk *chunk;
 	ulong room, used;
 	uvlong left, work, cost;
-	int i, shortgrant;
+	int i, shortgrant, park;
 
 	if(site->framewords && (e->nframe >= e->maxframe || e->sp+site->framewords > e->nstack))
 		return 0;
@@ -1801,6 +1900,8 @@ execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 			return 0;
 	memmove(snapshot+1, r+1, site->keep*sizeof *r);
 	snapshot[Regs] = 0;
+	if(site->suspendpc)
+		snapshot[Attempts] = 0;
 	if(site->linked)
 		snapshot[Commits] = 0;
 	if(site->helper){
@@ -1833,6 +1934,12 @@ execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 		nestedruns += snapshot[Commits];
 		retries += snapshot[Attempts]-snapshot[Commits];
 	}
+	/* When the parent has already completed a batch, preserve its
+	 * cheap header-only yield. Park only an otherwise empty grant. */
+	park = site->suspendpc && snapshot[Attempts] && e->sched != nil &&
+		r[0] == NvNil && snapshot[Commits] == 0;
+	if(park)
+		left = snapshot[Child+Regs] == 1 ? ~snapshot[Helper] : snapshot[Helper];
 	shortgrant = left > snapshot[0];
 	if(shortgrant)
 		left = ~left;
@@ -1849,7 +1956,9 @@ execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 	}
 	/* Zero denotes a header, one a return. Prefix PCs are stored
 	 * plus one and always follow a nonempty sequence. */
-	if(snapshot[Regs] == 1){
+	if(park)
+		parkchild(site, e, f, r, snapshot, resume);
+	else if(snapshot[Regs] == 1){
 		*resume = -1;
 		r[1] = snapshot[1];
 		returned++;
@@ -1871,7 +1980,8 @@ execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 	/* Only scheduled executions can trade the unused tail of a slice
 	 * for a fresh grant. Standalone callers retain exact stepping. */
 	if(shortgrant && e->sched != nil){
-		e->loopresume = (in-f->insn)+1;
+		if(!park)
+			e->loopresume = (in-f->insn)+1;
 		pauses++;
 	}
 	batches++;
@@ -1991,8 +2101,11 @@ nvloopafter(NvExec *e, NvFunc *f, NvTerm *r, int pc, int dst, uvlong budget, int
 	LoopSite *site;
 	NvInsn *in;
 	uvlong cost;
-	int i;
+	int i, retry;
 
+	retry = e->loopresume < 0;
+	if(retry)
+		e->loopresume = 0;
 	*resume = pc;
 	if(posts == nil || !eligible(e, budget) || pc <= 0 || pc >= f->ninsn ||
 	   f->insn[pc-1].op != Ocallregs || f->insn[pc-1].a != dst || dst <= 0)
@@ -2024,6 +2137,8 @@ nvloopafter(NvExec *e, NvFunc *f, NvTerm *r, int pc, int dst, uvlong budget, int
 	if(cost == 0)
 		return 0;
 	continued++;
+	if(retry)
+		resumes++;
 	*resume = in->a;
 	r[0] = NvNil;
 	memset(r+1+in->b, 0, (f->nreg-1-in->b)*sizeof *r);

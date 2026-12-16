@@ -346,9 +346,21 @@ backends ran the same capacity, failure, partial release and mixed
 publication checks. [Results and reproduction](../bench/runs/m38-arena6/README.md)
 and [operating requirements](../tools/jit/README.md#shared-code-arena).
 
+## Resumable child calls
+
+The single-scheduler ARM64 loop JIT can now save an incomplete direct
+leaf at its last charged recurrence. When the child has returned, a
+short caller can instead retain the result at the return PC. The
+[opt-in switch](../tools/jit/README.md#resumable-child-calls) is
+`nervous_child=1`. The regular launcher, default JIT path and AMD64
+fallback retain their previous scheduling rules.
+
+The full ordinary and JIT-enabled suites and JIT checks passed on
+limb and zombie. In 616 first-iteration grants on limb, 496 saved a
+child and 96 saved a return. Both paths matched the interpreter
+across moving GC. [Benchmarks and reproduction](../bench/runs/m38-child/README.md)
+
 ## Open work
 
-Backoff remains a separate experiment. In the alternating workload
-only seven of 261 retries committed native work. Investigate how to
-avoid replay on expensive children while keeping short-call throughput
-and peer latency on irregular workloads.
+Measure mixed call lengths and peer latency on irregular workloads
+before considering a default change. Backoff remains separate.

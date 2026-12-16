@@ -329,6 +329,55 @@ leafpause(NvModule *m, NvTerm arg)
 	print("ok - %d scheduled leaf pauses with moving GC\n",n);
 }
 
+/* Sweep the first iteration before any parent commit. Exercise both
+ * paused child headers and completed results awaiting construction. */
+static void
+firstpause(NvModule *m, NvTerm arg)
+{
+	static NvSched sc;
+	NvExec a, b;
+	int i, q, pref, n, child, post, used;
+	n=child=post=0;
+	for(i=0;i<NvWorkunit;i++)for(q=1;q<78;q++){
+		init(&a,m,"first_leaf",arg,0,i);
+		init(&b,m,"first_leaf",arg,1,i);
+		do{
+			if(nvexecruninline(&a,1)!=NvYield || a.reductions>180)
+				sysfatal("missing header");
+		}while(!inproduce(&a));
+		pref=a.reductions;
+		b.sched=&sc;
+		if(nvexecruninline(&b,pref+q)!=NvYield)
+			sysfatal("early finish");
+		used=b.reductions-pref;
+		if(used<=0 || used>q || nvexecruninline(&a,used)!=NvYield)
+			sysfatal("invalid grant %d seed %d used %d",q,i,used);
+		compare(&a,&b,q);
+		if(b.loopresume<0)post++;
+		else if(b.loopresume && !inproduce(&b))child++;
+		if(a.heap.words!=b.heap.words || a.heap.cur->top!=b.heap.cur->top)
+			sysfatal("heap changed at %d",q);
+		if(nvexeccollect(&a,0)<0 || nvexeccollect(&b,0)<0)sysfatal("GC");
+		compare(&a,&b,q);
+		if(b.loopresume){
+			int retry;
+
+			retry=b.loopresume;
+			if(nvexecrun(&b,0)!=NvYield || b.loopresume!=retry || b.reductions!=a.reductions)
+				sysfatal("zero grant at %d",q);
+		}
+		if(i&1)b.traceon=1;
+		if(nvexecruninline(&a,1000)!=NvDone || nvexecruninline(&b,1000)!=NvDone ||
+		   b.loopresume || a.reductions!=b.reductions || a.work.count!=b.work.count ||
+		   nvtermequal(a.result->root,b.result->root)!=1)
+			sysfatal("resume after GC at %d seed %d",q,i);
+		b.sched=nil;
+		nvexecfree(&a);nvexecfree(&b);n++;
+	}
+	if(!child || !post)sysfatal("missing coverage %d %d",child,post);
+	print("ok - %d grants with moving GC, %d child saves and %d suffix saves\n",n,child,post);
+}
+
 void
 directgrants(NvModule *m, NvTerm arg, int grid)
 {
@@ -337,6 +386,7 @@ directgrants(NvModule *m, NvTerm arg, int grid)
 	else{
 		leafgrants(m, arg);
 		leafpause(m,arg);
+		firstpause(m,arg);
 		slices(m,arg,1);
 	}
 }

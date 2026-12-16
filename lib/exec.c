@@ -1100,11 +1100,12 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 				used += loopstep(e, f, in, r, budget-used-1, &resume, 0);
 				if(resume < 0)
 					return used+1; /* include the entering recur */
-				in = f->insn + resume;
 				if(e->loopresume){
-					used++; /* the recur that entered the batch */
-					goto done;
+					/* A direct child may now be the active frame. */
+					setpc(e, resume);
+					return used+1;
 				}
+				in = f->insn + resume;
 			}
 #else
 			in = f->insn + in->a;
@@ -1820,8 +1821,19 @@ nvexecrun(NvExec *e, uvlong quantum)
 		int pc, resume;
 
 		f = curfunc(e);
-		pc = e->loopresume-1;
-		if(pc >= 0 && pc < f->ninsn && f->insn[pc].op == Orecur &&
+		if(e->loopresume < 0){
+			/* The child returned. Its result is already rooted at
+			 * the caller's return PC, even on interpreter fallback. */
+			pc = -e->loopresume;
+			if(pc > 0 && pc < f->ninsn && pc == curpc(e) &&
+			   f->insn[pc-1].op == Ocallregs){
+				executed = afterreturn(e, f->insn[pc-1].a, quantum);
+				e->reductions += executed;
+				if(e->loopresume)
+					return NvYield;
+			}else
+				e->loopresume = 0;
+		}else if((pc = e->loopresume-1) < f->ninsn && f->insn[pc].op == Orecur &&
 		   f->insn[pc].a == curpc(e)){
 			executed = loopstep(e, f, f->insn+pc, curregs(e), quantum, &resume, 0);
 			if(resume >= 0)

@@ -17,3 +17,10 @@ fn warm_leaf() {
     [${1, value} | _] = produce(100, [row, row, row], []);
     value
 }
+
+// Normal register call so the very first grant can suspend a child.
+fn first_leaf() {
+    row = ${1, 2, 3, 4, 5, 6};
+    [x | _] = produce(4, [row, row, row], []);
+    x
+}

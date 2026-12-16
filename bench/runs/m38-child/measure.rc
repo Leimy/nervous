@@ -1,0 +1,49 @@
+#!/bin/rc
+rfork e
+nervous_loopjit=1
+nervous_avljit=1
+nervous_direct=1
+nervous_nested=()
+nervous_gcoffload=0
+nervous_gcstress=0
+nervous_disableloops=0
+mkdir numbers || exit exists
+echo $sysname $objtype >numbers/host
+sha1sum code.tar integrated.tar wait.nvb extra.nvb >numbers/hashes
+rc instrument.rc prior code.tar && rc instrument.rc live integrated.tar || exit build
+kinds=time
+if(~ $objtype arm64)kinds=(time peer)
+for(kind in $kinds){
+	for(k in `{seq 1 32}){
+		jobs=(fits suffix long mixed short medium near)
+		bc=wait.nvb
+		if(~ $kind peer){bc=extra.nvb; jobs=(fits suffix long)}
+		if(~ $k *1 *3 *5 *7 *9){
+			jobs=(long suffix fits mixed near medium short)
+			if(~ $kind peer)jobs=(long suffix fits)
+		}
+		switch(`{echo $k | awk '{print $1%6}'}){
+		case 0; order=(prior off on)
+		case 1; order=(on off prior)
+		case 2; order=(off on prior)
+		case 3; order=(prior on off)
+		case 4; order=(on prior off)
+		case 5; order=(off prior on)
+		}
+		for(job in $jobs){
+			entry=$job
+			if(~ $kind peer)entry=busy_$job
+			for(mode in $order){
+				bin=live
+				if(~ $mode prior)bin=prior
+				nervous_child=()
+				if(~ $mode on)nervous_child=1
+				echo series $kind $k $job $mode >>jobs
+				./$kind^$bin -s -p 1 -X $bc $entry >a >[2]b || {tail b;exit run}
+				cat a >>jobs
+				grep '^row |^worker |^gap |^total ' b >>jobs || exit output
+			}
+		}
+	}
+}
+gzip <jobs >numbers/jobs.gz && wc numbers/jobs.gz || exit save

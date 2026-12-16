@@ -2,6 +2,8 @@
 
 ## Current position
 
+[Resumable native children](milestones/38-native-execution.md#resumable-child-calls) are opt-in on ARM64. Both machines passed ordinary and JIT-enabled suites and JIT checks. [Curve, peer and AMD64 measurements](bench/runs/m38-child/README.md)
+
 The [shared AMD64 code arena](milestones/38-native-execution.md#shared-amd64-code-arena) is integrated. Loop and AVL sites now share one segment on both supported JIT backends. Warm Forest on zombie with Part One first fell from 297.94 to 15.34 ms. [Matched runs and controls](bench/runs/m38-arena6/README.md)
 
 [M38 native continuation](milestones/38-native-execution.md#native-continuation) is integrated in the opt-in, single-scheduler ARM64 loop JIT. Warm `through_fair` on limb fell from 45.54 to 33.25 us. Both hosts passed the ordinary and JIT-enabled suites and JIT checks. [Measurements and AMD64 fallback](bench/runs/m38-continuation/README.md)
@@ -66,6 +68,7 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 
 | Task | Milestone / role | State | Dependencies | Write set and objective |
 |---|---|---|---|---|
+| resumable child calls | M38 / coordinator | done | ARM64 native continuation | [Save a charged child or return across a yield](tools/jit/README.md#resumable-child-calls) |
 | shared AMD64 code arena | M38 / coordinator | done | shared ARM64 code arena | [Pack variable-length code in one segment](tools/jit/README.md#shared-code-arena) and check mixed execution, failure and release. |
 | ARM64 native continuation | M38 / coordinator | done | shared ARM64 code arena | [Retry direct leaves from a committed caller header](tools/jit/README.md#native-continuation) and check GC, scheduling and fallback. |
 | shared ARM64 code arena | M38 / coordinator | done | M37 | [Pack loop and AVL code in one segment](tools/jit/README.md#shared-code-arena) and test failures, lifetime and mixed execution. |

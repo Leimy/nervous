@@ -1,0 +1,12 @@
+#!/bin/rc
+# Wait for the peer on both runtimes. Check immediate progress separately.
+sed 's/; after 0 => exit .starved//' distance.nv >wait.nv &&
+cat wait.nv >extra.nv &&
+echo 'fn busy_fits() { share(75, 75) }
+fn busy_suffix() { share(76, 76) }
+fn fits_job() { score(75, 75) }' >>extra.nv &&
+./clean/nervous -c wait.nv >wait.nvb &&
+./clean/nervous -c extra.nv >extra.nvb &&
+sha1sum wait.nvb | grep '^2dfbea6d924df9e4203205330187e9e3acf8a97b' &&
+sha1sum extra.nvb | grep '^7b803243c2fde37eba99c9d14765cf01bb3972ed' &&
+tar cf bench.tar code.tar integrated.tar instrument.rc measure.rc outer.rc timer.patch gaps.inc wait.nvb extra.nvb || exit fixtures

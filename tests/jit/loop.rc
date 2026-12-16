@@ -5,6 +5,7 @@ nervous_avljit=0
 nervous_gcstress=0
 nervous_direct=()
 nervous_nested=()
+nervous_child=()
 fn fail { echo 'loop JIT failed:' $* 'in' $work >[1=2]; exit loop-check }
 ./nervous -L lib -c tests/jit/loops.nv >$work/loops.nvb || fail compile
 image=$work/loops.nvb
@@ -101,6 +102,24 @@ image=$work/sonar.nvb
 p=1
 compare main '${262144, 264192}'
 if(! ~ $objtype arm64 amd64)exit ''
+# An unfinished direct leaf can survive a yield only by explicit request.
+./nervous -c tests/jit/child.nv >$work/child.nvb || fail child-compile
+image=$work/child.nvb
+fn saved {
+	awk '/^stats: JIT child / && $4>0 {found=1} END{exit (found+0)!=want}' want^'='^$1 $work/on.stats || fail child-save $1
+}
+compare child_fair 2885505024
+saved 0
+nervous_child=0 compare child_fair 2885505024
+saved 0
+nervous_child=1 compare child_fair 2885505024
+if(~ $objtype arm64)saved 1
+if not saved 0
+nervous_direct=0 nervous_child=1 compare child_fair 2885505024
+saved 0
+nervous_child=1 compare child_fair 2885505024 -H 100000
+saved 0
+image=$work/sonar.nvb
 O=7
 if(~ $objtype amd64)O=6
 CC=$O^c
@@ -186,7 +205,7 @@ activity no
 if(~ $objtype arm64){
 	cat tests/jit/loops.nv tests/jit/leaf.inc >$work/leaf.nv &&
 	./nervous -L lib -c $work/leaf.nv >$work/leaf.nvb || fail leaf-fixture
-	nervous_loopjit=1 $work/grants $work/leaf.nvb direct leaf || fail leaf-grants
+	nervous_child=1 nervous_loopjit=1 $work/grants $work/leaf.nvb direct leaf || fail leaf-grants
 	nervous_loopjit=1 $work/grants $work/forest.nvb direct grid || fail grid-grants
 }
 exit ''

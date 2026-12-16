@@ -1,0 +1,13 @@
+#!/bin/rc
+rfork e
+cd clean || exit tree
+sed '/^\/\/ Interleave/,$d' tests/jit/grants.c >oracle.c &&
+cat ../oracle.inc >>oracle.c &&
+7c -FTVw -Iinclude oracle.c &&
+7c -FTVw -DNVAVLJIT -o exec.7 lib/exec.c &&
+7c -FTVw -o avl.7 lib/avljit.c &&
+7c -FTVw -o arch.7 lib/jitarm64.c &&
+7c -FTVw -DNVJITTEST -o loop.7 lib/loopjit.c &&
+7l -o oracle oracle.7 exec.7 avl.7 loop.7 arch.7 lib/^(bcread bytecode gc value verify vm)^.7 || exit build
+nervous_child=1 nervous_loopjit=1 ./oracle ../extra.nvb >../numbers/oracle >[2]../numbers/oracle.log || {tail ../numbers/oracle.log; exit oracle}
+cat ../numbers/oracle

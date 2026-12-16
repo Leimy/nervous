@@ -6,6 +6,10 @@ With zero hoisted, the divisor search accounted for about 127 ms of a 156 ms pri
 
 ## Current performance work
 
+[M38 resumable child calls](runs/m38-child/README.md) compares the
+previous build, the integrated default and explicit opt-in at the
+1,000-reduction boundary, with peer latency and a native Erlang reference.
+
 [M38 shared AMD64 arena](runs/m38-arena6/README.md) compares both
 Forest orders, loop and AVL publication order, and a two-site control
 on zombie. The same runs on limb check the unchanged ARM64 backend.

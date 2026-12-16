@@ -216,7 +216,7 @@ unavailable target uses the existing pre-call checkpoint.
 
 ### Native continuation
 
-The caller saves its budget before staging the arguments. A return
+By default the caller saves its budget before staging the arguments. A return
 only becomes visible when the caller also finishes the iteration.
 For a direct leaf call, running out of reductions inside the child or
 while constructing the caller's result cancels that iteration. The
@@ -236,6 +236,44 @@ A retry that falls back immediately only contributes to the pause
 count. This can happen often with children longer than one quantum.
 There is no call history or predictive backoff.
 [Measured effects and controls](../../bench/runs/m38-continuation/README.md)
+
+### Resumable child calls
+
+On ARM64 with a fixed kernel and one scheduler, set `nervous_child=1`
+alongside `nervous_loopjit=1`. Only the exact value `1` opts in.
+For a side-by-side check, start with the variable unset.
+
+```rc
+mk jit
+nervous_loopjit=1 ./nervous-jit -s -p 1 -r tests/jit/child.nv child_fair
+nervous_loopjit=1 nervous_child=1 ./nervous-jit -s -p 1 -r tests/jit/child.nv child_fair
+```
+
+Both runs print 2885505024. Look for a positive saved count on the
+second run. In `stats: JIT child`, `saved` counts incomplete children
+saved at a charged loop header. `suffix` counts returned values saved
+at the instruction after the call. The slice counters include both
+types of pause and count a resume only when native execution advances.
+The direct completion count can decrease as work spans more turns.
+
+If no parent iteration has committed in this batch, a short direct
+leaf can now yield with its arguments in a normal child frame and
+its caller at the return PC. A short result construction instead
+leaves the returned term in the caller's destination register.
+The next turn can enter the compiled child or the compiled continuation.
+All GC roots are ordinary VM registers. No generated stack or pointer
+into a code block survives the yield. If eligibility changes, ordinary
+dispatch continues from the saved PC with the same reduction balance.
+
+This requires a verified register call, an unchanged caller header,
+a recoverable mapping of scratch registers and space for the ordinary
+child frame. A batch with prior commits keeps the parent-header retry.
+Grid calls retain their own fallback. `nervous_direct=0`, multiple
+schedulers, tracing, GC stress and explicit heap limits bypass child
+saving. AMD64 retains its existing frame path even when requested.
+Neither the 1,000-reduction quantum nor per-actor storage changes.
+
+[Results and controls](../../bench/runs/m38-child/README.md)
 
 `mk jit-check` compares leaf and grid calls with the interpreter across
 grant boundaries and moving GC. It also checks frame limits, faults,

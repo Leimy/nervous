@@ -1,0 +1,10 @@
+stats: JIT direct 911 completed, 0 grid, 0 retries
+stats: JIT child 1955 saved, 8 suffix
+stats: loop JIT 6 sites, 5980 batches, 2942464 reductions
+stats: JIT heap 18345 words committed
+stats: JIT code 0 grid reads, 0 spills, 0 reloads
+stats: JIT slices 2519 paused, 459 resumed
+stats: JIT frames 113 entered, 470 returned, 334 continued
+stats: JIT tail 33 entered
+stats: JIT matches 0 call exits, 0 after another arm
+stats: JIT calls 2009 returned, 553 suspended, 0 inside child

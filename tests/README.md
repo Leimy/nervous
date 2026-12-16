@@ -18,6 +18,14 @@ retries. Expect 624 scheduled leaf pauses. The `through_fair` fixture
 also runs with direct calls disabled to check ordinary frame progress.
 AMD64 exercises the frame path with direct calls requested.
 
+[Resumable children](../tools/jit/README.md#resumable-child-calls) add
+616 first-iteration grants on ARM64. Compare every register and frame,
+fractional work and heap usage, collect, then resume natively or under
+tracing. The [long child](jit/child.nv) must give a peer time to reply.
+The driver checks the answer and reductions against the interpreter,
+the default and disabled settings, ARM64 opt-in, limits and the AMD64
+fallback.
+
 The focused list driver takes the absolute project path and a fresh results directory. The aggregate includes this fixture, malformed list bytecode, REPL bindings, and the list-based Day 4 solver. [M32 commands and host coverage](../milestones/32-lists.md)
 
 The puzzle suite runs both published Perilous Pier samples from source and saved bytecode. Both answers are 16. A second fixture returns 4 for independent lines and 2 for the joined barcode, so swapping the entry points fails the regression. [Day 4 example](../examples/README.md#2026-day-4--perilous-pier)
