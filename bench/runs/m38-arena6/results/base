@@ -1,0 +1,42 @@
+both
+${327, 1242}
+block 393 bytes
+site lines.bulk_scan pc 7 post 0 chain 0 ops 61 ok
+block 191 bytes
+site bytegrid.row_width pc 4 post 0 chain 0 ops 25 ok
+block 1422 bytes
+site scan pc 8 post 0 chain 0 ops 202 ok
+block 1584 bytes
+site corners pc 7 post 0 chain 0 ops 217 ok
+block 406 bytes
+site scan pc 8 post 45 chain 0 ops 58 ok
+attach failed virtual memory allocation failed
+site forest pc 10 post 0 chain 0 ops 102 miss
+attach failed virtual memory allocation failed
+site tilted pc 6 post 0 chain 0 ops 270 miss
+attach failed virtual memory allocation failed
+site forest pc 10 post 37 chain 0 ops 78 miss
+stats: loop JIT 5 sites, 5588 batches, 1711528 reductions
+stats: dispatches 35668, reductions 35541863 (996 per dispatch), timer wakes 0
+stats: GC 145 collections, 0 failed; per-process live heap 10089 words last, 10089 words largest collected
+reverse
+${327, 1242}
+block 393 bytes
+site lines.bulk_scan pc 7 post 0 chain 0 ops 61 ok
+block 191 bytes
+site bytegrid.row_width pc 4 post 0 chain 0 ops 25 ok
+block 716 bytes
+site forest pc 10 post 0 chain 0 ops 102 ok
+block 1917 bytes
+site tilted pc 6 post 0 chain 0 ops 270 ok
+block 584 bytes
+site forest pc 10 post 37 chain 0 ops 78 ok
+attach failed virtual memory allocation failed
+site scan pc 8 post 0 chain 0 ops 202 miss
+attach failed virtual memory allocation failed
+site corners pc 7 post 0 chain 0 ops 217 miss
+attach failed virtual memory allocation failed
+site scan pc 8 post 45 chain 0 ops 58 miss
+stats: loop JIT 5 sites, 38672 batches, 33879633 reductions
+stats: dispatches 36562, reductions 35541863 (972 per dispatch), timer wakes 0
+stats: GC 27 collections, 0 failed; per-process live heap 2522 words last, 7625 words largest collected

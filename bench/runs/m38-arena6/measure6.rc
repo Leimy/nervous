@@ -1,0 +1,11 @@
+#!/bin/rc
+# After acceptance, run from a private scratch tree.
+rfork e
+if(! ~ $objtype arm64 amd64 || test -e results/times)exit usage
+sha1sum input both.nvb mixed.nvb calls.nvb >actual &&
+cmp hashes actual &&
+rc trace.rc 0 baseline.tar >results/base &&
+rc trace.rc 1 integrated.tar >results/arena &&
+rc instrument.rc 0 baseline.tar &&
+rc instrument.rc 1 integrated.tar &&
+rc bench.rc || exit run

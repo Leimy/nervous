@@ -1,0 +1,50 @@
+both 0 stats: JIT direct 1239 completed, 1239 grid, 482 retries
+both 0 stats: loop JIT 8 sites, 40583 batches, 35485706 reductions
+both 0 stats: AVL JIT 0 sites, 0 descents
+both 0 stats: dispatches 36728, reductions 35541863 (967 per dispatch), timer wakes 0
+both 0 stats: GC 10 collections, 0 failed; per-process live heap 7632 words last, 7632 words largest collected
+both 1 stats: JIT direct 1239 completed, 1239 grid, 482 retries
+both 1 stats: loop JIT 8 sites, 40583 batches, 35485706 reductions
+both 1 stats: AVL JIT 0 sites, 0 descents
+both 1 stats: dispatches 36728, reductions 35541863 (967 per dispatch), timer wakes 0
+both 1 stats: GC 10 collections, 0 failed; per-process live heap 7632 words last, 7632 words largest collected
+reverse 0 stats: JIT direct 1240 completed, 1240 grid, 483 retries
+reverse 0 stats: loop JIT 8 sites, 40580 batches, 35485546 reductions
+reverse 0 stats: AVL JIT 0 sites, 0 descents
+reverse 0 stats: dispatches 36729, reductions 35541863 (967 per dispatch), timer wakes 0
+reverse 0 stats: GC 9 collections, 0 failed; per-process live heap 7625 words last, 7625 words largest collected
+reverse 1 stats: JIT direct 1240 completed, 1240 grid, 483 retries
+reverse 1 stats: loop JIT 8 sites, 40580 batches, 35485546 reductions
+reverse 1 stats: AVL JIT 0 sites, 0 descents
+reverse 1 stats: dispatches 36729, reductions 35541863 (967 per dispatch), timer wakes 0
+reverse 1 stats: GC 9 collections, 0 failed; per-process live heap 7625 words last, 7625 words largest collected
+through_fair 0 stats: JIT direct 935 completed, 0 grid, 0 retries
+through_fair 0 stats: loop JIT 3 sites, 133 batches, 75972 reductions
+through_fair 0 stats: AVL JIT 0 sites, 0 descents
+through_fair 0 stats: dispatches 87, reductions 78064 (897 per dispatch), timer wakes 0
+through_fair 0 stats: GC 4 collections, 0 failed; per-process live heap 4094 words last, 4094 words largest collected
+through_fair 1 stats: JIT direct 935 completed, 0 grid, 0 retries
+through_fair 1 stats: loop JIT 3 sites, 133 batches, 75972 reductions
+through_fair 1 stats: AVL JIT 0 sites, 0 descents
+through_fair 1 stats: dispatches 87, reductions 78064 (897 per dispatch), timer wakes 0
+through_fair 1 stats: GC 4 collections, 0 failed; per-process live heap 4094 words last, 4094 words largest collected
+loops_first 0 stats: JIT direct 0 completed, 0 grid, 0 retries
+loops_first 0 stats: loop JIT 8 sites, 1816 batches, 594728 reductions
+loops_first 0 stats: AVL JIT 1 sites, 34668 descents
+loops_first 0 stats: dispatches 1687, reductions 1552434 (920 per dispatch), timer wakes 0
+loops_first 0 stats: GC 194 collections, 0 failed; per-process live heap 3066 words last, 3066 words largest collected
+loops_first 1 stats: JIT direct 0 completed, 0 grid, 0 retries
+loops_first 1 stats: loop JIT 8 sites, 1816 batches, 594728 reductions
+loops_first 1 stats: AVL JIT 1 sites, 34668 descents
+loops_first 1 stats: dispatches 1687, reductions 1552434 (920 per dispatch), timer wakes 0
+loops_first 1 stats: GC 194 collections, 0 failed; per-process live heap 3066 words last, 3066 words largest collected
+avl_first 0 stats: JIT direct 0 completed, 0 grid, 0 retries
+avl_first 0 stats: loop JIT 8 sites, 1820 batches, 594637 reductions
+avl_first 0 stats: AVL JIT 1 sites, 34657 descents
+avl_first 0 stats: dispatches 1570, reductions 1552434 (988 per dispatch), timer wakes 0
+avl_first 0 stats: GC 36 collections, 0 failed; per-process live heap 14 words last, 3065 words largest collected
+avl_first 1 stats: JIT direct 0 completed, 0 grid, 0 retries
+avl_first 1 stats: loop JIT 8 sites, 1820 batches, 594637 reductions
+avl_first 1 stats: AVL JIT 1 sites, 34657 descents
+avl_first 1 stats: dispatches 1570, reductions 1552434 (988 per dispatch), timer wakes 0
+avl_first 1 stats: GC 36 collections, 0 failed; per-process live heap 14 words last, 3065 words largest collected

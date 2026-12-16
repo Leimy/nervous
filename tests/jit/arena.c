@@ -1,11 +1,17 @@
-/* ARM64 backend test. Only the backend object redirects the segment calls. */
+/* Backend test. Only the backend object redirects the segment calls. */
 #include <u.h>
 #include <libc.h>
 #include "../../lib/jitcode.h"
 
 enum { Blocks = Maxloopsites + Maxavlsites };
 static JitOp ops[Maxops];
-static void *base, *failed;
+static void *base, *failed, *flushend;
+static ulong mapped;
+#ifdef AMD64
+#define Arch "AMD64"
+#else
+#define Arch "ARM64"
+#endif
 static int failattach, failflush;
 
 void*
@@ -15,6 +21,7 @@ arenaattach(int flags, char *name, void *addr, ulong size)
 		sysfatal("second code segment");
 	if(failattach)
 		return (void*)-1;
+	mapped = size;
 	base = segattach(flags, name, addr, size);
 	if(base == (void*)-1)
 		sysfatal("attach: %r");
@@ -24,8 +31,15 @@ arenaattach(int flags, char *name, void *addr, ulong size)
 int
 arenaflush(void *addr, ulong size)
 {
+	if(base == nil || (uchar*)addr < (uchar*)base || (uchar*)addr+size > (uchar*)base+mapped)
+		sysfatal("flush outside segment");
+#ifdef AMD64
+	if((uchar*)addr < (uchar*)base+4096 || (uintptr)addr%4096)
+		sysfatal("missing leading page or unaligned flush");
+#endif
+	flushend = (uchar*)addr+size;
 	if(failflush){
-		failed = addr;
+		failed = flushend;
 		return -1;
 	}
 	return segflush(addr, size);
@@ -45,8 +59,12 @@ block(int value, int n)
 {
 	int i;
 
-	for(i=0; i<n; i++)
-		ops[i].op = Jmove;
+	for(i=0; i<n; i++){
+		ops[i].op = Jliteral;
+		ops[i].a = 1;
+		ops[i].b = 0;
+	}
+	ops[0].a = ops[n-1].a = 0;
 	ops[0].op = Jliteral;
 	ops[0].b = value;
 	ops[n-1].op = Jret;
@@ -77,12 +95,13 @@ main(void)
 	a = block(3, 2);
 	expect(a, 3);
 	failflush = 1;
-	if(block(4, 2) != nil)
+	if(block(4, Maxops) != nil)
 		sysfatal("published after failed flush");
 	expect(a, 3);
 	failflush = 0;
 	b = block(5, Maxops);
-	if(b != failed || (uintptr)b % 64 || (uchar*)b != (uchar*)a+64)
+	if(b == nil || (uintptr)b%64 || (uchar*)b != (uchar*)a+64 ||
+	   failed != flushend)
 		sysfatal("did not reuse unpublished space");
 	expect(b, 5);
 	nvjitfree(a);
@@ -107,6 +126,6 @@ main(void)
 		if(base != nil)
 			sysfatal("arena leak");
 	}
-	print("ok - ARM64 arena: %d full blocks, 8 lifetimes, attach and flush failures, partial release\n", Blocks);
+	print("ok - %s arena: %d full blocks, 8 lifetimes, attach and flush failures, partial release\n", Arch, Blocks);
 	exits(nil);
 }

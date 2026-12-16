@@ -1,0 +1,11 @@
+#!/bin/rc
+rfork e
+cat tree/examples/foggy_forest.nv both.inc >both.nv &&
+cat tree/tests/jit/loops.nv >mixed.nv &&
+sed '/^import intmap;/d' tree/tests/jit/lookup.nv >>mixed.nv &&
+cat tree/tests/jit/arena.inc >>mixed.nv &&
+tree/nervous -L tree/lib -c both.nv >both.nvb &&
+tree/nervous -L tree/lib -c mixed.nv >mixed.nvb &&
+tree/nervous -L tree/lib -c tree/tests/jit/loops.nv >calls.nvb &&
+sha1sum input both.nvb mixed.nvb calls.nvb >hashes &&
+tar cf bench.tar baseline.tar input both.nvb mixed.nvb hashes instrument.rc timer.patch gaps.inc trace.rc bench.rc measure6.rc || exit fixtures

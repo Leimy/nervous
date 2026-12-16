@@ -2,7 +2,9 @@
 
 ## Language and execution
 
-[M38](../milestones/38-native-execution.md#shared-arm64-code-arena) gives the opt-in ARM64 loop and AVL JITs one [shared executable segment](../tools/jit/README.md#shared-arm64-code-arena) on a single scheduler. The first publication reserves 96 KiB for up to 16 loop and eight AVL sites. Published addresses stay stable through partial releases. AMD64 keeps per-block allocation. The backoff experiments remain separate.
+[M38](../milestones/38-native-execution.md#shared-amd64-code-arena) gives the opt-in ARM64 and AMD64 loop and AVL JITs one [shared executable segment](../tools/jit/README.md#shared-code-arena) on a single scheduler. The first publication reserves 96 KiB on ARM64 or 388 KiB on AMD64, including its leading page. Both support up to 16 loop sites and eight AVL sites. Published addresses stay stable through partial releases. The backoff experiments remain separate.
+
+On ARM64, [native continuation](../tools/jit/README.md#native-continuation) lets an actor yield at a completed caller iteration when a direct leaf or the caller's result construction runs short of reductions. The next turn retries the unfinished iteration from VM roots. With no completed iteration, ordinary frames ensure progress. The quantum remains 1,000. [Results on both architectures](../bench/runs/m38-continuation/README.md)
 
 [M37](../milestones/37-native-function-calls.md) enables one direct native call edge in the opt-in ARM64 loop JIT. The child may contain inlined checked grid reads. The caller commits the returned value, heap words and charge together at recurrence. On fallback the ordinary frame and GC paths remain available. AMD64 keeps its existing frame transitions. [Fallback checks on zombie](../bench/runs/m37-amd64/README.md) [Usage](../tools/jit/README.md#direct-calls-on-arm64) · [Results on limb](../bench/runs/m37-integrated/README.md)
 

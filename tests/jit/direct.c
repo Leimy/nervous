@@ -156,7 +156,7 @@ init(NvExec *e, NvModule *m, char *job, NvTerm arg, int jit, int seed)
 // that only on ordinary dispatch and only if the same grant on the
 // interpreter stops at exactly the same state.
 static void
-slices(NvModule *m, NvTerm arg)
+slices(NvModule *m, NvTerm arg, int leaf)
 {
 	static NvSched sc;
 	NvExec ref[2], jit[2], *a, *b;
@@ -167,13 +167,13 @@ slices(NvModule *m, NvTerm arg)
 	overlap=moved=tiny=carry=0;
 	for(pass=0;pass<5;pass++){
 		for(i=0;i<2;i++){
-			job=i?"long_grid":"probe";
+			job=leaf ? "warm_leaf" : i?"long_grid":"probe";
 			init(&ref[i],m,job,arg,0,(i+pass)%NvWorkunit);
 			init(&jit[i],m,job,arg,1,(i+pass)%NvWorkunit);
 		}
 		done=0;
 		for(turn=0;done<2;turn++){
-			if(turn>5000)sysfatal("stalled grids");
+			if(turn>5000)sysfatal("stalled actors");
 			i=turn%2;
 			a=&ref[i];
 			b=&jit[i];
@@ -234,7 +234,7 @@ gridgrants(NvModule *m, NvTerm arg)
 	if(!links())sysfatal("no nested calls");
 	start=links();
 	undo=rollbacks();
-	slices(m,arg);
+	slices(m,arg,0);
 	if(links()==start || rollbacks()==undo)sysfatal("no nested slice coverage");
 	print("ok - interleaved grids, %llud links and %llud rollbacks\n",links()-start,rollbacks()-undo);
 	start=links();
@@ -287,11 +287,56 @@ gridgrants(NvModule *m, NvTerm arg)
 	}
 }
 
+// One committed iteration and every possible remaining grant. The
+// parent can run short in its prefix, the child or the building suffix.
+// Only its header and the first allocation may survive to the next slice.
+static void
+leafpause(NvModule *m, NvTerm arg)
+{
+	static NvSched sc;
+	NvExec a, b;
+	int i, q, pref, n;
+	uvlong before;
+
+	n=0;
+	for(i=0;i<NvWorkunit;i++)for(q=78;q<156;q++){
+		init(&a,m,"through_call",arg,0,i);
+		init(&b,m,"through_call",arg,1,i);
+		do{
+			if(nvexecruninline(&a,1)!=NvYield || a.reductions>180)
+				sysfatal("missing header");
+		}while(!inproduce(&a));
+		pref=a.reductions;
+		before=commits();
+		b.sched=&sc;
+		if(nvexecruninline(&a,78)!=NvYield || nvexecruninline(&b,pref+q)!=NvYield ||
+		   !b.loopresume || !inproduce(&b) || commits()!=before+1)
+			sysfatal("no parent pause at %d seed %d",q,i);
+		compare(&a,&b,q);
+		if(a.heap.words!=b.heap.words || a.heap.cur->top!=b.heap.cur->top)
+			sysfatal("heap changed at %d",q);
+		if(nvexeccollect(&a,0)<0 || nvexeccollect(&b,0)<0)sysfatal("GC");
+		compare(&a,&b,q);
+		if(nvexecruninline(&a,1000)!=NvDone || nvexecruninline(&b,1000)!=NvDone ||
+		   b.loopresume || a.reductions!=b.reductions || a.work.count!=b.work.count ||
+		   nvtermequal(a.result->root,b.result->root)!=1)
+			sysfatal("resume after GC at %d seed %d",q,i);
+		b.sched=nil;
+		nvexecfree(&a);
+		nvexecfree(&b);
+		n++;
+	}
+	print("ok - %d scheduled leaf pauses with moving GC\n",n);
+}
+
 void
 directgrants(NvModule *m, NvTerm arg, int grid)
 {
 	if(grid)
 		gridgrants(m, arg);
-	else
+	else{
 		leafgrants(m, arg);
+		leafpause(m,arg);
+		slices(m,arg,1);
+	}
 }

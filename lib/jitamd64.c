@@ -238,12 +238,34 @@ encode(Code *c, JitOp *v, JitOp *limit)
 	return 1;
 }
 
+/* Loop and AVL sites share one single-scheduler lifetime. Keep one
+ * leading page mapped for older kernels which round a flush down by
+ * an extra page. Pack variable-length code without moving live sites. */
+enum {
+	Codealign = 64,
+	Codeblocks = Maxloopsites + Maxavlsites,
+	Codebytes = Codeblocks * Capacity,
+};
+static uchar *arena;
+static ulong top, live, issued;
+
+static void
+releasecode(void)
+{
+	if(live != 0 || arena == nil)
+		return;
+	if(segdetach(arena) == 0)
+		arena = nil;
+	top = issued = 0;
+}
+
 static void*
 build(Code *c, JitOp *ops, int n)
 {
 	int i, end;
 	u32int delta;
 	uchar *base, *text;
+	ulong span, offset;
 
 	for(i = BX; i <= R15; i++)
 		if(i != SP)
@@ -265,17 +287,26 @@ build(Code *c, JitOp *ops, int n)
 		memmove(c->buf+end-4, &delta, 4);
 	}
 
-	/* Older 9front kernels can round a flush down by one page.
-	 * Keep that page inside the segment even on an odd page base. */
-	base = segattach(SG_CEXEC, "memory", nil, Page+((c->n+Page-1)&~(Page-1)));
-	if(base == (void*)-1)
+	span = (c->n + Codealign-1) & ~(Codealign-1);
+	if(issued >= Codeblocks || span > Codebytes-top)
 		return nil;
-	text = base+Page;
+	if(arena == nil){
+		base = segattach(SG_CEXEC, "memory", nil, Page+Codebytes);
+		if(base == (void*)-1)
+			return nil;
+		arena = base;
+	}
+	text = arena+Page+top;
 	memmove(text, c->buf, c->n);
-	if(segflush(text, c->n) < 0){
-		segdetach(base);
+	/* Start on a page boundary even when the block straddles pages. */
+	offset = top & (Page-1);
+	if(segflush(text-offset, offset+c->n) < 0){
+		releasecode();
 		return nil;
 	}
+	top += span;
+	issued++;
+	live++;
 	return text;
 }
 
@@ -304,5 +335,8 @@ nvjitgenerate(JitOp *ops, int n)
 void
 nvjitfree(void *text)
 {
-	segdetach((uchar*)text-Page);
+	if(text == nil || live == 0)
+		return;
+	live--;
+	releasecode();
 }

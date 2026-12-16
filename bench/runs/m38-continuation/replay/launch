@@ -1,0 +1,8 @@
+stats: JIT direct 935 completed, 0 grid, 0 retries
+stats: JIT slices 80 paused, 80 resumed
+stats: JIT frames 49 entered, 51 returned, 0 continued
+stats: dispatches 87, reductions 78064 (897 per dispatch), timer wakes 0
+stats: JIT direct 935 completed, 0 grid, 0 retries
+stats: JIT slices 80 paused, 80 resumed
+stats: JIT frames 49 entered, 51 returned, 0 continued
+stats: dispatches 87, reductions 78064 (897 per dispatch), timer wakes 0

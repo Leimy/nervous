@@ -1,0 +1,4 @@
+7aba272255c8e6b05f64805f57fed57419719fb3	check.tar
+7d7faa9e8d746d32fdf294254299a5befeffbdde	tree/lib/jitamd64.c
+4830df09f1235bc16bbcf44843c6a63882d7bbee	tree/tests/jit/arena.c
+e30285f4ebb174038590c3160a231e6ee3a6c57f	tree/tests/jit/run.rc

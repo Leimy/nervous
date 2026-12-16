@@ -1,0 +1,23 @@
+#!/bin/rc
+rfork e
+nervous_loopjit=()
+nervous_avljit=()
+nervous_direct=()
+nervous_nested=()
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+fn fail { echo failed $sysname $1; tail -12 ../results/$1; exit failed }
+cd tree || exit tree
+echo $sysname $objtype
+sha1sum ../integrated.tar lib/loopjit.c tests/jit/direct.c tests/jit/loop.rc tests/memory/growthtest.c >../results/source
+mk tests >../results/build.log >[2=1] || fail build.log
+rc tests/run.rc >../results/ordinary.log >[2=1] || fail ordinary.log
+tail -1 ../results/ordinary.log
+mk jit-check >../results/jit.log >[2=1] || fail jit.log
+grep 'leaf pauses|overlapping pauses|nested grants|fallback|through_fair' ../results/jit.log
+./nervous -L lib -c tests/jit/loops.nv >../calls.nvb &&
+cp nervous ../stock && cp nervous-jit nervous || exit install
+nervous_loopjit=1 nervous_avljit=1 rc tests/run.rc >../results/enabled.log >[2=1] || fail enabled.log
+tail -1 ../results/enabled.log
+echo passed $sysname

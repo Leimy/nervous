@@ -1,0 +1,22 @@
+for(i in `{seq 1 8}){
+    # Use full-period permutations at 128 and 256. Change both sparse outliers.
+    awk '
+    /key \* 5 \+ 1/{sub(/key \* 5 \+ 1/,"key * " (5+4*i) " + " (2*i+1))}
+    /^fn table\(1,/ {
+        printf "fn table(1, _) { ["
+        for(k=0;k<32;k++){
+            v=(k*(2*i+1)+5*i)%32+1
+            if(k==30)printf "pad(128, ["
+            printf "%d",v
+            if(k==29)printf " | "
+            else if(k!=31)printf ", "
+        }
+        print "])] }"
+        next
+    }
+    /^    16, 28,/ {next}
+    {print}' i^'='^$i jobs.nv >order.nv &&
+    tree/nervous -c order.nv >order.nvb || exit compile
+    echo $i `{sha1sum order.nvb} >>saved/orderhash
+    mv order.nvb j$i
+}

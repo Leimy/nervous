@@ -1,0 +1,88 @@
+#!/bin/rc
+# Keep the compiler and runtime of each build separate.
+rfork e
+if(! ~ $#* 2)exit usage
+dest=$1
+mkdir build$dest && cd build$dest && tar xf ../$2 || exit unpack
+mk jit >../mk.$dest >[2=1] && cp nervous-jit ../real$dest || exit build
+patch -p 0 <../timer.patch || exit clock
+sed '/^static int published/i\
+static uvlong reentered;
+ /retry = e->loopresume;/a\
+if(retry)reentered++;' lib/loopjit.c >measured.c &&
+cp measured.c lib/loopjit.c || exit count
+echo '
+void
+linkstats(void)
+{
+    fprint(2," %d %llud %llud %llud %llud %llud %llud %llud %llud %llud\n",
+        published,reductions,pauses,resumes,entries,returned,continued,linkedruns,retries,reentered);
+    reductions=pauses=resumes=entries=returned=continued=linkedruns=retries=reentered=0;
+}' >>lib/loopjit.c
+sed 's/resetjit=flag.*/resetjit=100;/
+s/trial==3/trial==23/
+s/trial<4/trial<24/
+s/cycles\(/m37clk(/g
+/^extern void linkstats/a\
+extern void m37clk(uvlong*);' cmd/nervous/main.c >m.c &&
+cp m.c cmd/nervous/main.c || exit clock
+if(~ $objtype amd64){
+    sed 's/fastticks\(\&hz\);/hz = 1000000000;/
+        /if\(hz<23900000/d' cmd/nervous/main.c >m.c &&
+    cp m.c cmd/nervous/main.c || exit clock
+    echo '#include <u.h>
+#include <libc.h>
+void m37clk(uvlong *p) { *p = nsec(); }' >m37clk.c
+    6c m37clk.c || exit timer
+}
+if not {
+sed 's/cycles/m37clk/; /MRS/i\
+	ISB $15
+/MRS/a\
+	ISB $15' /sys/src/libc/arm64/cycles.s >m37clk.s &&
+7a m37clk.s || exit timer
+}
+sed 's/trialno < 12/trialno < 20/;s/trialno>=12/trialno>=20/;s/trialno!=16/trialno!=24/' ../gaps.inc >lib/gaps.inc &&
+sed '/^#include .*nvsched.h/a\
+extern void m37clk(uvlong*);\
+static uvlong t0, t1;\
+#ifdef PEER\
+#include "gaps.inc"\
+#endif
+/state = nvexecrun\(e, s->quantum\);/i\
+    if(sc->dispatches==1){\
+        if(!s->rootvalid || slot!=s->rootslot || p->generation!=s->rootgeneration)sysfatal("not root");\
+        m37clk(\&t0);\
+    }\
+#ifdef PEER\
+    gapin(sc,slot==s->rootslot);\
+#endif
+/state = nvexecrun\(e, s->quantum\);/a\
+#ifdef PEER\
+    gapout(sc,slot==s->rootslot,state,nvprocat(r,slot)->state==Prwaiting,e->reductions-before);\
+#endif\
+    if(state==NvDone \&\& slot==s->rootslot \&\& p->generation==s->rootgeneration){\
+        m37clk(\&t1);\
+        fprint(2,"worker %llud\\n",t1-t0);\
+    }' lib/sched.c >lib/worker.c &&
+sed 's/objects=\(\)/objects=(m37clk.7)/
+ /switch\(\$f\){/a\
+			case lib/sched.$O; f=lib/worker.7
+' tools/jit/build.rc >instrument.rc &&
+cp instrument.rc tools/jit/build.rc || exit instrument
+modes=(time peer)
+cc=7c
+o=7
+if(~ $objtype amd64){
+    sed 's/m37clk\.7/m37clk.6/;s/worker\.7/worker.6/' instrument.rc >tools/jit/build.rc || exit amend
+    modes=time
+    cc=6c
+    o=6
+}
+for(mode in $modes){
+    opt=()
+    if(~ $mode peer)opt=-DPEER
+    $cc -FTVw $opt -Iinclude -o lib/worker.$o lib/worker.c &&
+    mk jit >../build.$mode$dest >[2=1] &&
+    cp nervous-jit ../$mode$dest || {tail -6 ../build.$mode$dest;exit compile}
+}

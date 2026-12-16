@@ -2,9 +2,11 @@
 
 ## Current position
 
-[M38](milestones/38-native-execution.md) has integrated managed heap growth in the shared collector. Full regression suites and JIT checks passed on limb and zombie. The measured implementation reduced warm retained-list time by 26.61% on [limb](bench/runs/m38-armcheck/README.md) and 14.04% on [zombie](bench/runs/m38-6c/README.md). Direct three-word copies then saved [7.04% and 6.53%](bench/runs/m38-three/README.md) respectively. [Local messages](bench/runs/m38-mail/README.md) carrying lists of pairs also benefited.
+The [shared AMD64 code arena](milestones/38-native-execution.md#shared-amd64-code-arena) is integrated. Loop and AVL sites now share one segment on both supported JIT backends. Warm Forest on zombie with Part One first fell from 297.94 to 15.34 ms. [Matched runs and controls](bench/runs/m38-arena6/README.md)
 
-The [ARM64 code arena](milestones/38-native-execution.md#shared-arm64-code-arena) is integrated in the opt-in JIT. Loop and AVL sites share one segment. Ordinary and JIT-enabled suites and JIT checks passed on limb and zombie. [Mixed workloads](bench/runs/m38-mixedjit/README.md)
+[M38 native continuation](milestones/38-native-execution.md#native-continuation) is integrated in the opt-in, single-scheduler ARM64 loop JIT. Warm `through_fair` on limb fell from 45.54 to 33.25 us. Both hosts passed the ordinary and JIT-enabled suites and JIT checks. [Measurements and AMD64 fallback](bench/runs/m38-continuation/README.md)
+
+[M38](milestones/38-native-execution.md) has integrated managed heap growth in the shared collector. Full regression suites and JIT checks passed on limb and zombie. The measured implementation reduced warm retained-list time by 26.61% on [limb](bench/runs/m38-armcheck/README.md) and 14.04% on [zombie](bench/runs/m38-6c/README.md). Direct three-word copies then saved [7.04% and 6.53%](bench/runs/m38-three/README.md) respectively. [Local messages](bench/runs/m38-mail/README.md) carrying lists of pairs also benefited.
 
 [Batch relocation](bench/runs/m38-batch/README.md) now copies and adjusts live objects in one pass. Warm retained-list time fell another 6.77% on limb. Zombie saved 1.84% in the shared build. Low-survival churn on zombie and some messages on limb remain sensitive to executable layout.
 
@@ -64,7 +66,9 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 
 | Task | Milestone / role | State | Dependencies | Write set and objective |
 |---|---|---|---|---|
-| shared ARM64 code arena | M38 / coordinator | done | M37 | [Pack loop and AVL code in one segment](tools/jit/README.md#shared-arm64-code-arena) and test failures, lifetime and mixed execution. |
+| shared AMD64 code arena | M38 / coordinator | done | shared ARM64 code arena | [Pack variable-length code in one segment](tools/jit/README.md#shared-code-arena) and check mixed execution, failure and release. |
+| ARM64 native continuation | M38 / coordinator | done | shared ARM64 code arena | [Retry direct leaves from a committed caller header](tools/jit/README.md#native-continuation) and check GC, scheduling and fallback. |
+| shared ARM64 code arena | M38 / coordinator | done | M37 | [Pack loop and AVL code in one segment](tools/jit/README.md#shared-code-arena) and test failures, lifetime and mixed execution. |
 | managed heap growth | M38 / coordinator | done | M37 | Relocate completed trials in `lib/gc.c` and cover sharing, capacity, failure and retry in [tests/memory](tests/memory/README.md#managed-heap-growth). |
 | batch relocation | M38 / coordinator | done | three-word copying | [Copy and adjust in one pass](bench/runs/m38-batch/README.md). Ordinary and JIT-enabled suites and JIT checks passed on arm64 and amd64. |
 | three-word copying | M38 / coordinator | done | managed heap growth | Keep validation and memmove for other sizes. [Message checks](bench/runs/m38-mail/README.md) |

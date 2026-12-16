@@ -1,0 +1,26 @@
+both
+${327, 1242}
+site lines.bulk_scan pc 7 post 0 chain 0 ops 61 ok
+site bytegrid.row_width pc 4 post 0 chain 0 ops 25 ok
+site scan pc 8 post 0 chain 0 ops 321 ok
+site corners pc 7 post 0 chain 0 ops 217 ok
+site scan pc 8 post 45 chain 0 ops 58 ok
+site forest pc 10 post 0 chain 0 ops 102 ok
+site tilted pc 6 post 0 chain 0 ops 270 ok
+site forest pc 10 post 37 chain 0 ops 78 ok
+stats: loop JIT 8 sites, 40583 batches, 35485706 reductions
+stats: dispatches 36728, reductions 35541863 (967 per dispatch), timer wakes 0
+stats: GC 10 collections, 0 failed; per-process live heap 7632 words last, 7632 words largest collected
+reverse
+${327, 1242}
+site lines.bulk_scan pc 7 post 0 chain 0 ops 61 ok
+site bytegrid.row_width pc 4 post 0 chain 0 ops 25 ok
+site forest pc 10 post 0 chain 0 ops 102 ok
+site tilted pc 6 post 0 chain 0 ops 270 ok
+site forest pc 10 post 37 chain 0 ops 78 ok
+site scan pc 8 post 0 chain 0 ops 321 ok
+site corners pc 7 post 0 chain 0 ops 217 ok
+site scan pc 8 post 45 chain 0 ops 58 ok
+stats: loop JIT 8 sites, 40580 batches, 35485546 reductions
+stats: dispatches 36729, reductions 35541863 (967 per dispatch), timer wakes 0
+stats: GC 9 collections, 0 failed; per-process live heap 7625 words last, 7625 words largest collected

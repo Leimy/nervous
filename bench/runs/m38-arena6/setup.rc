@@ -1,0 +1,17 @@
+#!/bin/rc
+# From the Nervous root on limb with the local Forest input in input.
+rfork e
+if(! ~ $#* 1 || ! ~ $objtype arm64 || ! ~ $1 /tmp/nervous-*)exit usage
+d=$1
+b=bench/runs/m38-arena6
+rc bench/runs/m38-continuation/setup.rc $d || exit base
+# The pinned baseline includes native continuation but retains per-block AMD64 code.
+for(f in lib/jitamd64.c tests/jit/arena.c tests/jit/run.rc)cp $f $d/tree/$f || exit overlay
+cp $b/^(trace.rc bench.rc fixtures6.rc measure6.rc save.rc validate.rc) $d/ &&
+cd $d && mv integrated.tar baseline.tar &&
+@{cd tree && tar cf ../integrated.tar cmd lib tools include mkfile tests examples queue man bench/*.nv &&
+    mk nervous >../compile.log >[2=1]} &&
+sed 's@sha1sum ../integrated.tar@sha1sum ../integrated.tar lib/jitamd64.c tests/jit/arena.c tests/jit/run.rc@' accept.rc >test.rc &&
+rc fixtures6.rc &&
+tar cf send.tar test.rc validate.rc save.rc integrated.tar bench.tar &&
+sha1sum baseline.tar integrated.tar || exit fixtures

@@ -1,0 +1,16 @@
+#!/bin/rc
+rfork e
+grep -s '^all nervous regression suites passed$' results/ordinary.log &&
+grep -s '^all nervous regression suites passed$' results/enabled.log || exit suite
+sha1sum both.nvb input calls.nvb j[0-8] >checked &&
+sed '/jobs.nvb|distance.nvb/d' results/inputs >expected &&
+cmp checked expected || exit inputs
+for(bin in real1 tree/nervous-jit){
+    nervous_loopjit=1 nervous_avljit=1 ./$bin -p 1 -s -X calls.nvb through_fair >ans >[2]diag &&
+    grep -s '^64$' ans &&
+    grep '^stats: (JIT frames|JIT direct|JIT slices|dispatches )' diag >>results/launch || exit launch
+}
+sed -n '1,4p' results/launch >checka
+tail -4 results/launch >checkb
+cmp checka checkb || exit launch
+rc pairs.rc || exit pairs

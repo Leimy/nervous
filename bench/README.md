@@ -6,11 +6,20 @@ With zero hoisted, the divisor search accounted for about 127 ms of a 156 ms pri
 
 ## Current performance work
 
+[M38 shared AMD64 arena](runs/m38-arena6/README.md) compares both
+Forest orders, loop and AVL publication order, and a two-site control
+on zombie. The same runs on limb check the unchanged ARM64 backend.
+
+[M38 integrated continuation](runs/m38-continuation/README.md) compares
+the shared-arena build before and after direct leaf retries on limb,
+checks peer latency and measures the AMD64 fallback on zombie. The
+launcher-only control keeps the scheduler and JIT sources unchanged.
+
 [M38 worker timings](runs/m38-afterbatch/README.md) compare through_fair with native Erlang on the Mac. Use the inner worker times for computation and the broader times for root creation and completion. The historical comparison mixes those scopes.
 
 [M38 large-heap profile](runs/m38-largepath/README.md) measures generated code, transitions, interpreter work and scheduling, including sensitivity to the remaining budget at a call.
 
-[M38 native continuation](runs/m38-resume/README.md) tests linked leaf calls across scheduler slices in a scratch ARM64 build at the usual 1,000 reductions.
+[M38 continuation prototype](runs/m38-resume/README.md) tests linked leaf calls across scheduler slices in a scratch ARM64 build at the usual 1,000 reductions.
 
 [M38 least-squares curve](runs/m38-distance/README.md) measures native continuation with short, long and alternating calls, including replay, GC and peer scheduling.
 

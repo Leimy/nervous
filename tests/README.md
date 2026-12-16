@@ -1,11 +1,22 @@
 # Tests
 
 Run `mk jit-check` separately on AMD64 or on ARM64 with the
-[required kernel fix](../tools/jit/README.md). The ARM64 tests
-exercise the [shared code arena](../tools/jit/README.md#shared-arm64-code-arena)
+[required kernel fix](../tools/jit/README.md). Both backends
+exercise the [shared code arena](../tools/jit/README.md#shared-code-arena)
 through allocation failures, partial release and repeated teardown.
-They also run loop-heavy and AVL-heavy code in both orders in the
-same process, checking native activity, results and reduction totals.
+The AMD64 check also requires a leading page and page-aligned
+flushes. Both backends run loop-heavy and AVL-heavy code in both
+orders within a process. Each order must publish more than five
+loop sites, record native AVL descents and match the interpreter's
+answer and reduction total.
+
+For [direct leaf calls](../tools/jit/README.md#native-continuation)
+the ARM64 driver compares the committed VM state and heap with the
+interpreter at 78 remaining grants for each of eight work remainders.
+It collects before resumption and interleaves two actors with tiny
+retries. Expect 624 scheduled leaf pauses. The `through_fair` fixture
+also runs with direct calls disabled to check ordinary frame progress.
+AMD64 exercises the frame path with direct calls requested.
 
 The focused list driver takes the absolute project path and a fresh results directory. The aggregate includes this fixture, malformed list bytecode, REPL bindings, and the list-based Day 4 solver. [M32 commands and host coverage](../milestones/32-lists.md)
 

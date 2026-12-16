@@ -1,0 +1,70 @@
+// Fit a constant to samples 1..n. Keep the entire squared-error
+// curve and check it in order. Mixed work alternates two data sets.
+fn samples(0, xs) { xs }
+fn samples(n, xs) { samples(n - 1, [n | xs]) }
+
+fn error([], _, total) { total }
+fn error([x | rest], guess, total) {
+    d = x - guess;
+    error(rest, guess, total + d * d)
+}
+
+fn curve(0, _, _, out) { out }
+fn curve(guess, xs, ys, out) {
+    score = error(xs, guess, 0);
+    curve(guess - 1, ys, xs, [score | out])
+}
+
+fn check([], _, total) { total }
+fn check([score | rest], i, total) {
+    check(rest, i + 1, total + i * score)
+}
+
+fn ping() { receive { parent => parent ! 'ran } }
+fn fit(n, m) {
+    xs = samples(n, []);
+    ys = samples(m, []);
+    peer = spawn ping();
+    peer ! self;
+    scores = curve(512, xs, ys, []);
+    receive { 'ran => check(scores, 1, 0); after 0 => exit 'starved }
+}
+
+fn short() { fit(4, 4) }
+fn medium() { fit(16, 16) }
+fn near() { fit(64, 64) }
+fn fits() { fit(75, 75) }
+fn suffix() { fit(76, 76) }
+fn over() { fit(77, 77) }
+fn long() { fit(128, 128) }
+fn verylong() { fit(256, 256) }
+fn mixed() { fit(4, 128) }
+
+// No process operations in these entries. The C oracle compares
+// each slice against an independent interpreter frame.
+fn score(n, m) {
+    scores = curve(96, samples(n, []), samples(m, []), []);
+    check(scores, 1, 0)
+}
+fn small_job() { score(4, 4) }
+fn edge_job() { score(76, 76) }
+fn long_job() { score(128, 128) }
+fn mix_job() { score(4, 128) }
+
+// Keep both actors runnable for many consecutive turns.
+fn spin(0, total) { total }
+fn spin(n, total) { spin(n - 1, total + 1) }
+fn busy() {
+    receive { parent => parent ! spin(150000, 0) }
+}
+fn share(n, m) {
+    xs = samples(n, []);
+    ys = samples(m, []);
+    peer = spawn busy();
+    peer ! self;
+    scores = curve(512, xs, ys, []);
+    receive { 150000 => check(scores, 1, 0) }
+}
+fn busy_short() { share(4, 4) }
+fn busy_long() { share(128, 128) }
+fn busy_mixed() { share(4, 128) }

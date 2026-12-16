@@ -1,0 +1,17 @@
+#!/bin/rc
+# Run in scratch after rc accept.rc. AMD64 needs jobs.tar from limb.
+rfork e
+rc instrument.rc 0 code.tar &&
+rc instrument.rc 1 integrated.tar || exit measure
+if(~ $objtype arm64){
+    rc prepare.rc && rc oracle.rc || exit fixtures
+}
+if not {
+    tar xf jobs.tar || exit inputs
+}
+rc check.rc || exit timings
+if(~ $objtype arm64){
+    rc outer.rc && gzip <results/outer >$sysname.outer.gz || exit control
+}
+rc save.rc || exit save
+if(~ $objtype arm64)mv $sysname.outer.gz $sysname/outer.gz

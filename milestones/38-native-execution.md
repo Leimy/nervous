@@ -209,7 +209,7 @@ prototype on limb took 20.64 us against 33.19 us with a large heap,
 and 35.92 us against 48.86 us with four collections. The clean repeat
 took 20.68 us with the large heap. The scratch JIT checks passed at
 the normal quantum, including forced GC between pause and resume.
-The production runtime remains unchanged.
+This first experiment used a scratch runtime.
 
 The [least-squares curve](../bench/runs/m38-distance/README.md)
 confirmed the gain on a second caller. With 64 samples per child the
@@ -282,8 +282,8 @@ The opt-in, single-scheduler ARM64 backend now packs loop and AVL
 code into one lazily attached segment. Both compilers and the
 allocator use the site limits in `lib/jitcode.h`. A failed flush
 leaves the write offset and live count unchanged. Native call targets
-remain stable until the last release. AMD64 keeps its existing
-per-block mapping. [Operation and checks](../tools/jit/README.md#shared-arm64-code-arena)
+remain stable until the last release. AMD64 still used per-block
+mapping at this checkpoint. [Operation and checks](../tools/jit/README.md#shared-code-arena)
 
 On limb, `mk jit-check` executed 24 full blocks in each of eight
 lifetimes. The injected attachment and flush failures, retry across
@@ -298,11 +298,57 @@ The timings above are from the prototype.
 Clean builds on limb (ARM64) and zombie (AMD64) used the same
 source archive. Both passed `mk tests` followed by `rc tests/run.rc`,
 `mk jit-check` and a second full suite using `nervous-jit` as the
-launcher with both JIT flags enabled in disposable copies. The arena
-checks run only on ARM64. The existing AMD64 native execution and
+launcher with both JIT flags enabled in disposable copies. This first set of arena
+checks ran only on ARM64. The existing AMD64 native execution and
 direct-call fallback checks passed on zombie.
+
+## Native continuation
+
+The opt-in ARM64 loop JIT now retries an unfinished direct leaf call
+from a committed parent loop header. It also handles budget exhaustion
+while constructing the caller's result. There is no additional actor
+state. The 1,000-reduction quantum, grid fallback and AMD64 frame path
+are unchanged. [Execution rules](../tools/jit/README.md#native-continuation)
+
+Limb and zombie passed the ordinary suite, `mk jit-check` and the full
+suite with both JITs enabled from the same source archive. Limb passed
+624 scheduled leaf boundaries with moving GC. Interleaved actors
+overlapped at 79 pauses with 144 collections and 50 tiny retries.
+A separate oracle ran short, long, alternating and boundary cases
+through 3,204 collections. Zombie executed no direct links.
+
+[Integrated measurements](../bench/runs/m38-continuation/README.md)
+on limb gave 45.54 to 33.25 us for warm `through_fair`, with 78,064
+reductions in both builds. A launcher-only timer confirmed a 27% saving.
+Across two clean builds, warm heavy shuffled searches were 1.97-2.68%
+slower with counters. The launcher-only timer measured slowdowns of
+0.06%, 4.45% and 0.42% across three runs. The cause remains open.
+Median peer p99 across those orders held at 0.542 us.
+
+## Shared AMD64 code arena
+
+The opt-in AMD64 loop and AVL JITs now share a single segment. Before
+this change, five blocks exhausted the available segment slots on
+zombie. Whichever solver ran second could lose its hot loops. Both
+Forest orders now publish eight sites. With Part One first, warm time
+for both parts fell from 297.94 to 15.34 ms (20.26x paired).
+Part Two first took 39.02 ms before and 15.74 ms after. Answers and
+the 35,541,863 reduction total stayed fixed.
+
+The allocator reserves 388 KiB of address space including a leading
+page. It aligns code to 64 bytes and starts each flush at the containing
+page. AMD64 still uses ordinary frames for calls between separate
+blocks. The scheduler quantum and interpreter fallback are unchanged.
+
+Clean builds of the same source archive passed the ordinary suite,
+`mk jit-check` and the JIT-enabled suite on limb and zombie. Both
+backends ran the same capacity, failure, partial release and mixed
+publication checks. [Results and reproduction](../bench/runs/m38-arena6/README.md)
+and [operating requirements](../tools/jit/README.md#shared-code-arena).
 
 ## Open work
 
-Native continuation and backoff remain experiments. Remeasure
-irregular callers with the arena available before choosing a policy.
+Backoff remains a separate experiment. In the alternating workload
+only seven of 261 retries committed native work. Investigate how to
+avoid replay on expensive children while keeping short-call throughput
+and peer latency on irregular workloads.

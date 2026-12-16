@@ -1,0 +1,7 @@
+#!/bin/rc
+rfork e
+if(~ $objtype amd64){
+    mkdir results tree &&
+    @{cd tree && tar xf ../integrated.tar} && tar xf bench.tar || exit copy
+}
+rc test.rc && rc measure6.rc && rc save.rc || exit validate

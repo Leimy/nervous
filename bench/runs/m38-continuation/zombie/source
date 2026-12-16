@@ -1,0 +1,5 @@
+f664d93a4a7c480e166347bef6aa26dd54441760	../integrated.tar
+4162a8fceff1d6b1b34afdf15f0af6065dbb6477	lib/loopjit.c
+67cab92d25b062f8c5d84e2c34ab8cff58955efa	tests/jit/direct.c
+fd0fb5a2b5aa75d48b5815025988ffca88831914	tests/jit/loop.rc
+ed4c40c4da83e88f99a145da7000a7ac897896ea	tests/memory/growthtest.c

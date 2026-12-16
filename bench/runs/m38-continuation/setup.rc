@@ -1,0 +1,18 @@
+#!/bin/rc
+# From the Nervous root on limb. Package a clean tree with the integrated sources.
+rfork e
+if(! ~ $#* 1 || ! ~ $objtype arm64 || ! ~ $1 /tmp/nervous-*)exit usage
+d=$1
+rev=fe559450f1d9eab9e7ccd676ec2b9add6a9e14b4
+if(! test -d .git/fs/object/$rev/tree)git/fs
+mkdir $d && mkdir $d/tree $d/results || exit path
+@{cd .git/fs/object/$rev/tree && tar cf $d/code.tar cmd lib tools include mkfile tests examples queue man bench/*.nv} &&
+@{cd $d/tree && tar xf ../code.tar} || exit base
+for(f in lib/loopjit.c tests/jit/direct.c tests/jit/loop.rc)cp $f $d/tree/$f || exit overlay
+@{cd $d/tree && tar cf ../integrated.tar cmd lib tools include mkfile tests examples queue man bench/*.nv} &&
+cp input bench/runs/m38-continuation/*.rc $d/ &&
+cd bench/runs &&
+cp m37-direct/timer.patch m38-distance/^(distance.nv oracle.inc oracle.rc) m38-irregular/^(work.inc service.inc gaps.inc) m38-mixedjit/both.inc $d/ &&
+cd $d &&
+tar cf common.tar code.tar integrated.tar accept.rc instrument.rc timer.patch gaps.inc pairs.rc check.rc save.rc measure.rc || exit pack
+sha1sum code.tar integrated.tar

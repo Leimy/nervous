@@ -1,0 +1,44 @@
+#!/bin/rc
+# Only the launcher changes here. Use the production scheduler and loop JIT.
+rfork e
+if(! ~ $objtype arm64 || test -e results/outer)exit usage
+for(v in 0 1){
+    src=code.tar
+    if(~ $v 1)src=integrated.tar
+    @{
+        mkdir outer$v && cd outer$v && tar xf ../$src &&
+        cp ../build0/m37clk.s . && 7a m37clk.s &&
+        sed '/extern void linkstats/d
+        s/linkstats\(\);/fprint(2,"\\n");/' ../build0/cmd/nervous/main.c >cmd/nervous/main.c &&
+        sed 's/objects=\(\)/objects=(m37clk.7)/' tools/jit/build.rc >outer.rc &&
+        cp outer.rc tools/jit/build.rc &&
+        mk jit >../outer$v.log >[2=1] && cp nervous-jit ../clock$v || exit compile
+    } || exit outer
+}
+nervous_loopjit=1
+nervous_avljit=1
+nervous_direct=()
+nervous_nested=()
+nervous_gcstress=0
+nervous_gcoffload=0
+for(r in `{seq 1 24}){
+    for(k in through_fair heavy){
+        ord=0
+        if(~ $k heavy)ord=(0 1 2 3 4 5 6 7 8)
+        for(i in $ord){
+            args=(-X j$i $k)
+            if(~ $k through_fair)args=(-X calls.nvb $k)
+            pair=`{awk '$1==job && $2==i{print $3,$4}' job^'='^$k i^'='^$i results/ref}
+            order=(0 1)
+            if(~ `{echo $r $i|awk '{print ($1+$2)%4}'} 0 1)order=(1 0)
+            for(v in $order){
+                ./clock$v -p 1 -s $args <input >ans >[2]diag &&
+                awk '$0!=want{bad=1} END{if(NR!=24 || bad)exit 1}' want^'='^$pair(1) ans &&
+                awk '/^row /{if(NF!=7 || $2!=n++ || $3<23900000 || $3>24100000 || $4<=0 || $5!=cost)bad=1
+                    if($2==0 || $2>=20)print job,i,r,v,substr($0,5)}
+                    END{if(n!=24 || bad)exit 1}' job^'='^$k i^'='^$i r^'='^$r v^'='^$v cost^'='^$pair(2) diag >>results/outer || {tail diag;exit verify}
+            }
+        }
+    }
+}
+wc results/outer

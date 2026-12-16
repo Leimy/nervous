@@ -583,10 +583,11 @@ within the allocated segment. Before enabling either JIT or running
 mk jit-check on ARM64, verify that the
 kernel includes the segflush page-rounding fix (9front commit 4caf6c1b
 or equivalent). An older kernel can panic during code publication.
-On ARM64 with one scheduler the loop and AVL compilers share one
-executable segment, reserved on first use.
-It holds up to 16 loop sites and eight AVL sites in 96 KiB of
-virtual address space.
+On both architectures with one scheduler the loop and AVL compilers
+share an executable segment reserved on first use.
+It holds up to 16 loop sites and eight AVL sites.
+ARM64 reserves 96 KiB of virtual address space.
+AMD64 reserves 388 KiB including the leading page.
 The switches remain independent.
 A site that cannot publish code falls back to the interpreter.
 The last release detaches the segment.
@@ -608,9 +609,13 @@ On ARM64 the same loop switch also enables one direct call to
 a separately compiled child and a return into the generated caller.
 An eligible child can contain inlined checked grid reads.
 The JIT direct line counts committed calls, the grid subset and
-discarded grid attempts. A short grid call can retry after a yield
-at a completed caller iteration. A failed attempt leaves the last
-checkpoint available for ordinary execution.
+discarded grid attempts.
+If a leaf call or the construction of its result runs out of reductions,
+the actor can yield at its last completed caller iteration.
+It retries the unfinished iteration on its next turn.
+The same checkpoint permits a short grid call to retry.
+If no iteration completed, ordinary dispatch allows the actor to
+make progress even when the child needs more than one quantum.
 Set
 .B nervous_nested=0
 to disable only the grid path, or
@@ -624,6 +629,7 @@ AMD64 retains its ordinary frame and inlined call paths.
 A scheduled loop can yield early at a completed iteration and retry
 in native code on its next turn. This can change actor interleaving.
 The JIT slices line counts pauses and successful native resumes.
+A retry that immediately falls back leaves the resume count unchanged.
 Hot register calls can enter a compiled loop directly after the
 executor sets up the frame. A compiled return hands its result to the
 executor, which can run the caller's continuation in generated code.

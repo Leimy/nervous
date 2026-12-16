@@ -1,0 +1,195 @@
+--- lib/jitamd64.c
++++ lib/jitamd64.c
+@@ -238,12 +238,34 @@
+ 	return 1;
+ }
+ 
++/* Loop and AVL sites share one single-scheduler lifetime. Keep one
++ * leading page mapped for older kernels which round a flush down by
++ * an extra page. Pack variable-length code without moving live sites. */
++enum {
++	Codealign = 64,
++	Codeblocks = Maxloopsites + Maxavlsites,
++	Codebytes = Codeblocks * Capacity,
++};
++static uchar *arena;
++static ulong top, live, issued;
++
++static void
++releasecode(void)
++{
++	if(live != 0 || arena == nil)
++		return;
++	if(segdetach(arena) == 0)
++		arena = nil;
++	top = issued = 0;
++}
++
+ static void*
+ build(Code *c, JitOp *ops, int n)
+ {
+ 	int i, end;
+ 	u32int delta;
+ 	uchar *base, *text;
++	ulong span, offset;
+ 
+ 	for(i = BX; i <= R15; i++)
+ 		if(i != SP)
+@@ -265,17 +287,26 @@
+ 		memmove(c->buf+end-4, &delta, 4);
+ 	}
+ 
+-	/* Older 9front kernels can round a flush down by one page.
+-	 * Keep that page inside the segment even on an odd page base. */
+-	base = segattach(SG_CEXEC, "memory", nil, Page+((c->n+Page-1)&~(Page-1)));
+-	if(base == (void*)-1)
++	span = (c->n + Codealign-1) & ~(Codealign-1);
++	if(issued >= Codeblocks || span > Codebytes-top)
+ 		return nil;
+-	text = base+Page;
++	if(arena == nil){
++		base = segattach(SG_CEXEC, "memory", nil, Page+Codebytes);
++		if(base == (void*)-1)
++			return nil;
++		arena = base;
++	}
++	text = arena+Page+top;
+ 	memmove(text, c->buf, c->n);
+-	if(segflush(text, c->n) < 0){
+-		segdetach(base);
++	/* Start on a page boundary even when the block straddles pages. */
++	offset = top & (Page-1);
++	if(segflush(text-offset, offset+c->n) < 0){
++		releasecode();
+ 		return nil;
+ 	}
++	top += span;
++	issued++;
++	live++;
+ 	return text;
+ }
+ 
+@@ -304,5 +335,8 @@
+ void
+ nvjitfree(void *text)
+ {
+-	segdetach((uchar*)text-Page);
+-}
++	if(text == nil || live == 0)
++		return;
++	live--;
++	releasecode();
++}
+--- tests/jit/arena.c
++++ tests/jit/arena.c
+@@ -1,11 +1,17 @@
+-/* ARM64 backend test. Only the backend object redirects the segment calls. */
++/* Backend test. Only the backend object redirects the segment calls. */
+ #include <u.h>
+ #include <libc.h>
+ #include "../../lib/jitcode.h"
+ 
+ enum { Blocks = Maxloopsites + Maxavlsites };
+ static JitOp ops[Maxops];
+-static void *base, *failed;
++static void *base, *failed, *flushend;
++static ulong mapped;
++#ifdef AMD64
++#define Arch "AMD64"
++#else
++#define Arch "ARM64"
++#endif
+ static int failattach, failflush;
+ 
+ void*
+@@ -15,6 +21,7 @@
+ 		sysfatal("second code segment");
+ 	if(failattach)
+ 		return (void*)-1;
++	mapped = size;
+ 	base = segattach(flags, name, addr, size);
+ 	if(base == (void*)-1)
+ 		sysfatal("attach: %r");
+@@ -24,8 +31,15 @@
+ int
+ arenaflush(void *addr, ulong size)
+ {
++	if(base == nil || (uchar*)addr < (uchar*)base || (uchar*)addr+size > (uchar*)base+mapped)
++		sysfatal("flush outside segment");
++#ifdef AMD64
++	if((uchar*)addr < (uchar*)base+4096 || (uintptr)addr%4096)
++		sysfatal("missing leading page or unaligned flush");
++#endif
++	flushend = (uchar*)addr+size;
+ 	if(failflush){
+-		failed = addr;
++		failed = flushend;
+ 		return -1;
+ 	}
+ 	return segflush(addr, size);
+@@ -45,8 +59,12 @@
+ {
+ 	int i;
+ 
+-	for(i=0; i<n; i++)
+-		ops[i].op = Jmove;
++	for(i=0; i<n; i++){
++		ops[i].op = Jliteral;
++		ops[i].a = 1;
++		ops[i].b = 0;
++	}
++	ops[0].a = ops[n-1].a = 0;
+ 	ops[0].op = Jliteral;
+ 	ops[0].b = value;
+ 	ops[n-1].op = Jret;
+@@ -77,12 +95,13 @@
+ 	a = block(3, 2);
+ 	expect(a, 3);
+ 	failflush = 1;
+-	if(block(4, 2) != nil)
++	if(block(4, Maxops) != nil)
+ 		sysfatal("published after failed flush");
+ 	expect(a, 3);
+ 	failflush = 0;
+ 	b = block(5, Maxops);
+-	if(b != failed || (uintptr)b % 64 || (uchar*)b != (uchar*)a+64)
++	if(b == nil || (uintptr)b%64 || (uchar*)b != (uchar*)a+64 ||
++	   failed != flushend)
+ 		sysfatal("did not reuse unpublished space");
+ 	expect(b, 5);
+ 	nvjitfree(a);
+@@ -107,6 +126,6 @@
+ 		if(base != nil)
+ 			sysfatal("arena leak");
+ 	}
+-	print("ok - ARM64 arena: %d full blocks, 8 lifetimes, attach and flush failures, partial release\n", Blocks);
++	print("ok - %s arena: %d full blocks, 8 lifetimes, attach and flush failures, partial release\n", Arch, Blocks);
+ 	exits(nil);
+ }
+--- tests/jit/run.rc
++++ tests/jit/run.rc
+@@ -35,10 +35,20 @@
+ check boxed main 1920 -G
+ check lookup main '${260610, 1042440}'
+ check lookup deep '${''ok, 3999}'
+-if(~ $objtype arm64){
+-	7c -FTVw '-Dsegattach=arenaattach' '-Dsegdetach=arenadetach' '-Dsegflush=arenaflush' -o $work/backend.7 lib/jitarm64.c &&
+-	7c -FTVw -o $work/arena.7 tests/jit/arena.c &&
+-	7l -o $work/arena $work/arena.7 $work/backend.7 &&
++if(~ $objtype arm64 amd64){
++	cc=7c
++	ld=7l
++	o=7
++	flags=()
++	if(~ $objtype amd64){
++		cc=6c
++		ld=6l
++		o=6
++		flags=-DAMD64
++	}
++	$cc -FTVw '-Dsegattach=arenaattach' '-Dsegdetach=arenadetach' '-Dsegflush=arenaflush' -o $work/backend.$o lib/jit$objtype.c &&
++	$cc -FTVw $flags -o $work/arena.$o tests/jit/arena.c &&
++	$ld -o $work/arena $work/arena.$o $work/backend.$o &&
+ 	$work/arena || fail arena-backend
+ 
+ 	# Let each producer publish first. Both must still run past five sites.

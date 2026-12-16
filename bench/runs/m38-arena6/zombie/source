@@ -1,0 +1,8 @@
+7bb4525d91531b49bf55b19cd52fd74b236b1cb0	../integrated.tar
+7d7faa9e8d746d32fdf294254299a5befeffbdde	lib/jitamd64.c
+4830df09f1235bc16bbcf44843c6a63882d7bbee	tests/jit/arena.c
+e30285f4ebb174038590c3160a231e6ee3a6c57f	tests/jit/run.rc
+4162a8fceff1d6b1b34afdf15f0af6065dbb6477	lib/loopjit.c
+67cab92d25b062f8c5d84e2c34ab8cff58955efa	tests/jit/direct.c
+fd0fb5a2b5aa75d48b5815025988ffca88831914	tests/jit/loop.rc
+ed4c40c4da83e88f99a145da7000a7ac897896ea	tests/memory/growthtest.c

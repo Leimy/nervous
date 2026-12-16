@@ -1,0 +1,11 @@
+#!/bin/rc
+rfork e
+mkdir $sysname && cd results || exit path
+p=../$sysname
+for(i in ordinary enabled)tail -3 $i.log >$p/$i.txt
+cp source ref inputs launch jit.log $p/ || exit save
+if(~ $objtype arm64){
+    cp oracle $p/
+    gzip <gaps >$p/gaps.gz || exit gaps
+}
+for(i in real times)gzip <$i >$p/$i.gz || exit pack

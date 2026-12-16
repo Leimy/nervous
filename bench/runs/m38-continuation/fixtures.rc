@@ -1,0 +1,25 @@
+#!/bin/rc
+rfork e
+mkdir saved || exit exists
+cat distance.nv work.inc service.inc >jobs.nv &&
+./ref -c jobs.nv >jobs.nvb &&
+cp jobs.nvb j0 && rc permutations.rc || exit inputs
+cat tree/examples/foggy_forest.nv both.inc >both.nv &&
+./ref -L tree/lib -c both.nv >both.nvb || exit forest
+sha1sum jobs.nvb both.nvb distance.nvb input >>results/inputs
+for(k in through_fair both reverse short medium near fits suffix over long mixed light rare random grouped heavy peer_light peer_rare peer_random peer_heavy){
+    ord=0
+    if(~ $k heavy peer_heavy)ord=(0 1 2 3 4 5 6 7 8)
+    for(i in $ord){
+        args=(-X j$i $k)
+        if(~ $k through_fair)args=(-X calls.nvb $k)
+        if(~ $k both reverse)args=(-I -X both.nvb $k)
+        ./ref -s -p 1 $args <input >a >[2]diag || exit reference
+        if(~ $k both reverse){
+            grep -s '^\$\{327, 1242\}$' a || exit forest
+            echo 1242 >a
+        }
+        echo $k $i `{cat a} `{awk '/^stats: dispatches/{print $5}' diag} >>results/ref
+    }
+}
+wc results/ref

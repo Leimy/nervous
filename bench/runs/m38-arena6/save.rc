@@ -1,0 +1,10 @@
+#!/bin/rc
+rfork e
+mkdir $sysname && cd results || exit directory
+p=../$sysname
+for(f in ordinary enabled){
+    grep -s '^all nervous regression suites passed$' $f.log || exit suite
+    tail -3 $f.log >$p/$f.txt
+}
+cp arch source jit.log base arena inputs real ref $p/ &&
+gzip <times >$p/times.gz || exit save

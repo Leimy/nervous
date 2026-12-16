@@ -1,0 +1,57 @@
+#!/bin/rc
+rfork e
+nervous_direct=()
+nervous_nested=()
+nervous_loopjit=1
+nervous_avljit=1
+nervous_gcstress=0
+nervous_gcoffload=0
+if(! ~ $objtype arm64 amd64 || test -e results/times)exit usage
+echo $objtype >results/arch
+arm=0
+if(~ $objtype arm64)arm=1
+fn job {
+    args=(-X calls.nvb $k)
+    if(~ $k both reverse)args=(-I -X both.nvb $k)
+    if(~ $k loops_first avl_first)args=(-X mixed.nvb $k)
+}
+fn compare {
+    awk 'NR==1{a=$0;next}$0!=a{bad=1}END{if(bad || NR!=expected+1)exit 1}' expected^'='^$1 want.$k ans || exit answer
+}
+jobs=(both reverse through_fair loops_first avl_first)
+sha1sum input both.nvb mixed.nvb calls.nvb >results/inputs
+for(k in $jobs){
+    job
+    ./build0/nervous -p 1 -s $args <input >want.$k >[2]diag || exit ref
+    awk '/^stats: dispatches /{print $5}' diag >cost.$k
+    echo $k `{cat cost.$k} `{cat want.$k} >>results/ref
+    for(v in 0 1){
+        ./real$v -p 1 -s $args <input >ans >[2]diag || exit real
+        compare 1
+        awk '/^stats: (JIT direct|loop JIT|GC |AVL JIT|dispatches )/{print job,v,$0}
+            /^stats: dispatches /{if($5!=r)bad=1;d++}
+            /^stats: JIT direct /{if(!arm && $4)bad=1; if(arm && job=="through_fair" && !$4)bad=1}
+            /^stats: loop JIT /{if($4<=0 || ((job=="both" || job=="reverse") && $4!=((v||arm)?8:5)))bad=1;s++}
+            END{if(bad || d!=1 || s!=1)exit 1}' arm^'='^$arm job^'='^$k v^'='^$v r^'='^`{cat cost.$k} diag >>results/real || exit stats
+    }
+}
+for(i in `{seq 1 16}){
+    order=(0 1)
+    if(~ `{echo $i |awk '{print $1%4}'} 1 2)order=(1 0)
+    for(k in $jobs){
+        job
+        for(v in $order){
+            ./time$v -p 1 -s $args <input >ans >[2]diag || {tail diag;exit worker}
+            compare 24
+            awk '/^worker /{t=$2;m++}
+                /^row /{
+                    if(NF!=17 || $2!=n++ || t<1 || t>$4 || (arm ? ($3<23900000 || $3>24100000) : $3!=1000000000) || $5!=r || $8<1 || (!arm && $15!=0) || $10!=$17)bad=1
+                    print job,i,v,$2,t,$4,$5,$6,$7,$8,$9,$3
+                    t=0
+                }
+                END{if(n!=24 || m!=24 || bad)exit 1}' arm^'='^$arm job^'='^$k i^'='^$i v^'='^$v r^'='^`{cat cost.$k} diag >>results/times || exit counters
+        }
+    }
+    echo completed $i
+}
+wc -l results/times

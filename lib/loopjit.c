@@ -1208,9 +1208,9 @@ directsuffix(NvFunc *f, int pc, LoopSite *site)
 /* Parent fuel is saved before charging the prefix and the call.
  * Return the rollback target for any guard in the caller's suffix. */
 static int
-invokechild(Compiler *c, LoopSite *site, Path *p, LoopSite *child, int grid)
+invokechild(Compiler *c, LoopSite *site, Path *p, LoopSite *child, int grid, int *shortundo)
 {
-	int i, n, undo;
+	int i, n, miss, undo;
 
 	if(grid){
 		emit(c, Jload, 17, 0, Attempts);
@@ -1241,23 +1241,29 @@ invokechild(Compiler *c, LoopSite *site, Path *p, LoopSite *child, int grid)
 	emit(c, Jmove, 0, 19, 0);
 	emit(c, Jload, 30, 0, Savelink);
 	emit(c, Jload, 19, 0, Savebase);
-	/* Only a charged return sets the child marker to one. A short
-	 * grid child may yield at an earlier completed parent backedge. */
+	/* Only a charged return sets the child marker to one. */
 	emit(c, Jload, 17, 0, Child+Regs);
 	emit(c, Jcmpi, 17, 1, 0);
 	n = c->n;
 	branch(c, Eq, Done);
+	/* A short child returns a complemented remainder, greater than
+	 * its grant. Roll the whole uncommitted iteration back to the
+	 * parent header. execute() rejects a yield without progress. */
+	emit(c, Jload, 17, 0, Child);
+	emit(c, Jcmp, 17, 16, 0);
+	miss = c->n;
+	branch(c, Hs, Done);
+	*shortundo = c->n;
+	emit(c, Jload, 16, 0, Savefuel);
 	if(grid){
-		/* A short child can try once on a fresh slice if this pass
-		 * already advanced the parent. Never yield without progress. */
-		emit(c, Jload, 17, 0, Child);
-		emit(c, Jcmp, 17, 16, 0);
-		branch(c, Hs, c->n+5);
-		emit(c, Jload, 16, 0, Savefuel);
+		/* With no committed work, reconstruct the grid match below. */
 		emit(c, Jload, 17, 0, 0);
 		emit(c, Jcmp, 16, 17, 0);
 		branch(c, Lo, ShortGrant);
-	}
+	}else
+		jump(c, ShortGrant);
+	if(miss < Maxops)
+		c->code[miss].d = c->n;
 	undo = c->n;
 	emit(c, Jload, 16, 0, Savefuel);
 	if(grid){
@@ -1292,7 +1298,7 @@ directcall(Compiler *c, LoopSite *site, Path *p, NvInsn *in)
 	LoopSite *child;
 	Path post;
 	JitOp *op;
-	int fn, i, r, first, undo, n, before, need, grid;
+	int fn, i, r, first, undo, shortundo, n, before, need, grid;
 
 	grid = p->pair != 0;
 
@@ -1351,7 +1357,8 @@ directcall(Compiler *c, LoopSite *site, Path *p, NvInsn *in)
 	branch(c, Lo, Done);
 	emit(c, Jstore, 16, 0, Savefuel);
 	charge(c, p->fuel);
-	undo = invokechild(c, site, p, child, grid);
+	shortundo = 0;
+	undo = invokechild(c, site, p, child, grid, &shortundo);
 	memset(&post, 0, sizeof post);
 	post.start = p->start;
 	post.pc = p->pc;
@@ -1375,7 +1382,11 @@ directcall(Compiler *c, LoopSite *site, Path *p, NvInsn *in)
 	n = c->n;
 	for(i = first; i < n; i++){
 		op = c->code+i;
-		if((op->op == Jbranch || op->op == Jjump) && (op->d == Done || op->d == ShortGrant))
+		if(op->op != Jbranch && op->op != Jjump)
+			continue;
+		if(op->d == ShortGrant && !grid)
+			op->d = shortundo;
+		else if(op->d == Done || op->d == ShortGrant)
 			op->d = undo;
 	}
 	if(before == c->backedges)

@@ -35,10 +35,20 @@ check boxed main 1920
 check boxed main 1920 -G
 check lookup main '${260610, 1042440}'
 check lookup deep '${''ok, 3999}'
-if(~ $objtype arm64){
-	7c -FTVw '-Dsegattach=arenaattach' '-Dsegdetach=arenadetach' '-Dsegflush=arenaflush' -o $work/backend.7 lib/jitarm64.c &&
-	7c -FTVw -o $work/arena.7 tests/jit/arena.c &&
-	7l -o $work/arena $work/arena.7 $work/backend.7 &&
+if(~ $objtype arm64 amd64){
+	cc=7c
+	ld=7l
+	o=7
+	flags=()
+	if(~ $objtype amd64){
+		cc=6c
+		ld=6l
+		o=6
+		flags=-DAMD64
+	}
+	$cc -FTVw '-Dsegattach=arenaattach' '-Dsegdetach=arenadetach' '-Dsegflush=arenaflush' -o $work/backend.$o lib/jit$objtype.c &&
+	$cc -FTVw $flags -o $work/arena.$o tests/jit/arena.c &&
+	$ld -o $work/arena $work/arena.$o $work/backend.$o &&
 	$work/arena || fail arena-backend
 
 	# Let each producer publish first. Both must still run past five sites.

@@ -34,7 +34,11 @@ fn compare {
 			if(~ $entry arm_fair && ~ $native 1)
 				grep -s '^stats: JIT matches [1-9][0-9]* call exits, [1-9][0-9]* after another arm' $work/on.stats || fail arms
 			if(~ $entry through_fair){
-				if(~ $native 1)
+				if(~ $native 1 && ~ $objtype arm64 && ! ~ $"nervous_direct 0){
+					grep -s '^stats: JIT direct [1-9]' $work/on.stats || fail leaf
+					awk '/^stats: JIT slices / && $4>0 && $4==$6 {ok=1} END{exit !ok}' $work/on.stats || fail leaf-resume
+				}
+				if not if(~ $native 1)
 					awk '/^stats: JIT frames / && $4>0 && $6>0 && $8>0 {ok=1} END{exit !ok}' $work/on.stats || fail frames
 				if not
 					grep -s '^stats: loop JIT 0 sites,' $work/$mode.stats || fail frame-bypass
@@ -64,6 +68,8 @@ compare call_fair 482400
 compare point_fair 25005000
 compare heap_fair 5000
 compare through_fair 64
+if(~ $objtype arm64)
+	nervous_direct=0 compare through_fair 64
 compare grid_fair 256
 compare arm_fair 256
 compare arm_fair 256 -o 1

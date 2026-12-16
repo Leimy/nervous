@@ -1,0 +1,71 @@
+Warm worker us off/on, paired time saved %, wins/16, sites off/on, links off/on, pause/retry successes on
+through_fair 0 45.469 33.328 26.80 16 3 3 919 996 81 81
+both 0 5508.238 5400.394 1.99 16 8 8 1255 1255 36527 36527
+reverse 0 5669.357 5497.826 2.70 16 8 8 1258 1258 36526 36526
+short 0 22.573 15.484 30.99 16 5 5 477 509 44 44
+medium 0 54.458 30.026 44.38 16 5 5 399 509 132 132
+near 0 193.588 87.890 54.44 16 5 5 78 507 512 512
+fits 0 140.869 140.468 -0.10 8 5 5 314 314 319 319
+suffix 0 229.838 228.635 0.92 13 5 5 0 0 6 6
+over 0 232.718 228.822 1.49 10 6 6 0 0 7 7
+long 0 316.031 316.046 1.06 11 6 6 0 0 8 8
+mixed 0 172.364 169.484 1.76 11 6 5 237 255 261 7
+light 0 159.510 155.744 2.22 12 8 8 0 0 0 0
+rare 0 180.479 175.213 2.62 15 9 9 0 0 0 0
+random 0 293.609 300.202 -1.35 1 8 8 0 0 0 0
+grouped 0 276.604 277.505 -0.48 7 9 9 0 0 0 0
+heavy 0 485.457 493.171 -2.13 1 8 8 0 0 0 0
+heavy 1 483.051 495.171 -2.49 2 8 8 0 0 0 0
+heavy 2 480.478 495.093 -3.17 3 8 8 0 0 0 0
+heavy 3 484.067 496.921 -3.03 2 8 8 0 0 0 0
+heavy 4 481.900 495.035 -2.68 1 8 8 0 0 0 0
+heavy 5 484.509 496.343 -2.32 4 8 8 0 0 0 0
+heavy 6 480.197 494.113 -3.51 3 8 8 0 0 0 0
+heavy 7 486.134 499.233 -2.90 3 8 8 0 0 0 0
+heavy 8 483.280 487.046 -1.61 3 8 8 0 0 0 0
+Heavy median time saved % -2.679
+Peer waits: p95 us off/on, p99 us off/on, rotations off/on
+peer_light 0 1.0 1.0 1.167 1.167 14272 14272
+peer_rare 0 0.917 0.917 1.0 1.042 19712 19712
+peer_random 0 0.542 0.542 0.667 0.667 48896 48896
+peer_heavy 0 0.5 0.5 0.542 0.542 95488 95488
+peer_heavy 1 0.5 0.5 0.542 0.542 95488 95488
+peer_heavy 2 0.5 0.5 0.542 0.542 95488 95488
+peer_heavy 3 0.5 0.5 0.542 0.542 95488 95488
+peer_heavy 4 0.5 0.5 0.542 0.542 95488 95488
+peer_heavy 5 0.5 0.5 0.583 0.542 95488 95488
+peer_heavy 6 0.5 0.5 0.542 0.542 95488 95488
+peer_heavy 7 0.5 0.5 0.542 0.542 95488 95488
+peer_heavy 8 0.5 0.5 0.542 0.542 95488 95488
+busy_short 0 1.625 1.0 3.625 3.583 2432 2560
+busy_mixed 0 0.583 0.417 0.625 0.5 28800 32832
+busy_long 0 0.583 0.583 0.583 0.583 55232 55232
+All peer waits 2061632
+through_fair cold and warm, 16 launches, 23 warm jobs per process
+process medians 226.561990235522 271.9577214284601 paired saving -19.37495640634809 wins 7
+individual medians 226.561990235522 271.9577214284601
+process medians 46.28250456001691 33.74811247254404 paired saving 12.56700070975565 wins 16
+individual medians 45.54156419814722 33.249925187668325
+Launcher timer with original scheduler and loop counters, us and paired time saved %
+first through_fair 0 211.833 213.229 4.095
+first heavy 0 725.124 736.624 -1.854
+first heavy 1 722.165 711.915 -0.78
+first heavy 2 726.499 712.019 -0.142
+first heavy 3 697.769 689.332 0.161
+first heavy 4 732.832 706.436 0.476
+first heavy 5 696.665 713.978 -2.394
+first heavy 6 732.165 730.582 -0.754
+first heavy 7 718.54 707.686 0.237
+first heavy 8 693.978 721.749 -0.464
+first heavy median time saved % -0.464
+warm through_fair 0 45.771 33.531 26.517
+warm heavy 0 473.728 474.806 -0.1
+warm heavy 1 471.541 473.713 -0.488
+warm heavy 2 472.624 474.135 -0.435
+warm heavy 3 470.76 474.89 -0.545
+warm heavy 4 472.218 474.041 -0.424
+warm heavy 5 472.228 473.817 -0.364
+warm heavy 6 473.468 473.129 0.342
+warm heavy 7 474.072 479.556 -0.464
+warm heavy 8 472.26 476.463 -0.419
+warm heavy median time saved % -0.424

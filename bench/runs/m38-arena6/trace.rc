@@ -1,0 +1,21 @@
+#!/bin/rc
+rfork e
+v=$1
+mkdir trace$v && cd trace$v && tar xf ../$2 || exit unpack
+sed '/site->text = nvjitgenerate/a\
+        fprint(2, "site %s pc %d post %d chain %d ops %d %s\\n", f->name, site->pc, site->post, chain!=nil, c->n, site->text==nil?"miss":"ok");' lib/loopjit.c >l.c &&
+cp l.c lib/loopjit.c &&
+sed '/if\(base == \(void\*\)-1\)/i\
+    if(base == (void*)-1) fprint(2, "attach failed %r\\n");
+ /memmove\(text, c->buf/i\
+    fprint(2, "block %d bytes\\n", c->n);' lib/jitamd64.c >j.c &&
+cp j.c lib/jitamd64.c &&
+mk jit >../trbuild$v >[2=1] || {tail ../trbuild$v;exit build}
+nervous_loopjit=1
+nervous_avljit=1
+for(k in both reverse){
+    ./nervous-jit -p 1 -I -s -X ../both.nvb $k <../input >a >[2]diag || exit run
+    echo $k
+    cat a
+    grep '^site |^attach |^block |^stats: (loop JIT|dispatches |GC )' diag
+}

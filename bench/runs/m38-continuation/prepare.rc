@@ -1,0 +1,14 @@
+#!/bin/rc
+rfork e
+nervous_loopjit=0
+nervous_avljit=0
+cp build0/nervous ref &&
+./ref -L tree/lib -c tree/tests/jit/loops.nv >calls.nvb &&
+./ref -c distance.nv >distance.nvb &&
+rc fixtures.rc || exit prepare
+for(k in busy_short busy_mixed busy_long){
+    ./ref -p 1 -s -X j0 $k >a >[2]diag || exit oracle
+    echo $k 0 `{cat a} `{awk '/^stats: dispatches/{print $5}' diag} >>results/ref
+}
+sha1sum calls.nvb j[0-8] >>results/inputs
+tar cf jobs.tar input j[0-8] both.nvb calls.nvb results/ref results/inputs || exit bundle

@@ -21,11 +21,11 @@ The example prints 1920 on stdout. On the supported configuration, stderr includ
 nervous_avljit=1 ./nervous-jit -s -p 1 -X /tmp/boxed.nvb main
 ```
 
-## Shared ARM64 code arena
+## Shared code arena
 
-With one scheduler the loop and AVL compilers share one executable
-segment. Either switch can be enabled alone. To use both on a fixed
-ARM64 kernel, for example, run Hill Climbing on a large grid.
+On ARM64 and AMD64 with one scheduler the loop and AVL compilers
+share one executable segment. Either switch works independently.
+To exercise both, run Hill Climbing on a large grid.
 
 ```rc
 mk jit
@@ -34,11 +34,23 @@ nervous_loopjit=1 nervous_avljit=1 ./nervous-jit -s -p 1 -L lib -I -r examples/h
 
 Check the loop batches and AVL descents in the two statistics lines.
 Small inputs may finish before a site becomes hot. There is no
-additional arena switch. AMD64 retains its per-block allocation.
+additional arena switch.
 
-The first eligible publication reserves 96 KiB of virtual address
-space, enough for 16 loop sites and eight AVL sites at 4 KiB each.
-The backend packs actual code at 64-byte boundaries. It advances
+The first publication reserves virtual address space for up to 16
+loop and eight AVL sites. The reservation depends on the backend.
+
+| Backend | Maximum per block | Leading page | Virtual reservation |
+| --- | ---: | ---: | ---: |
+| ARM64 | 4 KiB | none | 96 KiB |
+| AMD64 | 16 KiB | 4 KiB | 388 KiB |
+
+AMD64 retains a leading page for older kernels and starts each flush
+at the page containing the new block. The flush includes the last byte
+of the block, including when code crosses a page boundary. The
+reservation is an address range. The [Forest measurements on zombie](../../bench/runs/m38-arena6/README.md)
+used 7,488 bytes for eight blocks including alignment.
+
+Each backend packs actual code at 64-byte boundaries. It advances
 the offset and increments the live count only after segflush succeeds.
 A failed request leaves earlier code callable and the new site uses
 the existing fallback. The mapping stays writable, but published code
@@ -202,15 +214,28 @@ The grid target can become available after the caller compiles. Each
 entry rechecks eligibility and space for the ordinary frames. An
 unavailable target uses the existing pre-call checkpoint.
 
-The caller saves its work budget and stages arguments in a private
-snapshot. The grid child receives at most the smaller of the remaining
-grant and 1,000 reductions. Only a successful return and continuation
-publish the new state, charge the work and advance the heap. On a short
-grant the actor may yield at a previously completed parent iteration.
-With no progress, a failed guard, or a failed continuation it can
-reconstruct the match and dispatch the call normally. No raw code
-pointer or partially built object becomes an actor root. The ordinary
-GC, tracing, limit and scheduler guards still apply.
+### Native continuation
+
+The caller saves its budget before staging the arguments. A return
+only becomes visible when the caller also finishes the iteration.
+For a direct leaf call, running out of reductions inside the child or
+while constructing the caller's result cancels that iteration. The
+caller restores its saved budget. If it has completed earlier iterations
+on this turn, the actor can yield at the last committed loop header.
+It rejoins the runnable queue at the usual 1,000-reduction quantum.
+
+On the next turn the actor starts the unfinished iteration again.
+The VM frame holds the roots across a moving collection. No native
+stack or partially constructed result survives the yield. If the
+first iteration cannot finish, ordinary dispatch makes progress.
+Guard failures still take their existing fallback. Checked grid calls
+retain their own match reconstruction and retry path.
+
+Check `stats: JIT slices` for pauses and productive native resumes.
+A retry that falls back immediately only contributes to the pause
+count. This can happen often with children longer than one quantum.
+There is no call history or predictive backoff.
+[Measured effects and controls](../../bench/runs/m38-continuation/README.md)
 
 `mk jit-check` compares leaf and grid calls with the interpreter across
 grant boundaries and moving GC. It also checks frame limits, faults,
@@ -226,7 +251,8 @@ cannot be fully inlined. Try the following from the project root.
 nervous_loopjit=1 ./nervous-jit -p 1 -s -L lib -r tests/jit/loops.nv through_fair
 ```
 
-The answer is 64. The three `stats: JIT frames` counts measure different
+The answer is 64. To force the frame path on ARM64, add
+`nervous_direct=0` before the command. The three `stats: JIT frames` counts measure different
 events. **Entered** counts register-call entries that immediately commit
 native work. **Returned** counts actual return instructions executed by
 a compiled loop, including after a yield. **Continued** counts compiled
@@ -289,7 +315,7 @@ This experimental target neither builds nor installs a kernel. The optional prel
 
 `mk jit-check` compares the stock interpreter and both settings of the optional executable using identical saved bytecode. It checks integer-key hits and misses, boxed keys, forced collections, reduction counts, single-scheduler peer progress during a deep traversal, and fallback with two schedulers. On both backends it requires positive native activity for eligible enabled runs and zero for the controls. The shared AVL leaf in `lib/avljit.c` specializes tuple field offsets after validating the instruction sequence. The original ARM64 sketch is in `walk.s`.
 
-On ARM64 the [arena test](../../tests/jit/arena.c) redirects the
+On both architectures the [arena test](../../tests/jit/arena.c) redirects the
 segment calls in its own backend object. It checks failed attachment,
 first and later flush failures, a cross-page retry, capacity, partial
 release and repeated teardown. The [mixed fixture](../../tests/jit/arena.inc)
