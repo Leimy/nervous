@@ -152,6 +152,7 @@ armstop(NvExec *a, NvExec *b)
 	print("ok - exact grant and moving GC before and after match call\n");
 }
 
+extern void selectorgrants(NvModule*, NvTerm, int);
 extern void directgrants(NvModule*, NvTerm, int);
 
 void
@@ -175,8 +176,10 @@ main(int argc, char **argv)
 	nvheapinit(&h,0);
 	arg=nvtuple(&h,nil,0);
 	nvloopstart(m,1);
-	if(strcmp(argv[2],"slices")==0 || strcmp(argv[2],"direct")==0){
-		if(strcmp(argv[2],"direct")==0)
+	if(strcmp(argv[2],"slices")==0 || strcmp(argv[2],"direct")==0 || strcmp(argv[2],"selector")==0){
+		if(strcmp(argv[2],"selector")==0)
+			selectorgrants(m,arg,strcmp(argv[3],"arm64")==0);
+		else if(strcmp(argv[2],"direct")==0)
 			directgrants(m,arg,strcmp(argv[3],"grid")==0);
 		else
 			slices(m,arg);

@@ -631,6 +631,18 @@ Leave these variables unset for the defaults.
 Neither switch enables the JIT or changes the scheduler quantum.
 AMD64 retains its ordinary frame and inlined call paths.
 .PP
+On ARM64 the loop JIT automatically chooses between eligible direct
+leaf loops and compiled call chains.
+A productive direct loop with a child restart map stays direct.
+When both paths are available, an actor can remember its choices for
+five functions in a 40-byte cache allocated on demand.
+A committed iteration or saved child counts as progress.
+An unsuccessful attempt with fewer than 250 reductions left at entry,
+or an immediate fallback with unchanged fuel, does not count against the loop.
+When at most half the counted attempts make progress, the actor uses
+the chain for 64 calls before trying direct execution again.
+Failure to allocate this optional cache also uses the chain.
+.PP
 On ARM64, to save a direct leaf call that cannot finish the first
 iteration of a batch, run with one scheduler and both switches:
 .EX

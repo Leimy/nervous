@@ -1294,6 +1294,8 @@ nvschedmemory(NvScheduler *s, NvMemstats *m)
 		}
 		m->nexec++;
 		m->execbytes += sizeof *e;
+		if(e->loopcache)
+			m->execbytes += NvLoopSlots*sizeof *e->loopcache;
 		m->stackbytes += (uvlong)e->nstack*sizeof(NvTerm);
 		m->stackused += (uvlong)e->sp*sizeof(NvTerm);
 		c = e->heap.cur;

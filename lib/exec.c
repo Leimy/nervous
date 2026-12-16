@@ -1969,6 +1969,8 @@ void
 nvexecfree(NvExec *e)
 {
 	if(e == nil) return;
+	if(e->loopcache != nil)
+		free(e->loopcache);
 	free(e->stack);
 	nvheapfree(&e->heap);
 	if(e->result != nil) nvfragfree(e->result);

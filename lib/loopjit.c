@@ -16,6 +16,7 @@
  */
 enum {
 	Hot = 64,
+	MinTrial = 250, /* one quarter of the launcher quantum */
 	Minprefix = 8, /* avoid a round trip for a few guards and moves */
 	Regs = JitRegs,
 	AtomRegs = 32,
@@ -34,6 +35,7 @@ struct LoopSite {
 	LoopSite *helper; /* resolved only for the lifetime of this module */
 	int entry; /* cached recur index + 1, -1 if unavailable */
 	int unpack; /* zero unknown, -1 ineligible, otherwise tuple arity */
+	uchar tried, useful; /* scheduled direct edge before chain promotion */
 	int post; /* nonzero for a continuation starting after callregs */
 	void *text;
 };
@@ -42,6 +44,7 @@ struct CallSite {
 	LoopSite loops[JitDepth];
 	NvJitFrame map[JitDepth];
 	int depth, words;
+	uchar adaptive;
 };
 struct Path {
 	int pc, fuel, branch;
@@ -1896,6 +1899,112 @@ parkchild(LoopSite *site, NvExec *e, NvFunc *f, NvTerm *r, NvTerm *snap, int *re
 	savedchild++;
 }
 
+/* History is private to this executor and its immutable module.
+ * Only a fresh call can reorder entries or request storage. */
+typedef NvLoopHint Hint;
+
+#ifdef NVJITTEST
+static int failhint;
+#endif
+
+static Hint*
+findhint(NvExec *e, int fn, int enter)
+{
+	Hint *h, tmp;
+	int i;
+
+	h = e->loopcache;
+	if(h == nil){
+		if(!enter)
+			return nil;
+		if(e->loopretry){
+			e->loopretry--;
+			return nil;
+		}
+#ifdef NVJITTEST
+		if(!failhint)
+#endif
+			h = mallocz(NvLoopSlots*sizeof *h, 1);
+		if(h == nil){
+			/* Try again after 1, 2, 4, 8, then every 16 calls. */
+			e->loopretry = (1 << e->loopshift) - 1;
+			if(e->loopshift < 4)
+				e->loopshift++;
+			return nil;
+		}
+		e->loopshift = 0;
+		e->loopcache = h;
+	}
+	if(h[0].key == fn+1)
+		return h;
+	for(i = 1; i < NvLoopSlots; i++)
+		if(h[i].key == fn+1)
+			break;
+	if(!enter)
+		return i == NvLoopSlots ? nil : h+i;
+	if(i < NvLoopSlots)
+		tmp = h[i];
+	else{
+		i--;
+		memset(&tmp, 0, sizeof tmp);
+		tmp.key = fn+1;
+		tmp.prefer = 1;
+	}
+	for(; i > 0; i--)
+		h[i] = h[i-1];
+	h[0] = tmp;
+	return h;
+}
+
+static void
+observe(NvExec *e, int fn, int progress, uvlong budget, int unchanged)
+{
+	Hint *h;
+
+	/* A late commit is useful. A short miss or an immediate fallback
+	 * (e.g. no heap room for the suffix) says little about cost. */
+	if(!progress && (unchanged || budget < MinTrial))
+		return;
+	h = findhint(e, fn, 0);
+	if(h && h->trials < Hot){
+		h->trials++;
+		if(progress)
+			h->useful++;
+	}
+}
+
+static int
+preferred(NvExec *e, int fn)
+{
+	Hint *h;
+
+	h = findhint(e, fn, 0);
+	return h && h->prefer;
+}
+
+/* A new actor tries the existing direct loop once. A failed allocation
+ * uses the compiled chain for this call. Sample again after Hot chain calls. */
+static int
+selectloop(NvExec *e, int fn)
+{
+	Hint *h;
+
+	h = findhint(e, fn, 1);
+	if(h == nil)
+		return 0;
+	if(h->delay){
+		if(--h->delay)
+			return 0;
+		h->prefer = 1;
+	}else if(h->trials){
+		h->prefer = 2*h->useful > h->trials;
+		if(!h->prefer)
+			h->delay = Hot;
+		h->trials = h->useful = 0;
+	}
+	return h->prefer;
+}
+
 static uvlong
 execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 	uvlong budget, int *resume, int canreturn)
@@ -1955,6 +2064,16 @@ execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 	 * cheap header-only yield. Park only an otherwise empty grant. */
 	park = site->suspendpc && snapshot[Attempts] && e->sched != nil &&
 		r[0] == NvNil && snapshot[Commits] == 0;
+	if(site->linked && e->sched && !site->helper && calls){
+		if(calls[f-module->func].adaptive)
+			observe(e, f-module->func, snapshot[Commits] || park,
+				budget, left == snapshot[0]);
+		else if(calls[f-module->func].loops[0].hits < Hot){
+			site->tried = 1;
+			if(snapshot[Commits] || park)
+				site->useful = 1;
+		}
+	}
 	if(park)
 		left = snapshot[Child+Regs] == 1 ? ~snapshot[Helper] : snapshot[Helper];
 	shortgrant = left > snapshot[0];
@@ -2167,6 +2286,22 @@ nvloopafter(NvExec *e, NvFunc *f, NvTerm *r, int pc, int dst, uvlong budget, int
 	return cost;
 }
 
+/* The chain stops before the caller's constructor. A matching direct
+ * loop can commit that allocation. With a working child restart map
+ * it can also keep the work of an unfinished child. Otherwise compare
+ * the two paths at function entries, never inside a native batch. */
+static int
+keepdirect(CallSite *chain, LoopSite *loop, int arity)
+{
+	if(!loop->text || !loop->linked || loop->helper ||
+	   loop->pc != arity+1 || loop->keep != arity || !loop->tried)
+		return 0;
+	if(loop->suspendpc && loop->useful)
+		return 1;
+	chain->adaptive = 1;
+	return 0;
+}
+
 /* Bound expansion to a linear chain of distinct verified register calls.
  * Every header must be the normal callregs entry (no skipped prelude). */
 static void
@@ -2235,6 +2370,8 @@ nvloopready(NvExec *e, NvFunc *f, NvInsn *in)
 
 	if(calls == nil || e->module != module || e->nframe <= 1)
 		return 0;
+	if(calls[f-module->func].adaptive && preferred(e, f-module->func))
+		return 0;
 	site = calls[f-module->func].loops;
 	return site->text != nil && in->a == site->pc && in->b == site->keep;
 }
@@ -2258,7 +2395,9 @@ nvloopcall(NvExec *e, NvInsn *in, NvTerm *args, uvlong budget, NvJitCall *state)
 	chain = &calls[fn];
 	site = chain->loops;
 	if(site->text == nil){
-		if(site->hits >= Hot || ++site->hits < Hot || !trycompile())
+		if(site->hits >= Hot || ++site->hits < Hot)
+			return 0;
+		if(keepdirect(chain, sites+fn, arity) || !trycompile())
 			return 0;
 		compilecall(chain, fn, arity);
 		if(site->text == nil)
@@ -2272,6 +2411,8 @@ nvloopcall(NvExec *e, NvInsn *in, NvTerm *args, uvlong budget, NvJitCall *state)
 	for(i = site->binary; !site->tagged && i < arity; i++)
 		if((args[i]&NvTagmask) != NvTagint)
 			return 0;
+	if(chain->adaptive && !live && e->sched && selectloop(e, fn))
+		return 0;
 	state->map = chain->map;
 	memmove(state->r[0]+1, args, arity*sizeof *args);
 	state->r[0][0] = (budget+1)*NvWorkunit - 1 - e->work.count;

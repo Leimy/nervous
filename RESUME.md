@@ -4,7 +4,7 @@ The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M35 covers the 
 
 ## Last acceptance
 
-- **M38 complete.** [Irregular calls on limb](bench/runs/m38-irregular-child/README.md) passed answer, accounting, GC and peer checks. Leave child resumption opt-in. The heavy shuffled workload gained 34.34% throughput over 24 jobs, but its last four jobs used a compiled chain with zero child saves.
+- **M39 complete.** Limb and zombie passed both full suites and `mk jit-check`. The ARM64 loop JIT now selects between native paths per actor. Leave child saving opt-in. Check `tests/jit/selector.nv` with `small` and `large` and expect 489216 and 27482112. The selector grant checks should report caches on limb and zero on zombie. [Usage](tools/jit/README.md#adaptive-path-selection) · [Two-host replay](bench/runs/m39-integrated/README.md)
 
 - **M38 resumable children.** The ordinary and JIT-enabled suites and `mk jit-check` passed on both hosts. On limb use [the two switches](tools/jit/README.md#resumable-child-calls) and check for 616 first-iteration grants and a reply from `child_fair`. Zombie should report zero child saves. [Measurements and rerun commands](bench/runs/m38-child/README.md)
 
@@ -48,8 +48,8 @@ For the full ordinary suite run `mk tests && rc tests/run.rc`. For a runtime cha
 
 ## Open work
 
-[M39 native path selection](milestones/39-native-path-selection.md) is underway. The [scratch selector on limb](bench/runs/m39-choice/README.md) reduced the warm heavy job from 483.10 to 355.85 us with child resumption on. [Two actors](bench/runs/m39-actors/README.md) lost 28% and 30% throughput sharing selection history with resumption off. The [bounded cache](bench/runs/m39-cache/README.md) recovered most of that loss on limb. The [five-entry prototype](bench/runs/m39-thrash/README.md) recovered 24% throughput on rotating long calls and limits failed allocation retries. The [arena experiment](bench/runs/m39-capacity/README.md) filled all 16 loop sites at 7,680 bytes. With [byte-based admission](bench/runs/m39-admit/README.md), the late loop gained 6.65x on limb. The [AMD64 replay](bench/runs/m39-admit/amd64/README.md) passed both suites and JIT checks on zombie. Next measure selector overhead on unrelated loops. Keep the runtime defaults unchanged.
+Refresh the Erlang comparison with matching cold and warm timing boundaries. The JIT remains single-scheduler. Any multicore design needs to address publication, actor migration and code lifetime. [M39 scope](milestones/39-native-path-selection.md)
 
-Investigate the [M37](milestones/37-native-function-calls.md) AMD64 cold slowdown of roughly 1% on Forest and 0.6% on mixed spans. Consider limiting repeated speculation on long helpers before widening eligibility.
+Investigate the [small AMD64 fallback regressions](bench/runs/m39-integrated/README.md#amd64-fallback) first. The timed builds performed zero direct calls, so isolate shared executor and code layout costs. Also investigate the [M37](milestones/37-native-function-calls.md) AMD64 cold slowdown of roughly 1% on Forest and 0.6% on mixed spans. Consider limiting repeated speculation on long helpers before widening eligibility.
 
 Direct TCP node sessions assume trusted peers. Use the M33 SSH endpoint for authenticated connections. Forwarding arbitrary PIDs, idle admission and sender assistance remain open. [Distribution](docs/distribution.md) · [Tasks](STATUS.md#task-ledger) · [Performance work](bench/README.md#current-performance-work)

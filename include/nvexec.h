@@ -84,6 +84,13 @@ enum {
 
 #define NvNoframe (~0UL)
 
+enum { NvLoopSlots = 5 };
+typedef struct NvLoopHint NvLoopHint;
+struct NvLoopHint {
+	int key; /* function index plus one, zero is unused */
+	uchar trials, useful, prefer, delay;
+};
+
 struct NvExec {
 	NvModule *module;
 	NvHeap heap;		/* D063: the process heap; freed whole by nvexecfree */
@@ -122,7 +129,8 @@ struct NvExec {
 	 * Negative is the negated return PC after a direct call. Consume
 	 * once on redispatch. PC and all roots stay in ordinary frames. */
 	int loopresume;
-	int branchpending; /* second reduction of a successful ordering branch at a quantum boundary */
+	uchar loopretry, loopshift; /* optional allocation cooldown, in adaptive entries */
+	uchar branchpending; /* second reduction of a successful ordering branch at a quantum boundary */
 	/*
 	 * D076: binary pattern-match state. binsubj is the register index of
 	 * the subject binary (set by bintestbinary, -1 otherwise); binpos is
@@ -135,8 +143,8 @@ struct NvExec {
 	 * unused until the next bintestbinary.
 	 */
 	int binsubj;
-	uvlong binpos;
 	int gcstress;
+	uvlong binpos;
 	int gcpending;
 	int gcretry;		/* 0 fresh, 1 collected, 2 limit, 3 allocation failure */
 	uvlong gcneed;		/* additional charge; also conservative space allowance */
@@ -179,6 +187,7 @@ struct NvExec {
 	NvWork work;
 	NvTerm faultreason; /* D091: immediate atom after NvFault */
 	char fault[128];
+	NvLoopHint *loopcache; /* private optional JIT hints, no managed terms */
 };
 
 /*

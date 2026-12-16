@@ -228,6 +228,45 @@ The grid target can become available after the caller compiles. Each
 entry rechecks eligibility and space for the ordinary frames. An
 unavailable target uses the existing pre-call checkpoint.
 
+### Adaptive path selection
+
+The ARM64 loop JIT selects a native path automatically when a direct
+leaf loop and a compiled call chain share the same verified entry.
+A direct loop can finish a caller's allocation with the child result.
+A chain can avoid replaying a long helper. The first choice is made
+during warmup. A direct loop with a child restart map and demonstrated
+progress stays direct. Otherwise the JIT can publish a chain too,
+subject to the usual arena and compilation budgets.
+
+At the next eligible call each actor starts with the direct loop.
+A committed iteration or a saved child counts as progress, even near
+the end of a turn. A miss counts only with at least 250 reductions
+left at entry and a return other than an immediate unchanged-fuel
+fallback. This avoids penalizing a call that had too little time or
+could not reserve heap space for its result. When at most half of the
+counted attempts made progress, the next 64 calls use the chain
+before another direct trial. No observations means no change.
+
+The actor keeps up to five recently called functions in 40 bytes
+allocated on first use. Entries hold indices and counters only.
+A resume can consult history without allocating or evicting another
+function. On allocation failure the chain still works. Retries are
+spaced by 1, 2, 4, 8 and then 16 eligible calls. The executor frees
+the cache at teardown and includes its payload in memory snapshots.
+
+The selector has no separate switch. It requires direct calls,
+one scheduler and the opt-in ARM64 loop JIT. AMD64 keeps compiled
+frames. Child saving still requires `nervous_child=1`. Inspect
+`stats: JIT direct`, `stats: JIT calls` and `stats: JIT child`
+together. The totals include warmup.
+
+```rc
+nervous_loopjit=1 ./nervous-jit -p 1 -s -r tests/jit/selector.nv small
+nervous_loopjit=1 ./nervous-jit -p 1 -s -r tests/jit/selector.nv large
+```
+
+Expect 489216 and 27482112. [M39 measurements on both hosts](../../bench/runs/m39-integrated/README.md)
+
 ### Native continuation
 
 By default the caller saves its budget before staging the arguments. A return
@@ -248,7 +287,7 @@ retain their own match reconstruction and retry path.
 Check `stats: JIT slices` for pauses and productive native resumes.
 A retry that falls back immediately only contributes to the pause
 count. This can happen often with children longer than one quantum.
-There is no call history or predictive backoff.
+The continuation itself uses no predictor. [Selection history](#adaptive-path-selection) applies to eligible calls into competing paths.
 [Measured effects and controls](../../bench/runs/m38-continuation/README.md)
 
 ### Resumable child calls
@@ -287,11 +326,10 @@ schedulers, tracing, GC stress and explicit heap limits bypass child
 saving. AMD64 retains its existing frame path even when requested.
 Neither the 1,000-reduction quantum nor per-actor storage changes.
 
-A hot call chain can replace a direct loop. Watch the child counters
-through warmup before enabling this for a service. On limb the heavy
-irregular search saved about 798 children per early job and none
-after the chain took over. [Irregular calls and default decision](../../bench/runs/m38-irregular-child/README.md)
-and [fixed-length results](../../bench/runs/m38-child/README.md).
+In M38, a hot chain could replace a useful resumable loop during warmup.
+[M39](#adaptive-path-selection) retains that loop once it has made
+progress. Measure the workload before enabling child saving for a service.
+[Fixed-length results](../../bench/runs/m38-child/README.md)
 
 `mk jit-check` compares leaf and grid calls with the interpreter across
 grant boundaries and moving GC. It also checks frame limits, faults,

@@ -1,0 +1,35 @@
+#!/bin/rc
+# Run in the isolated build directory after both suites.
+rfork e
+grep -s '^suites-ok' saved/checks || exit missing-checks
+if(~ $objtype amd64){
+    # Keep nsec for elapsed times. Group peer waits in 50 ns buckets.
+    sed 's/modes=time/modes=(time peer)/' instrument.rc >clocks.rc &&
+    sed 's/dt = now-stamp;/dt = (now-stamp)\/50;/' gaps.inc >bucket.inc &&
+    cp bucket.inc gaps.inc || exit clock
+}
+if not cp instrument.rc clocks.rc
+rc clocks.rc base code.tar && rc clocks.rc current integrated.tar &&
+cp buildbase/nervous ref &&
+sha1sum *.bc mask.mixed input >saved/inputs || exit prep
+nervous_avljit=1
+nervous_loopjit=1
+nervous_direct=1
+nervous_gcoffload=0
+nervous_gcstress=0
+for(nervous_child in 0 1){
+    for(job in small large){
+        ./realcurrent -s -p 1 -X panel.bc $job >ans >[2]diag || exit sample
+        echo $nervous_child $job `{cat ans} >>saved/activity
+        grep '^stats: (JIT direct|JIT calls|JIT admission|JIT child|dispatches|GC) ' diag >>saved/activity || exit log
+        if(~ $objtype amd64 && grep -s '^stats: JIT direct [1-9]' diag)exit unexpected-link
+    }
+}
+rc series.rc samples 12 && gzip <samples >saved/runs.gz &&
+rc waits.rc >saved/waits || exit series
+echo bench-ok
+if(~ $objtype amd64){
+    sed 's/for\(job in light .*/for(job in through_fair small panel_short panel_long heavy echo_only peer_large peer_panel_long){/' series.rc >repeat.rc &&
+    rc repeat.rc repeat 24 && gzip <repeat >saved/repeat.gz || exit repeat
+}
+echo measured

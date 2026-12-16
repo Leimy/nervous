@@ -1,0 +1,17 @@
+#!/bin/rc
+rfork e
+# Compile each module once on limb using the unmodified compiler.
+mkdir fixtures && cd fixtures && tar xf ../code.tar && mk nervous >../fixtures.log >[2=1] && cd .. || exit compiler
+cat distance.nv work.inc service.inc >jobs.nv &&
+./fixtures/nervous -c jobs.nv >jobs.bc &&
+./fixtures/nervous -L fixtures/lib -c fixtures/tests/jit/loops.nv >loops.bc &&
+./fixtures/nervous -L fixtures/lib -c fixtures/examples/foggy_forest.nv >forest.bc &&
+./fixtures/nervous -L fixtures/lib -c spans.nv >spans.bc && rc masks.rc &&
+./fixtures/nervous -c panel.nv >panel.bc &&
+./fixtures/nervous -c meters.nv >meters.bc || exit fixture
+for(n in 48 80){
+    sed 's/readings\(12,/readings('^$n^',/;s/together\(12\)/together('^$n^')/' panel.nv >meter$n.nv &&
+    ./fixtures/nervous -c meter$n.nv >meter$n.bc || exit compile
+}
+tar cf timing.tar *.bc mask.mixed input gaps.inc instrument.rc timer.patch measure.rc series.rc waits.rc &&
+gzip <timing.tar >timing.gz || exit pack

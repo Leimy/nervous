@@ -1,0 +1,35 @@
+#!/bin/rc
+rfork e
+nervous_loopjit=()
+nervous_avljit=()
+nervous_direct=()
+nervous_nested=()
+nervous_child=()
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+fn fail {
+    echo failed $sysname $1
+    tail -12 ../$1
+    exit failed
+}
+if(! test -d tree){
+    mkdir tree && @{cd tree && tar xf ../integrated.tar} || exit extract
+}
+cd tree || exit dir
+sha1sum include/nvexec.h lib/^(exec.c sched.c loopjit.c) tests/jit/^(grants.c loop.rc selector.c selector.nv) >../saved/source || exit hash
+if(! test -e ../jit.log){
+    mk tests >../testbuild.log >[2=1] || fail testbuild.log
+    mk jit-check >../jit.log >[2=1] || fail jit.log
+}
+echo $sysname $objtype >../saved/checks
+grep '^ok - selector |^ok - loop JIT child_fair|^arena:|^ok - .*arena' ../jit.log >>../saved/checks || exit checks
+echo jit-ok >>../saved/checks
+rc tests/run.rc >../ordinary.log >[2=1] || fail ordinary.log
+grep '^all nervous regression suites passed' ../ordinary.log >>../saved/checks || fail ordinary.log
+cp nervous ../stock && cp nervous-jit nervous || exit copy
+nervous_loopjit=1 nervous_avljit=1 rc tests/run.rc >../enabled.log >[2=1] || fail enabled.log
+grep '^all nervous regression suites passed' ../enabled.log >>../saved/checks || fail enabled.log
+mv ../stock nervous || exit restore
+echo suites-ok >>../saved/checks
+cat ../saved/checks

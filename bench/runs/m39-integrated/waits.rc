@@ -1,0 +1,29 @@
+#!/bin/rc
+# Separate build to account for empty receives on actor workloads.
+rfork e
+nervous_loopjit=1
+nervous_avljit=1
+nervous_direct=1
+nervous_nested=1
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+for(v in A B){
+    mkdir wait$v && cd wait$v && tar xf ../code.tar || exit unpack
+    if(~ $v B){tar xf ../integrated.tar || exit overlay}
+    sed '/^.*case Orecvwait:$/a\
+#ifdef NVAVLJIT\
+        { extern int nwaits; nwaits++; }\
+#endif' lib/exec.c >wait.c &&
+    cp wait.c lib/exec.c &&
+    sed '/^static int published/i\
+int nwaits;
+ /linkedruns = nestedruns = retries = 0;/a\
+    fprint(2,"waits %d\\n",nwaits); nwaits=0;' lib/loopjit.c >counter.c &&
+    cp counter.c lib/loopjit.c &&
+    mk jit >../wait$v.log >[2=1] && cd .. || exit build
+    for(job in combined echo_only) for(nervous_child in 0 1){
+        ./wait$v/nervous-jit -p 1 -s -X jobs.bc $job >ans >[2]diag || exit run
+        awk -v 'j='$job -v 'v='$v -v 'c='$nervous_child '/^waits /{w=$2} /^stats: dispatches /{print j,v,c,$5,w,$5-3*w}' diag
+    }
+}

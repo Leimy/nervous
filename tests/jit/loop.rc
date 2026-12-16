@@ -128,9 +128,18 @@ $CC -FTVw -Iinclude -o $work/grants.$O tests/jit/grants.c &&
 $CC -FTVw -DNVAVLJIT -o $work/exec.$O lib/exec.c &&
 $CC -FTVw -o $work/avl.$O lib/avljit.c &&
 $CC -FTVw -o $work/arch.$O lib/jit$objtype.c &&
-$CC -FTVw -DNVJITTEST -o $work/loop.$O lib/loopjit.c &&
+$CC -FTVw -Ilib -Iinclude -DNVJITTEST -o $work/loop.$O tests/jit/selector.c &&
 $CC -FTVw -Iinclude -o $work/direct.$O tests/jit/direct.c &&
 $LD -o $work/grants $work/^(grants direct exec avl loop arch)^.$O lib/^(bcread bytecode gc value verify vm)^.$O || fail oracle-build
+./nervous -c tests/jit/selector.nv >$work/select.nvb || fail selector-compile
+image=$work/select.nvb
+compare small 489216
+compare large 27482112
+nervous_direct=0 compare small 489216
+for(mode in 0 1){
+	nervous_child=$mode nervous_loopjit=1 $work/grants $image selector $objtype || fail selector $mode
+}
+image=$work/sonar.nvb
 nervous_loopjit=1 $work/grants $work/loops.nvb slices done >[2]$work/grants.stats || fail slices
 grep -s '^stats: JIT slices .* [1-9][0-9]* resumed' $work/grants.stats || fail no-resume
 for(entry in swap_probe product_probe scan_probe boundary widen bad_index nested nested_fault nested_rows tagged allocate singleton broken_tail bad_field binary_slot wide_probe grid_probe grid_column grid_short choice_probe choice_boxed choice_fault through_call through_tail through_fault grid_arms grid_other grid_truncated){

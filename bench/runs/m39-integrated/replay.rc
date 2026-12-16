@@ -1,0 +1,36 @@
+#!/bin/rc
+# From limb, build here or on an authenticated AMD64 CPU server.
+rfork e
+if(! ~ $#* 1 2 || ! ~ $objtype arm64)exit usage
+echo $1 | grep -s '^/tmp/nervous-[a-zA-Z0-9_\-]+$' || exit usage
+d=$1
+rev=694d3f19dedf03ee1b06987682522c1b29f1417e
+b=bench/runs
+if(! test -d .git/fs/object/$rev/tree)git/fs
+mkdir $d && mkdir $d/saved $d/current &&
+@{cd .git/fs/object/$rev/tree && tar cf $d/code.tar cmd lib tools include mkfile tests examples queue man bench/*.nv} &&
+files=(include/nvexec.h lib/^(exec.c sched.c loopjit.c) tests/jit/^(grants.c loop.rc selector.c selector.nv)) &&
+sha1sum $files >$d/source && tar cf $d/change.tar $files &&
+@{cd $d/current && tar xf ../code.tar && tar xf ../change.tar &&
+    tar cf ../integrated.tar cmd lib tools include mkfile tests examples queue man bench/*.nv} &&
+cp $b/m38-child/instrument.rc $b/m37-direct/timer.patch $b/m38-irregular/^(gaps.inc work.inc service.inc) $b/m38-distance/distance.nv $b/m37-spans/^(spans.nv masks.rc) input $d/ &&
+cp $b/m39-integrated/*.rc $b/m39-integrated/*.nv $d/ &&
+cd $d && rc fixtures.rc || exit stage
+if(~ $#* 1){
+    rc suites.rc && cmp saved/source source && rc measure.rc || exit local
+}
+if not {
+    host=$2
+    tar cf guest.tar integrated.tar code.tar suites.rc timing.gz &&
+    gzip <guest.tar >guest.gz && cd /tmp || exit payload
+    rcpu -h $host -c 'd='^$d^'
+        if(! ~ $objtype amd64)exit architecture
+        mkdir $d && cd $d && mkdir saved &&
+        cp /mnt/term^$d/guest.gz . && gunzip <guest.gz >guest.tar &&
+        tar xf guest.tar && gunzip <timing.gz >timing.tar &&
+        tar xf timing.tar && rc suites.rc &&
+        cmp saved/source /mnt/term^$d/source && rc measure.rc &&
+        cp saved/* /mnt/term^$d/saved/ || exit remote' || exit remote
+    cmp $d/source $d/saved/source || exit overlay
+}
+echo results in $d/saved

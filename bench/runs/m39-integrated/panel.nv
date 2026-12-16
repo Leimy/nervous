@@ -1,0 +1,83 @@
+// Summarize four channels using five independent reports on the same samples.
+fn readings(0, xs) { xs }
+fn readings(i, xs) { readings(i - 1, [${i % 4, i * 7} | xs]) }
+fn digest([], sum) { sum }
+fn digest([${n, value} | rest], sum) { digest(rest, sum + n * value) }
+
+fn count([], _, acc) { acc }
+fn count([${key, reading} | xs], channel, acc) {
+    if key == channel { count(xs, channel, acc + (1)) }
+    else { count(xs, channel, acc) }
+}
+fn count_all(0, _, out) { out }
+fn count_all(n, xs, out) {
+    value = count(xs, n - 1, 0);
+    count_all(n - 1, xs, [${n, value} | out])
+}
+
+fn sum([], _, acc) { acc }
+fn sum([${key, reading} | xs], channel, acc) {
+    if key == channel { sum(xs, channel, acc + (reading)) }
+    else { sum(xs, channel, acc) }
+}
+fn sum_all(0, _, out) { out }
+fn sum_all(n, xs, out) {
+    value = sum(xs, n - 1, 0);
+    sum_all(n - 1, xs, [${n, value} | out])
+}
+
+fn squares([], _, acc) { acc }
+fn squares([${key, reading} | xs], channel, acc) {
+    if key == channel { squares(xs, channel, acc + (reading * reading)) }
+    else { squares(xs, channel, acc) }
+}
+fn squares_all(0, _, out) { out }
+fn squares_all(n, xs, out) {
+    value = squares(xs, n - 1, 0);
+    squares_all(n - 1, xs, [${n, value} | out])
+}
+
+fn high([], _, acc) { acc }
+fn high([${key, reading} | xs], channel, acc) {
+    if key == channel { high(xs, channel, acc + (if reading > 420 { 1 } else { 0 })) }
+    else { high(xs, channel, acc) }
+}
+fn high_all(0, _, out) { out }
+fn high_all(n, xs, out) {
+    value = high(xs, n - 1, 0);
+    high_all(n - 1, xs, [${n, value} | out])
+}
+
+fn low([], _, acc) { acc }
+fn low([${key, reading} | xs], channel, acc) {
+    if key == channel { low(xs, channel, acc + (if reading < 100 { 1 } else { 0 })) }
+    else { low(xs, channel, acc) }
+}
+fn low_all(0, _, out) { out }
+fn low_all(n, xs, out) {
+    value = low(xs, n - 1, 0);
+    low_all(n - 1, xs, [${n, value} | out])
+}
+
+fn process(0, _, sum) { sum }
+fn process(k, xs, sum) {
+    a = digest(count_all(4, xs, []), sum);
+    b = digest(sum_all(4, xs, []), a);
+    c = digest(squares_all(4, xs, []), b);
+    d = digest(high_all(4, xs, []), c);
+    e = digest(low_all(4, xs, []), d);
+    process(k - 1, xs, e)
+}
+fn spin(0, sum) { sum }
+fn spin(i, sum) { spin(i - 1, sum + 1) }
+fn busy() { receive { p => p ! spin(600000, 0) } }
+fn together(size) {
+    peer = spawn busy();
+    peer ! self;
+    ans = process(72, readings(size, []), 0);
+    receive { 600000 => ans }
+}
+fn small() { process(72, readings(12, []), 0) }
+fn large() { process(72, readings(96, []), 0) }
+fn peer_small() { together(12) }
+fn peer_large() { together(96) }

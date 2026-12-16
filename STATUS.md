@@ -2,7 +2,7 @@
 
 ## Current position
 
-[M39 native path selection](milestones/39-native-path-selection.md) is in progress. On limb the [same-executable comparison](bench/runs/m39-choice/README.md) recovered the direct loop's advantage on heavy searches with child resumption enabled. The selector is experimental and lives under benchmarks.
+[M39 native path selection](milestones/39-native-path-selection.md) is complete. ARM64 actors can select the direct loop or compiled chain using five optional history entries. Both hosts passed the ordinary and JIT-enabled suites and JIT checks. AMD64 keeps its frame path. [Two-host comparison](bench/runs/m39-integrated/README.md)
 
 M38 is complete. [Resumable native children](milestones/38-native-execution.md#resumable-child-calls) are opt-in on ARM64. Both machines passed ordinary and JIT-enabled suites and JIT checks. [Curve, peer and AMD64 measurements](bench/runs/m38-child/README.md)
 
@@ -65,12 +65,17 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 | 32 Immutable proper lists | complete | M31 | [Source, bytecode, local actor and two-host validation](milestones/32-lists.md) |
 | 33 Authenticated node streams | complete | M25, M27 | [Hybrid SSH, peer identity and persistent listener deployment](milestones/33-authenticated-streams.md) |
 | 34 Local service restart | complete | Guarded service ownership | [Automatic recovery and bounded startup failures](milestones/34-local-service-restart.md) |
+| 35 Experimental loop JIT | complete | M34 | [Single-scheduler backends](milestones/35-arm64-loop-jit.md) |
+| 36 Native allocation | complete | M35 | [Constructors and bulk input](milestones/36-native-allocation.md) |
+| 37 Native function calls | complete | M36 | [Direct leaf and checked-grid calls](milestones/37-native-function-calls.md) |
+| 38 Native execution | complete | M37 | [Collector, shared arenas and resumable calls](milestones/38-native-execution.md) |
+| 39 Native path selection | complete | M38 | [Byte admission, per-actor selection and two-host validation](milestones/39-native-path-selection.md) |
 
 ## Task ledger
 
 | Task | Milestone / role | State | Dependencies | Write set and objective |
 |---|---|---|---|---|
-| native path selection | M39 / coordinator | experiment | M38 | [Compare direct loops and call chains on limb](bench/runs/m39-choice/README.md). [Shared preferences slowed both actors](bench/runs/m39-actors/README.md). [Two entries per actor recovered most of the loss](bench/runs/m39-cache/README.md). [Five entries cover larger rotations on limb](bench/runs/m39-thrash/README.md). [Site limit measured on limb](bench/runs/m39-capacity/README.md). [Byte admission passed on limb](bench/runs/m39-admit/README.md). [AMD64 verified on zombie](bench/runs/m39-admit/amd64/README.md). |
+| native path selection | M39 / coordinator | done | M38 | [Five-entry ARM64 selector](tools/jit/README.md#adaptive-path-selection), [byte admission](bench/runs/m39-admit/README.md) and [two-host results](bench/runs/m39-integrated/README.md) |
 | irregular calls and defaults | M38 / coordinator | done | resumable child calls | [Keep child saving opt-in after the irregular and service runs on limb](bench/runs/m38-irregular-child/README.md) |
 | resumable child calls | M38 / coordinator | done | ARM64 native continuation | [Save a charged child or return across a yield](tools/jit/README.md#resumable-child-calls) |
 | shared AMD64 code arena | M38 / coordinator | done | shared ARM64 code arena | [Pack variable-length code in one segment](tools/jit/README.md#shared-code-arena) and check mixed execution, failure and release. |

@@ -1,0 +1,35 @@
+// Make a batch of (channel, raw reading) pairs from a repeating input.
+fn readings(0, xs) { xs }
+fn readings(i, xs) { readings(i - 1, [${i % 16, i * 7} | xs]) }
+
+// Tally meter readings for a channel, including channels with no readings.
+fn total([], _, sum) { sum }
+fn total([${key, reading} | xs], channel, sum) {
+    if key == channel { total(xs, channel, sum + reading) }
+    else { total(xs, channel, sum) }
+}
+fn report(0, _, out) { out }
+fn report(n, xs, out) {
+    value = total(xs, n - 1, 0);
+    report(n - 1, xs, [${n, value} | out])
+}
+fn digest([], sum) { sum }
+fn digest([${n, value} | rest], sum) { digest(rest, sum + n * value) }
+fn process(0, _, sum) { sum }
+fn process(k, xs, sum) {
+    result = report(16, xs, []);
+    process(k - 1, xs, digest(result, sum))
+}
+fn spin(0, sum) { sum }
+fn spin(i, sum) { spin(i - 1, sum + 1) }
+fn busy() { receive { p => p ! spin(600000, 0) } }
+fn together(size) {
+    peer = spawn busy();
+    peer ! self;
+    ans = process(96, readings(size, []), 0);
+    receive { 600000 => ans }
+}
+fn small() { process(96, readings(12, []), 0) }
+fn large() { process(96, readings(96, []), 0) }
+fn peer_small() { together(12) }
+fn peer_large() { together(96) }

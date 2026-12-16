@@ -10,6 +10,15 @@ orders within a process. Each order must publish more than five
 loop sites, record native AVL descents and match the interpreter's
 answer and reduction total.
 
+The [selector oracle](jit/selector.c) checks actor isolation, five-slot
+eviction, the 249/250-reduction boundary, immediate fallback and retry
+after allocation failure. It runs the [same function](jit/selector.nv)
+on short and long inputs in two interleaved actors. Each yield is
+checked against the interpreter before and after a moving collection.
+Expect nonzero actor histories on ARM64 with child saving disabled,
+and zero on AMD64. Both child settings run in `mk jit-check`.
+[Adaptive path selection](../tools/jit/README.md#adaptive-path-selection)
+
 For [direct leaf calls](../tools/jit/README.md#native-continuation)
 the ARM64 driver compares the committed VM state and heap with the
 interpreter at 78 remaining grants for each of eight work remainders.

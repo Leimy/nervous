@@ -1,0 +1,28 @@
+0 small 5654160
+stats: JIT direct 0 completed, 0 grid, 0 retries
+stats: JIT child 0 saved, 0 suffix
+stats: JIT admission 29 attempts, 0 limited, 371904 loop bytes free
+stats: JIT calls 1358 returned, 229 suspended, 105 inside child
+stats: dispatches 267, reductions 262785 (984 per dispatch), timer wakes 0
+stats: GC 26 collections, 0 failed; per-process live heap 136 words last, 136 words largest collected
+0 large 2639236392
+stats: JIT direct 0 completed, 0 grid, 0 retries
+stats: JIT child 0 saved, 0 suffix
+stats: JIT admission 26 attempts, 0 limited, 373696 loop bytes free
+stats: JIT calls 1464 returned, 1305 suspended, 176 inside child
+stats: dispatches 1721, reductions 1715277 (996 per dispatch), timer wakes 0
+stats: GC 9 collections, 0 failed; per-process live heap 671 words last, 671 words largest collected
+1 small 5654160
+stats: JIT direct 0 completed, 0 grid, 0 retries
+stats: JIT child 0 saved, 0 suffix
+stats: JIT admission 29 attempts, 0 limited, 371904 loop bytes free
+stats: JIT calls 1358 returned, 229 suspended, 105 inside child
+stats: dispatches 267, reductions 262785 (984 per dispatch), timer wakes 0
+stats: GC 26 collections, 0 failed; per-process live heap 136 words last, 136 words largest collected
+1 large 2639236392
+stats: JIT direct 0 completed, 0 grid, 0 retries
+stats: JIT child 0 saved, 0 suffix
+stats: JIT admission 26 attempts, 0 limited, 373696 loop bytes free
+stats: JIT calls 1464 returned, 1305 suspended, 176 inside child
+stats: dispatches 1721, reductions 1715277 (996 per dispatch), timer wakes 0
+stats: GC 9 collections, 0 failed; per-process live heap 671 words last, 671 words largest collected

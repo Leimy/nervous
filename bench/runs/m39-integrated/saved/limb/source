@@ -1,0 +1,8 @@
+6a991f1ef619abe78d1c953f616f2165df4fce86	include/nvexec.h
+c759f1456f04f2f74f5045fc2d8f7e01aca11b2b	lib/exec.c
+e65611e23dcff520e4f3a0ff3e0d4dd51ce87b27	lib/sched.c
+d4dcb88d3ecd4b2913de69a330919e0949bfb7c2	lib/loopjit.c
+47ff7c24628664320d48107d70d3c9f49f02739a	tests/jit/grants.c
+48e90903885f4cfb6cc7a0951c81b7fd7018d0b7	tests/jit/loop.rc
+831307a7eff89a3c8cc5a33935fdaca2a27087f3	tests/jit/selector.c
+0595139b9c6bc908e237d2543ff2dd02ddeef3ea	tests/jit/selector.nv
