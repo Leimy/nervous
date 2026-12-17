@@ -1,0 +1,34 @@
+#!/bin/rc
+rfork e
+# Run only after extra.rc. The last observer is for counts only.
+sed '/rc = prepare\(e, insn,/i\
+    fprint(2,"pc %s %d %s\\n",func->name,(int)pc,nvopname(insn->op));
+' lib/exec.c >e2 &&
+grep -s 'pc %s' e2 && cp e2 lib/exec.c || exit pc
+sed '
+/if\(left == snapshot\[0\]\)/i\
+    fprint(2,"gate %s %d %d %d %d %d %d\\n",f->name,site->linked,site->post!=0,(int)room,left==snapshot[0],(int)(site->linked ? snapshot[Commits]:0),shortgrant);
+/if\(chain->adaptive .*selectloop\(e, fn\)\)/c\
+    if(chain->adaptive \&\& !live \&\& e->sched){\
+        i=selectloop(e,fn);\
+        fprint(2,"choice %s %d\\n",module->func[fn].name,i);\
+        if(i)
+ /state->map = chain->map;/i\
+    }
+' vanilla >j2 && grep -s 'gate %s' j2 && cp j2 lib/loopjit.c || exit j2
+echo '#define PROBE7' >include/m38.h && cat m38.h >>include/m38.h &&
+mk profile >build.trace >[2=1] && mv nervous-jit ptrace || {tail build.trace;exit build}
+nervous_loopjit=1
+nervous_avljit=1
+nervous_direct=1
+nervous_nested=1
+nervous_child=0
+nervous_disableloops=0
+nervous_gcstress=0
+nervous_gcoffload=0
+for(heapneed in 0 400 800 6400){
+    ./ptrace -p 1 -s -X panel.bc small >ans >[2]diag || exit trace
+    awk '$1!=5654160{bad++}END{if(bad||NR!=24)exit 1}' ans || exit answer
+    awk '/^row /{last=$2;if($6!=262785)bad++} last==22 && /^(pc|gate|choice) /{t[$0]++}END{if(last!=23||bad)exit 1;for(k in t)print k,t[k]}' diag | sort >result/trace.$heapneed
+    grep '^row 23 ' diag
+}

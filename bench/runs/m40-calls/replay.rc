@@ -1,0 +1,29 @@
+#!/bin/rc
+# Run from the Nervous project root on limb with a fresh scratch directory.
+rfork e
+if(! ~ $#* 1 || ! ~ $objtype arm64)exit usage
+echo $1 | grep -s '^/tmp/nervous-[a-zA-Z0-9_\-]+$' || exit usage
+d=$1
+rev=8450f9cba4f148f2b5bf9fdd351f67f2be2bd6bc
+b=bench/runs
+nervous_pairs=()
+if(! test -d .git/fs/object/$rev/tree)git/fs
+files=(include/nvavljit.h lib/^(exec.c loopjit.c) tests/jit/^(loop.rc selector.c selector.nv))
+mkdir $d && mkdir $d/saved $d/current $d/fixtures &&
+@{cd .git/fs/object/$rev/tree && tar cf $d/code.tar cmd lib tools include mkfile tests examples queue man bench/*.nv} &&
+sha1sum $files >$d/source && tar cf $d/change.tar $files &&
+@{cd $d/current && tar xf ../code.tar && tar xf ../change.tar &&
+    tar cf ../integrated.tar cmd lib include tools tests examples queue man bench/*.nv mkfile} &&
+cp $b/m38-child/instrument.rc $b/m37-direct/timer.patch $b/m38-irregular/^(gaps.inc work.inc service.inc) $b/m38-distance/distance.nv $d/ &&
+cp $b/m39-integrated/^(waits.rc panel.nv meters.nv) $b/m40-calls/^(matched.rc checkall.rc activity.rc control-run.rc) $d/ &&
+cd $d || exit stage
+@{cd fixtures && tar xf ../code.tar && mk nervous >../fixtures.log >[2=1]} &&
+cp fixtures/nervous ref &&
+cat distance.nv work.inc service.inc >jobs.nv || exit prepare
+for(f in panel jobs meters){./ref -c $f.nv >$f.bc || exit compile}
+sha1sum panel.bc jobs.bc meters.bc >saved/inputs &&
+rc checkall.rc && cmp saved/source source &&
+rc instrument.rc base code.tar && rc instrument.rc current integrated.tar &&
+rc matched.rc series 16 && gzip <series >saved/runs.gz &&
+rc control-run.rc && rc waits.rc >saved/waits && rc activity.rc >saved/activity || exit measure
+echo results in $d/saved

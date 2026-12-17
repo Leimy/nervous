@@ -1,0 +1,21 @@
+#!/bin/rc
+rfork e
+nervous_loopjit=1
+nervous_avljit=1
+nervous_direct=1
+nervous_nested=1
+nervous_child=0
+nervous_disableloops=0
+nervous_gcstress=0
+nervous_gcoffload=0
+for(r in `{seq 1 $1}){
+    order=(0 1 2 3 4 5 6 7 8 9 12 13 14 15 16 19)
+    if(~ `{echo $r |awk '{print $1%2}'} 0)order=(19 16 15 14 13 12 9 8 7 6 5 4 3 2 1 0)
+    for(m in $order){
+        ./p$m -p 1 -s -X panel.bc small >ans >[2]diag || {tail diag;exit run}
+        awk '$1!=5654160{bad++}END{if(bad||NR!=24)exit 1}' ans || exit answer
+        awk '/^row /{if($6!=262785)bad++; print r,m,substr($0,5);n++}END{if(bad||n!=24)exit 1}' r^'='^$r m^'='^$m diag >>rows || exit data
+    }
+    echo round $r
+}
+gzip <rows >result/rows.gz

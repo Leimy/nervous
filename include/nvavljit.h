@@ -24,3 +24,4 @@ struct NvJitCall {
 };
 uvlong nvloopcall(NvExec*, NvInsn*, NvTerm*, uvlong, NvJitCall*);
 int nvloopready(NvExec*, NvFunc*, NvInsn*);
+uvlong nvlooppair(NvExec*, NvFunc*, NvInsn**, NvTerm*, uvlong);

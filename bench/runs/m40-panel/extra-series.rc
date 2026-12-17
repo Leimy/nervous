@@ -1,0 +1,29 @@
+#!/bin/rc
+rfork e
+nervous_loopjit=1
+nervous_avljit=1
+nervous_direct=1
+nervous_nested=1
+nervous_child=0
+nervous_disableloops=0
+nervous_gcstress=0
+nervous_gcoffload=0
+fn check {
+    awk '$1!=5654160{bad++}END{if(bad||NR!=24)exit 1}' ans || exit answer
+}
+for(r in `{seq 1 $1}){
+    order=(0 100 200 400 800 1600 3200 6400)
+    if(~ `{echo $r |awk '{print $1%2}'} 0)order=(6400 3200 1600 800 400 200 100 0)
+    ./timeref -p 1 -s -X panel.bc small >ans >[2]diag && check || exit ref
+    awk '/^worker /{t=$2} /^row /{if($5!=262785)bad++;print r,$2,$3,t,$5,$6;n++}END{if(bad||n!=24)exit 1}' r^'='^$r diag >>result/ref || exit data
+    for(heapneed in $order){
+        modes=(base)
+        if(~ $heapneed 0 800 6400)modes=(base gc ops calls body)
+        for(m in $modes){
+            ./p$m -p 1 -s -X panel.bc small >ans >[2]diag && check || exit run
+            awk '/^initial /{cap=$2} /^row /{if($6!=262785||cap==0)bad++;print r,m,cap,substr($0,5);n++}END{if(bad||n!=24)exit 1}' r^'='^$r m^'='^$m diag >>extra || exit data
+        }
+    }
+    echo round $r
+}
+gzip <extra >result/extra.gz

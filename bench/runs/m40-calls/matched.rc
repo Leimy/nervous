@@ -1,0 +1,51 @@
+#!/bin/rc
+rfork e
+nervous_loopjit=1
+nervous_avljit=1
+nervous_direct=1
+nervous_nested=1
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+if(! ~ $#* 2)exit usage
+out=$1
+if(test -e $out)exit duplicate
+modes=(0 1)
+if(! ~ $objtype arm64)exit architecture
+for(r in `{seq 1 $2}){
+    for(job in panel_short panel_long small combined echo_only peer_panel_short peer_panel_long){
+        file=jobs.bc
+        entry=$job
+        mode=time
+        if(~ $job peer_*)mode=peer
+        opt=()
+        data=/dev/null
+        if(~ $job small large peer_small peer_large)file=meters.bc
+        if(~ $job panel_* peer_panel_*){
+            file=panel.bc
+            entry=small
+            if(~ $job *long)entry=large
+            if(~ $job peer_*)entry=peer_$entry
+        }
+        if(~ $r 1){
+            ./ref -p 1 -s $opt -X $file $entry <$data >want >[2]diag || {tail diag;exit reference}
+            echo ref $job `{cat want} `{awk '/^stats: dispatches /{print $5}' diag} >>$out
+        }
+        for(nervous_child in $modes){
+            order=(base current)
+            if(~ $r 2 4 6 8 10 12 14 16 18 20 22 24)order=(current base)
+            if(~ $nervous_child 1)order=($order(2) $order(1))
+            for(v in $order){
+                ./$mode$v -p 1 -s $opt -X $file $entry <$data >ans >[2]diag || {echo fail $job $v;tail diag;exit runtime}
+                echo run $job $r $nervous_child $v >>$out
+                awk '/^worker /{w=$2}
+                     /^row /{print "t", $2,$3,w,$4,$5,$6,$7,$8,$9,$15,$18,$19}
+                     /^stats: GC /{print "m", $5,$10,$13}
+                     /^stats: host / && ++i==1{print "h",$4}
+                     /^gap |^total /{print}' diag >>$out
+                awk '{if($1!=value && NR>1)bad=1;value=$1} END{print "ans",value,NR,bad+0}' ans >>$out
+            }
+        }
+    }
+    echo round $r
+}

@@ -1,0 +1,23 @@
+#!/bin/rc
+rfork e
+if(! ~ $#* 1 || ! ~ $objtype arm64)exit usage
+echo $1 | grep -s '^/tmp/nervous-[a-zA-Z0-9_\-]+$' || exit path
+d=$1
+rev=8450f9cba4f148f2b5bf9fdd351f67f2be2bd6bc
+if(! test -d .git/fs/object/$rev/tree)git/fs
+b=bench/runs
+mkdir $d && mkdir $d/result $d/src &&
+cp $b/m40-panel/^(adjust.rc fixed.patch m38.h series.rc extra.rc extra-series.rc count.rc contrast.rc paired.rc) $d/ &&
+cd .git/fs/object/$rev/tree &&
+tar cf $d/code.tar cmd lib include tools tests/jit mkfile &&
+cp $b/m39-integrated/panel.nv $d/src/ &&
+cp $b/m37-direct/timer.patch $b/m38-child/instrument.rc $b/m38-irregular/gaps.inc $d/ &&
+cd $d && tar xf code.tar &&
+cp lib/^(exec.c sched.c loopjit.c) cmd/nervous/main.c src/ &&
+mk jit >log >[2=1] && ./nervous -c src/panel.nv >panel.bc &&
+sha1sum panel.bc src/^(exec.c main.c sched.c loopjit.c) >result/hashes &&
+grep -s '^592dc4f74f04855460febcde955a029b5db92097' result/hashes || exit prepare
+rc adjust.rc && rc series.rc 24 &&
+rc extra.rc && rc extra-series.rc 24 &&
+rc count.rc && rc contrast.rc && rc paired.rc 48 || exit profile
+echo results in $d/result

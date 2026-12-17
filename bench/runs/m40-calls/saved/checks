@@ -1,0 +1,17 @@
+limb arm64
+ok - ARM64 arena: 71 loops, 8 reserved lookups, 8 lifetimes, failed attach and flush, partial release
+ok - AVL JIT arena loops_first -p 1
+ok - AVL JIT arena avl_first -p 1
+ok - loop JIT child_fair -p 1
+ok - loop JIT child_fair -p 1
+ok - loop JIT child_fair -p 1
+ok - loop JIT child_fair -p 1
+ok - loop JIT child_fair -p 1 -H 100000
+ok - paired calls, 250 entries, 300 resumed, 3 consumer stops, 266 moving GCs
+ok - selector thresholds, eviction, allocation retry, 4 actor caches, 3952 moving GCs with history
+ok - paired calls, 250 entries, 300 resumed, 3 consumer stops, 266 moving GCs
+ok - selector thresholds, eviction, allocation retry, 4 actor caches, 3952 moving GCs with history
+jit-ok
+all nervous regression suites passed
+all nervous regression suites passed
+suites-ok

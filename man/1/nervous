@@ -643,6 +643,16 @@ When at most half the counted attempts make progress, the actor uses
 the chain for 64 calls before trying direct execution again.
 Failure to allocate this optional cache also uses the chain.
 .PP
+On ARM64 the loop JIT can also join two eligible register calls,
+their argument moves and their returns.
+An interrupted call resumes from ordinary VM frames.
+The JIT pairs line reports starts, completions, stops in either
+call and entries at a later return from the first call.
+Set
+.B nervous_pairs=0
+to disable this grouping alone.
+Disabling direct calls also disables grouping.
+.PP
 On ARM64, to save a direct leaf call that cannot finish the first
 iteration of a batch, run with one scheduler and both switches:
 .EX

@@ -6,6 +6,10 @@ With zero hoisted, the divisor search accounted for about 127 ms of a 156 ms pri
 
 ## Current performance work
 
+[M40 paired register calls](runs/m40-calls/README.md) compares short and long reports, mixed and echo services, GC and runnable peer latency against M39 on limb and [zombie](runs/m40-calls/amd64/README.md).
+
+[M40 five-report profile](runs/m40-panel/README.md) measures warm worker time, register traffic, function transitions and the effects of collection on native execution.
+
 [M39 native path selection](runs/m39-integrated/README.md) compares the
 integrated five-entry selector with the byte-admission revision. It
 covers short and long calls, peer latency, two Forest parts, run-length

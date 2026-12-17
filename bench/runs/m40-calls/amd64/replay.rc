@@ -1,0 +1,28 @@
+#!/bin/rc
+# Run from the Nervous checkout on limb. Pass a new scratch path and CPU host.
+rfork e
+if(! ~ $#* 2 || ! ~ $objtype arm64)exit usage
+d=$1
+host=$2
+echo $d | grep -s '^/tmp/nervous-[a-zA-Z0-9_\-]+$' || exit usage
+p=bench/runs/m40-calls
+mkdir $d && mkdir $d/stage || exit mkdir
+sed '/^rc checkall.rc/,$d' $p/replay.rc | sed 's/inputs \&\&$/inputs/;s/^mkdir \$d \&\& mkdir/mkdir/' >$d/stage/prepare.rc
+rc $d/stage/prepare.rc $d && cmp $d/source $p/saved/source && cmp $d/saved/inputs $p/saved/inputs || exit prepare
+cp $p/amd64/measure.rc $d/ || exit prep
+cd $d && cp saved/inputs stage/inputs && tar cf payload.tar code.tar integrated.tar checkall.rc instrument.rc waits.rc matched.rc activity.rc timer.patch gaps.inc *.bc source &&
+gzip <payload.tar >payload.gz || exit payload
+cd /tmp || exit cwd
+rcpu -h $host -c 'd='^$d^'
+    if(! ~ $objtype amd64)exit architecture
+    mkdir $d && cd $d && mkdir saved &&
+    cp /mnt/term^$d/payload.gz . && gunzip <payload.gz >payload.tar &&
+    tar xf payload.tar && sha1sum panel.bc jobs.bc meters.bc >saved/inputs &&
+    rc checkall.rc && cmp saved/source source &&
+    cp saved/* /mnt/term^$d/saved/ || exit checks' || exit remote
+cmp $d/saved/source $d/source && cmp $d/saved/inputs $d/stage/inputs || exit overlay
+rcpu -h $host -c 'd='^$d^'
+    cd $d && cp /mnt/term^$d/measure.rc . && rc measure.rc &&
+    cp saved/* /mnt/term^$d/saved/ || exit remote' || exit measure
+cmp $d/saved/source $d/source && cmp $d/saved/inputs $d/stage/inputs || exit overlay
+echo results in $d/saved

@@ -1,0 +1,33 @@
+#!/bin/rc
+rfork e
+# Restore the instrumented executor before adding the scratch-only controls.
+mkdir compare && @{cd compare && tar xf ../code.tar && patch -p 0 <../fixed.patch} || exit unpack
+sed '/^#include .*nvavljit.h/a\
+extern int contrast;
+ /rc = prepare\(e, insn,/i\
+    if(insn->op==Omove \&\& contrast==1 \&\& !e->traceon \&\& !e->gcretry \&\& e->work.count<NvWorkunit){\
+        do{\
+            regs[insn->a] = regs[insn->b];\
+            used++; e->reductions++; pc++; insn++;\
+        }while(used<quantum \&\& insn->op==Omove);\
+        setpc(e,pc);\
+        continue;\
+    }
+' compare/lib/exec.c >lib/exec.c &&
+sed '/^static int published/i\
+int contrast;
+ /^nvloopstart\(/,/flag = getenv\("nervous_loopjit"\);/s/flag = getenv\("nervous_loopjit"\);/flag=getenv("variation"); contrast=atoi(flag); free(flag); flag=getenv("nervous_loopjit");/
+ /emit\(c, Jstore, reg, 0, depth\*Regs\+reg\);/a\
+    if(contrast==2)emit(c,Jmove,17,17,0);\
+    if(contrast==3)emit(c,Jstore,reg,0,depth*Regs+reg);
+ /emit\(c, Jstore, src\[i\], 17, 1\+i\);/c\
+    { emit(c,Jstore,src[i],17,1+i);\
+      if(contrast==4)emit(c,Jmove,17,17,0);\
+      if(contrast==5)emit(c,Jstore,src[i],17,1+i); }
+ /emit\(c, Jstore, dst, 17, 0\);/a\
+    if(contrast==4)emit(c,Jmove,17,17,0);\
+    if(contrast==5)emit(c,Jstore,dst,17,0);
+' vanilla >lib/loopjit.c || exit edit
+grep contrast lib/loopjit.c
+@{echo '#define PROBE0'; cat m38.h} >include/m38.h &&
+mk profile >build.contrast >[2=1] && mv nervous-jit contrast || {tail build.contrast;exit build}

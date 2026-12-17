@@ -1,0 +1,17 @@
+zombie amd64
+ok - AMD64 arena: 80 loops, 8 reserved lookups, 8 lifetimes, failed attach and flush, partial release
+ok - AVL JIT arena loops_first -p 1
+ok - AVL JIT arena avl_first -p 1
+ok - loop JIT child_fair -p 1
+ok - loop JIT child_fair -p 1
+ok - loop JIT child_fair -p 1
+ok - loop JIT child_fair -p 1
+ok - loop JIT child_fair -p 1 -H 100000
+ok - paired calls, 0 entries, 0 resumed, 0 consumer stops, 252 moving GCs
+ok - selector thresholds, eviction, allocation retry, 0 actor caches, 0 moving GCs with history
+ok - paired calls, 0 entries, 0 resumed, 0 consumer stops, 252 moving GCs
+ok - selector thresholds, eviction, allocation retry, 0 actor caches, 0 moving GCs with history
+jit-ok
+all nervous regression suites passed
+all nervous regression suites passed
+suites-ok

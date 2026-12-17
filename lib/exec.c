@@ -965,6 +965,28 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 	}
 	for(; used < budget; used++){
 		switch(in->op){
+#ifdef NVAVLJIT
+		case Otestint:
+			if((r[in->a]&NvTagmask) != NvTagint)
+				goto done;
+			if(((vlong)r[in->a]>>2) != e->module->konst[in->b].ival){
+				in = f->insn+in->c;
+				continue;
+			}
+			break;
+		case Olistnil:
+			{
+				uvlong charge;
+
+				charge = nvlooppair(e, f, &in, r, budget-used);
+				if(!charge)
+					goto done;
+				used += charge-1;
+				if(in == nil)
+					return used+1;
+				continue;
+			}
+#endif
 		case Oloadk:
 			k = &e->module->konst[in->b];
 			if(k->kind != Kint || k->ival < NvMinsmall || k->ival > NvMaxsmall)
@@ -1854,7 +1876,11 @@ nvexecrun(NvExec *e, uvlong quantum)
 		if(e->state == NvYield && e->countedloops && !e->traceon &&
 		   !e->gcpending && !e->gcretry && !e->branchpending && e->work.count < NvWorkunit){
 			f = curfunc(e);
-			if(f->loop.cost){
+			if(f->loop.cost
+#ifdef NVAVLJIT
+			   || (used && curpc(e) < f->ninsn && f->insn[curpc(e)].op == Omove)
+#endif
+			){
 				executed = smallrun(e, f, curregs(e), quantum-used);
 				e->reductions += executed;
 				used += executed;

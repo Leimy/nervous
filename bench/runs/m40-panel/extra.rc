@@ -1,0 +1,23 @@
+#!/bin/rc
+rfork e
+# Restore the M39 timer on pristine code for an independent comparison.
+rc instrument.rc ref code.tar >build.ref >[2=1] || {tail build.ref;exit ref}
+# Use the same launcher and executable for all heap floors. Fold the
+# requested size into the initial pre-run collection only.
+sed 's/rc = nvexeccollect\(e, 16384\);/rc = nvexeccollect(e, atoi(getenv("heapneed")));\
+    if(rc == 0)fprint(2, "initial %lud\\n",e->heap.cur->cap);/' lib/exec.c >exe &&
+cp exe lib/exec.c && grep -s heapneed lib/exec.c || exit floor
+cp lib/loopjit.c vanilla
+for(m in base gc ops calls body){
+    @{
+        echo '#define PROBE7'
+        if(~ $m gc)echo '#define PROBE1'
+        if(~ $m ops)echo '#define PROBE8'
+        if(~ $m calls)echo '#define PROBE2'
+        if(~ $m body)echo '#define PROBE3'
+        if(~ $m calls body)echo '#define SPARSE'
+        cat m38.h
+    } >include/m38.h
+    mk profile >build.$m >[2=1] && mv nervous-jit p$m || {tail build.$m;exit build}
+}
+echo built

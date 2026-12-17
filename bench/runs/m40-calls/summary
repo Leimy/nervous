@@ -1,0 +1,32 @@
+saved runs.gz before/current, time in us
+job child warm GC largest_words break_growth_bytes cold direct saved throughput interval wins
+panel_short 0 140.98/95.36 26/26 136/136 234264/238400 726.83/1212.7 1343/1411 0/0 +48.82% [+47.47,+51.23] 16/16
+panel_short 1 139.95/94.68 26/26 136/136 234264/238400 677.02/783.16 1343/1411 0/0 +47.61% [+44.43,+49.36] 16/16
+panel_long 0 626.94/642.69 9/9 671/671 250832/250832 1369.75/1461.74 0/0 0/0 -3.26% [-3.72,-1.95] 2/16
+panel_long 1 630.49/643.22 9/9 671/671 250832/250832 1382.49/1481.83 0/0 0/0 -1.89% [-2.90,-1.37] 1/16
+small 0 93.37/87.89 25/25 152/152 231448/235584 294.77/302.48 1489/1489 0/0 +4.43% [+2.78,+7.30] 15/16
+small 1 94.3/88.97 25/25 152/152 231448/235584 283.77/307.85 1489/1489 0/0 +6.60% [+4.28,+8.43] 15/16
+combined 0 20150.3/19976.1 932/932 637/637 767344/771536 20672.8/20681.4 58860/58860 0/0 +0.37% [+0.20,+0.72] 15/16
+combined 1 18809.1/18821.6 932/932 637/637 763288/767424 19448.6/19340 62550/62550 6493/6493 +0.15% [-0.46,+0.34] 9/16
+echo_only 0 10471.8/10582.7 268/268 637/637 688072/692208 10887/10946.8 154/154 0/0 -0.78% [-1.20,-0.22] 3/16
+echo_only 1 10370.9/10443.7 268/268 637/637 688072/692208 10811.9/10896.9 224/224 150/150 -0.93% [-1.18,-0.70] 2/16
+peer_panel_short 0 p99 1.458/1.375 median_launch_ticks 35/33 gaps 18560/18560 GC 25/25
+peer_panel_short 1 p99 1.458/1.375 median_launch_ticks 35/32 gaps 18560/18560 GC 25/25
+peer_panel_long 0 p99 0.667/0.667 median_launch_ticks 16/16 gaps 109952/109952 GC 9/9
+peer_panel_long 1 p99 0.667/0.625 median_launch_ticks 16/16 gaps 109952/109952 GC 9/9
+Max peer charge 1001 service work {'combined': {24879807}, 'echo_only': {971495}}
+Default short launches below 100 us 13 of 16
+Sorted warm us 91.81 92.18 92.55 93.21 93.44 93.70 94.62 94.65 96.08 96.77 96.92 98.66 98.86 100.24 104.37 125.04
+Same M40 executable, grouping disabled/enabled
+saved control.gz before/current, time in us
+job child warm GC largest_words break_growth_bytes cold direct saved throughput interval wins
+panel_short 0 135.35/95.01 26/26 136/136 234264/238400 618.83/727.39 1343/1411 0/0 +42.70% [+40.27,+44.25] 16/16
+panel_short 1 135.22/95.08 26/26 136/136 234264/238400 596.46/706.39 1343/1411 0/0 +42.19% [+41.43,+43.02] 16/16
+Max peer charge 0 service work {'combined': {24879807}, 'echo_only': {971495}}
+saved fallback.gz before/current, time in us
+job child warm GC largest_words break_growth_bytes cold direct saved throughput interval wins
+panel_long 0 637/641.91 9/9 671/671 250832/250832 1480.77/1579.62 0/0 0/0 -0.33% [-0.85,+0.41] 6/16
+panel_long 1 636.38/632.15 9/9 671/671 250832/250832 1357.08/1465.18 0/0 0/0 +0.34% [-0.50,+1.08] 11/16
+echo_only 0 10459.8/10444 268/268 637/637 688072/692208 10794/10801.2 154/154 0/0 +0.16% [-0.14,+0.33] 10/16
+echo_only 1 10390.6/10379.4 268/268 637/637 688072/692208 10792.9/10851.8 224/224 150/150 -0.02% [-0.18,+0.36] 8/16
+Max peer charge 0 service work {'combined': {24879807}, 'echo_only': {971495}}

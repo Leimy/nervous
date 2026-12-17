@@ -22,3 +22,19 @@ fn process(k, xs, sum) {
 }
 fn small() { process(96, readings(12, []), 0) }
 fn large() { process(96, readings(96, []), 0) }
+
+// Keep the two calls adjacent, with the report rooted across digest.
+fn batch(0, _, sum) { sum }
+fn batch(k, xs, sum) {
+    report_rows = report(4, xs, []);
+    next = digest(report_rows, sum);
+    batch(k - 1, xs, next)
+}
+fn paired() { batch(256, readings(12, []), 0) }
+fn ping() { receive { parent => parent ! 'ran } }
+fn pair_fair() {
+    peer = spawn ping();
+    peer ! self;
+    result = paired();
+    receive { 'ran => result; after 0 => exit 'starved }
+}

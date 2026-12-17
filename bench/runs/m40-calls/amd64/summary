@@ -1,0 +1,30 @@
+saved runs.gz before/current, time in us
+job child warm GC largest_words break_growth_bytes cold direct saved throughput interval wins
+panel_short 0 707.02/660.64 26/26 136/136 221376/221376 2166.43/2089.03 0/0 0/0 +7.16% [+6.39,+7.74] 16/16
+panel_long 0 1482.04/1488.95 9/9 671/671 271416/271416 2854.89/2740.47 0/0 0/0 -0.27% [-1.01,+5.58] 7/16
+small 0 639.22/580.54 25/25 152/152 218560/218560 1090.66/1003.53 0/0 0/0 +9.50% [+9.22,+10.99] 16/16
+combined 0 57340.1/56173.6 932/932 637/637 762696/762696 57747.2/56960.9 0/0 0/0 +1.11% [-0.16,+3.20] 10/16
+echo_only 0 20450.5/20416 268/268 637/637 675680/675680 21099.5/20899.9 0/0 0/0 +0.40% [-0.47,+1.16] 9/16
+peer_panel_short 0 p99 7.650/4.400 median_launch_ticks 93/88 gaps 17024/17024 GC 25/25
+peer_panel_long 0 p99 2.500/2.850 median_launch_ticks 40/41 gaps 109952/109952 GC 9/9
+Max peer charge 1001 service work {'combined': {24879807}, 'echo_only': {971495}}
+saved repeat.gz before/current, time in us
+job child warm GC largest_words break_growth_bytes cold direct saved throughput interval wins
+panel_short 0 709.37/659.64 26/26 136/136 221376/221376 2173.26/2080.12 0/0 0/0 +7.58% [+6.91,+8.00] 23/24
+panel_long 0 1487.6/1491.59 9/9 671/671 271416/271416 2851.72/2752.56 0/0 0/0 -0.18% [-1.52,+0.66] 11/24
+small 0 640.25/584.79 25/25 152/152 218560/218560 1095.95/1006.64 0/0 0/0 +9.42% [+8.17,+10.89] 23/24
+combined 0 57236.8/56808.1 932/932 637/637 762696/762696 57022.2/56670.1 0/0 0/0 +0.47% [-1.94,+2.35] 15/24
+echo_only 0 20698.5/20995.5 268/268 637/637 675680/675680 21126.2/20945.4 0/0 0/0 +0.04% [-3.85,+1.18] 12/24
+peer_panel_short 0 p99 5.050/4.400 median_launch_ticks 94/88 gaps 25536/25536 GC 25/25
+peer_panel_long 0 p99 2.650/2.700 median_launch_ticks 40.5/41 gaps 164928/164928 GC 9/9
+Max peer charge 1001 service work {'combined': {24879807}, 'echo_only': {971495}}
+Pooled M39 / M40 warm times in us and paired throughput changes
+panel_short 708.81 / 660.38 +7.47% [+7.00,+7.74] 39/40
+panel_long 1484.24 / 1489.98 -0.19% [-0.88,+0.61] 18/40
+small 639.64 / 583.02 +9.50% [+9.22,+10.25] 39/40
+combined 57248.19 / 56409.76 +0.62% [-0.13,+1.99] 25/40
+echo_only 20571.34 / 20628.74 +0.25% [-0.84,+0.97] 21/40
+peer_panel_short p99 us 5.15 / 4.40
+  median launch p99 us 4.675 / 4.400, paired change -0.300
+peer_panel_long p99 us 2.60 / 2.80
+  median launch p99 us 2.000 / 2.050, paired change +0.000

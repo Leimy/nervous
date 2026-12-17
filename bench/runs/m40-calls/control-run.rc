@@ -1,0 +1,11 @@
+#!/bin/rc
+rfork e
+# Use the M40 timer binary in both arms and vary only nervous_pairs.
+sed 's/for\(job in panel_short .*/for(job in panel_short){/
+s@\./\$mode\$v -p@nervous_pairs=1; if(~ $v base)nervous_pairs=0\
+                ./timecurrent -p@' matched.rc >control.rc &&
+grep -s 'timecurrent -p' control.rc &&
+rc control.rc control 16 && gzip <control >saved/control.gz || exit control
+sed 's/in panel_short\){/in panel_long echo_only){/' control.rc >fallback.rc &&
+grep 'for\(job in panel_long echo_only' fallback.rc &&
+rc fallback.rc fallback 16 && gzip <fallback >saved/fallback.gz || exit fallback

@@ -1,0 +1,47 @@
+{False: [22, 255527, 8070, 190, 190, 290, 359, 2, 1034, 1343, 455, 4, 0], True: [21, 258114, 8622, 215, 215, 358, 359, 2, 942, 1435, 363, 3, 0]}
+Mode, worker us, (index, event count, estimated us)
+0 158.61 []
+1 168.24 [(1, 289, 37.97), (3, 26, 23.639)]
+2 261.1 [(3, 363, 2.608), (4, 727, 43.762), (5, 887, 13.342), (6, 428, 3.957), (7, 1, 0.004), (8, 248, 0.566)]
+3 200.39 [(3, 644, 32.399), (4, 526, 4.11)]
+4 185.26 [(3, 428, 5.867), (4, 359, 0.64), (5, 4, 0.01), (6, 1, 0.023)]
+5 345.08 [(3, 468, 1.093), (4, 108, 0.441), (5, 4483, 14.168)]
+6 224.55 [(3, 428, 1.279), (4, 644, 1.228), (5, 216, 0.291), (6, 526, 0.112)]
+7 110.88 []
+8 160.05 [(3, 816, None), (4, 5, None), (5, 134, None), (6, 107, None), (7, 361, None), (8, 180, None), (9, 2880, None)]
+9 176.21 [(3, 575, 0.656)]
+12 171.02 [(3, 363, 2.947), (4, 727, 30.072), (5, 887, 12.926), (6, 428, 3.88), (7, 1, 0.191), (8, 248, 0.778)]
+13 159.85 [(3, 644, 31.75), (4, 526, 5.293)]
+14 156.17 [(3, 428, 5.637), (4, 359, 0.941), (5, 4, 0.091), (6, 1, 0.315)]
+15 184.07 [(3, 468, 1.243), (4, 108, 0.509), (5, 4483, 13.494)]
+16 162.48 [(3, 428, 2.032), (4, 644, 1.435), (5, 216, 0.399), (6, 526, 0.431)]
+19 154.89 [(3, 575, 0.049)]
+last four 157.6425652630723
+first and second half 161.0928402640556 155.8352917629996
+paired big 46.935544549488455
+dense total, gc, sched, generated, gateway excl generated, frame, alloc, prepare, rest
+158.61 23.64 14.33 36.7 27.18 6.59 1.6 14.17 34.39
+reg copies 3.097245944349556
+sparse total, gc, sched, generated, gateway excl generated, frame, alloc, prepare, rest
+158.61 23.64 14.33 36.96 14.01 7.13 1.72 13.49 47.32
+reg copies 4.3743450026199895
+M39 exact timer warm 146.41087268984256
+cap 64 worker 148.97 wins 0 save 0.0 gc 26 vm 7258 native words 8070 direct 1343
+ gc, scheduling, jit incl, generated, residual 23.9 12.91 50.54 36.18 61.62 ops [816, 5, 134, 107, 361, 180, 2880]
+cap 256 worker 148.96 wins 11 save -1.4 gc 25 vm 7290 native words 8064 direct 1342
+cap 512 worker 147.04 wins 12 save 0.05 gc 23 vm 7188 native words 8088 direct 1346
+cap 1024 worker 126.94 wins 24 save 21.54 gc 10 vm 5633 native words 8418 direct 1401
+cap 2048 worker 148.46 wins 10 save -0.69 gc 4 vm 8835 native words 7620 direct 1156
+ gc, scheduling, jit incl, generated, residual 5.11 11.53 71.62 36.61 60.2 ops [891, 117, 184, 182, 364, 252, 3581]
+cap 4096 worker 114.28 wins 24 save 33.22 gc 2 vm 5112 native words 8508 direct 1402
+cap 8192 worker 108.64 wins 24 save 38.05 gc 1 vm 4723 native words 8610 direct 1433
+cap 16384 worker 103.94 wins 24 save 41.66 gc 0 vm 4671 native words 8622 direct 1435
+ gc, scheduling, jit incl, generated, residual 0.0 10.46 60.88 43.28 32.6 ops [724, 5, 16, 15, 361, 88, 2130]
+mac warm 46.34375
+request 0 slow 4483 moves 2150 process 2710 chain {} linked misses {'short': 68, 'room': 1}
+request 400 slow 3920 moves 1917 process 2955 chain {} linked misses {'room': 9, 'short': 25}
+request 800 slow 5571 moves 2622 process 2814 chain {'high_all': 56} linked misses {'short': 55}
+request 6400 slow 3339 moves 1735 process 3100 chain {} linked misses {'short': 1}
+0 1 us 145.75 139.57 paired change -8.26 interval -10.42 -5.74 faster 41
+2 3 us 147.74 147.68 paired change -0.15 interval -2.62 2.09 faster 25
+4 5 us 147.51 150.63 paired change 4.41 interval 1.63 7.03 faster 12

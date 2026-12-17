@@ -2,6 +2,8 @@
 
 ## Language and execution
 
+[M40](../milestones/40-five-reports.md) lets the ARM64 loop JIT join argument preparation, a direct producer, its return, a leaf consumer and its return. The selector still controls direct entry. Interrupted calls publish ordinary VM roots before a yield or collection. [Eligibility and controls](../tools/jit/README.md#paired-register-calls), [limb results](../bench/runs/m40-calls/README.md) and [AMD64 fallback](../bench/runs/m40-calls/amd64/README.md)
+
 [M38](../milestones/38-native-execution.md#shared-amd64-code-arena) gives the opt-in ARM64 and AMD64 loop and AVL JITs one [shared executable segment](../tools/jit/README.md#shared-code-arena) on a single scheduler. The first publication reserves 96 KiB on ARM64 or 388 KiB on AMD64, including its leading page. M39 [admits loops by aligned byte size](../bench/runs/m39-admit/README.md) with space held for eight AVL sites and a budget of 512 loop compilation attempts per run. The JIT checks and full JIT-enabled suite passed on limb and [zombie](../bench/runs/m39-admit/amd64/README.md). Published addresses stay stable through partial releases. The earlier call-length predictor remains separate.
 
 [M39](../milestones/39-native-path-selection.md) also integrates [adaptive selection](../tools/jit/README.md#adaptive-path-selection) in the single-scheduler ARM64 loop JIT. It retains a productive resumable direct loop or lets each actor choose between eligible direct and chain paths. A five-entry history requests 40 bytes on demand. A failed allocation uses the chain. Short misses below 250 remaining reductions and immediate unchanged-fuel fallbacks carry no negative evidence. AMD64 keeps compiled frame transitions. [Checks and measurements](../bench/runs/m39-integrated/README.md)

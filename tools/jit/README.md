@@ -267,6 +267,44 @@ nervous_loopjit=1 ./nervous-jit -p 1 -s -r tests/jit/selector.nv large
 
 Expect 489216 and 27482112. [M39 measurements on both hosts](../../bench/runs/m39-integrated/README.md)
 
+### Paired register calls
+
+On ARM64 the single-scheduler loop JIT can join a hot sequence starting
+with an empty list and two register calls. It checks verified instructions,
+with up to 15 moves before the first call and 15 moves or forward jumps
+between calls. The first target must already have a linked, tagged loop
+and an adaptive chain. The second needs a single-frame tagged chain.
+Grid helpers, prefix exits and child restart maps on the first loop
+are ineligible. The actor must prefer direct execution for the first call.
+
+After checking room for the list and the VM frames, the executor
+initializes the empty list. The generated block stages arguments in
+bytecode order, calls existing native targets and writes results into
+the real caller. It charges the original instructions against the same
+turn. A partial call becomes an ordinary frame before control returns
+to the scheduler or collector. If the first call finishes later, its
+return PC can select just the second half. No actor stores a code
+pointer across turns.
+
+The module can allocate a table of 64 sites (3 KiB on ARM64). A busy
+slot, missing target or failed allocation leaves ordinary execution
+available. Published blocks share the loop arena and attempt budget.
+The actor needs no additional history. Tracing, GC stress, explicit
+heap limits and disabled direct calls bypass this path.
+
+```rc
+nervous_loopjit=1 ./nervous-jit -p 1 -s -r tests/jit/selector.nv pair_fair
+nervous_loopjit=1 nervous_pairs=0 ./nervous-jit -p 1 -s -r tests/jit/selector.nv paired
+```
+
+Both print 35840. The first also requires a competing actor to reply.
+In `stats: JIT pairs`, entered counts starts, returned counts both calls
+finishing together, first and second count interrupted calls from those
+starts, and resumed counts entries at a later first return. A stop between
+calls needs no extra frame. The second command disables pairing alone.
+The JIT executor can still handle small integer tests and re-enter fast
+dispatch at a move. [M40 measurements](../../bench/runs/m40-calls/README.md)
+
 ### Native continuation
 
 By default the caller saves its budget before staging the arguments. A return

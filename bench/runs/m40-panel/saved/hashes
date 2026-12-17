@@ -1,0 +1,5 @@
+592dc4f74f04855460febcde955a029b5db92097	panel.bc
+c759f1456f04f2f74f5045fc2d8f7e01aca11b2b	src/exec.c
+9b11eb5b12eb4e2995c33a218f3b3365a6a7d5b2	src/main.c
+e65611e23dcff520e4f3a0ff3e0d4dd51ce87b27	src/sched.c
+d4dcb88d3ecd4b2913de69a330919e0949bfb7c2	src/loopjit.c

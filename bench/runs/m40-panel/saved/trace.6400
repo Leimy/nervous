@@ -1,0 +1,687 @@
+choice count_all 1 71
+choice high_all 1 72
+choice low_all 1 72
+choice squares_all 1 72
+choice sum_all 1 72
+gate count_all 0 1 16287 0 0 0 1
+gate count_all 0 1 16299 0 0 0 1
+gate count_all 1 0 10055 0 4 0 1
+gate count_all 1 0 10180 0 4 0 1
+gate count_all 1 0 10305 0 4 0 1
+gate count_all 1 0 10430 0 4 0 1
+gate count_all 1 0 10555 0 4 0 1
+gate count_all 1 0 10680 0 4 0 1
+gate count_all 1 0 10805 0 4 0 1
+gate count_all 1 0 10930 0 4 0 1
+gate count_all 1 0 11055 0 4 0 1
+gate count_all 1 0 11180 0 4 0 1
+gate count_all 1 0 11305 0 4 0 1
+gate count_all 1 0 11430 0 4 0 1
+gate count_all 1 0 11555 0 4 0 1
+gate count_all 1 0 11680 0 4 0 1
+gate count_all 1 0 11805 0 4 0 1
+gate count_all 1 0 11930 0 4 0 1
+gate count_all 1 0 12055 0 4 0 1
+gate count_all 1 0 12180 0 4 0 1
+gate count_all 1 0 12305 0 4 0 1
+gate count_all 1 0 12430 0 4 0 1
+gate count_all 1 0 12555 0 4 0 1
+gate count_all 1 0 12680 0 4 0 1
+gate count_all 1 0 12805 0 4 0 1
+gate count_all 1 0 12930 0 4 0 1
+gate count_all 1 0 13055 0 4 0 1
+gate count_all 1 0 13180 0 4 0 1
+gate count_all 1 0 13305 0 4 0 1
+gate count_all 1 0 13430 0 4 0 1
+gate count_all 1 0 13555 0 4 0 1
+gate count_all 1 0 13680 0 4 0 1
+gate count_all 1 0 13805 0 4 0 1
+gate count_all 1 0 13930 0 4 0 1
+gate count_all 1 0 14055 0 4 0 1
+gate count_all 1 0 14180 0 4 0 1
+gate count_all 1 0 14305 0 4 0 1
+gate count_all 1 0 14430 0 4 0 1
+gate count_all 1 0 14555 0 4 0 1
+gate count_all 1 0 14680 0 4 0 1
+gate count_all 1 0 14805 0 4 0 1
+gate count_all 1 0 14930 0 4 0 1
+gate count_all 1 0 15055 0 4 0 1
+gate count_all 1 0 15180 0 4 0 1
+gate count_all 1 0 15305 0 4 0 1
+gate count_all 1 0 15430 0 4 0 1
+gate count_all 1 0 15555 0 4 0 1
+gate count_all 1 0 15680 0 4 0 1
+gate count_all 1 0 15805 0 4 0 1
+gate count_all 1 0 15930 0 4 0 1
+gate count_all 1 0 16055 0 4 0 1
+gate count_all 1 0 16180 0 4 0 1
+gate count_all 1 0 7430 0 4 0 1
+gate count_all 1 0 7555 0 4 0 1
+gate count_all 1 0 7680 0 4 0 1
+gate count_all 1 0 7805 0 4 0 1
+gate count_all 1 0 7930 0 4 0 1
+gate count_all 1 0 8055 0 4 0 1
+gate count_all 1 0 8180 0 4 0 1
+gate count_all 1 0 8305 0 4 0 1
+gate count_all 1 0 8430 0 4 0 1
+gate count_all 1 0 8555 0 4 0 1
+gate count_all 1 0 8680 0 4 0 1
+gate count_all 1 0 8805 0 4 0 1
+gate count_all 1 0 8930 0 4 0 1
+gate count_all 1 0 9055 0 4 0 1
+gate count_all 1 0 9180 0 4 0 1
+gate count_all 1 0 9305 0 4 0 1
+gate count_all 1 0 9430 0 4 0 1
+gate count_all 1 0 9555 0 4 0 1
+gate count_all 1 0 9680 0 4 0 1
+gate count_all 1 0 9805 0 4 0 1
+gate count_all 1 0 9930 0 4 0 1
+gate high_all 1 0 10087 0 1 0 1
+gate high_all 1 0 10105 0 3 1 1
+gate high_all 1 0 10212 0 1 0 1
+gate high_all 1 0 10230 0 3 1 1
+gate high_all 1 0 10337 0 1 0 1
+gate high_all 1 0 10355 0 3 1 1
+gate high_all 1 0 10462 0 1 0 1
+gate high_all 1 0 10480 0 3 1 1
+gate high_all 1 0 10587 0 1 0 1
+gate high_all 1 0 10605 0 3 1 1
+gate high_all 1 0 10712 0 1 0 1
+gate high_all 1 0 10730 0 3 1 1
+gate high_all 1 0 10837 0 1 0 1
+gate high_all 1 0 10855 0 3 1 1
+gate high_all 1 0 10962 0 1 0 1
+gate high_all 1 0 10980 0 3 1 1
+gate high_all 1 0 11087 0 1 0 1
+gate high_all 1 0 11105 0 3 1 1
+gate high_all 1 0 11212 0 1 0 1
+gate high_all 1 0 11230 0 3 1 1
+gate high_all 1 0 11337 0 1 0 1
+gate high_all 1 0 11355 0 3 1 1
+gate high_all 1 0 11462 0 1 0 1
+gate high_all 1 0 11480 0 3 1 1
+gate high_all 1 0 11587 0 1 0 1
+gate high_all 1 0 11605 0 3 1 1
+gate high_all 1 0 11712 0 1 0 1
+gate high_all 1 0 11730 0 3 1 1
+gate high_all 1 0 11837 0 1 0 1
+gate high_all 1 0 11855 0 3 1 1
+gate high_all 1 0 11962 0 1 0 1
+gate high_all 1 0 11980 0 3 1 1
+gate high_all 1 0 12087 0 1 0 1
+gate high_all 1 0 12105 0 3 1 1
+gate high_all 1 0 12212 0 1 0 1
+gate high_all 1 0 12230 0 3 1 1
+gate high_all 1 0 12337 0 1 0 1
+gate high_all 1 0 12355 0 3 1 1
+gate high_all 1 0 12462 0 1 0 1
+gate high_all 1 0 12480 0 3 1 1
+gate high_all 1 0 12587 0 1 0 1
+gate high_all 1 0 12605 0 3 1 1
+gate high_all 1 0 12712 0 1 0 1
+gate high_all 1 0 12730 0 3 1 1
+gate high_all 1 0 12837 0 1 0 1
+gate high_all 1 0 12855 0 3 1 1
+gate high_all 1 0 12962 0 1 0 1
+gate high_all 1 0 12980 0 3 1 1
+gate high_all 1 0 13087 0 1 0 1
+gate high_all 1 0 13105 0 3 1 1
+gate high_all 1 0 13212 0 1 0 1
+gate high_all 1 0 13230 0 3 1 1
+gate high_all 1 0 13337 0 1 0 1
+gate high_all 1 0 13355 0 3 1 1
+gate high_all 1 0 13462 0 1 0 1
+gate high_all 1 0 13480 0 3 1 1
+gate high_all 1 0 13587 0 1 0 1
+gate high_all 1 0 13605 0 3 1 1
+gate high_all 1 0 13712 0 1 0 1
+gate high_all 1 0 13730 0 3 1 1
+gate high_all 1 0 13837 0 1 0 1
+gate high_all 1 0 13855 0 3 1 1
+gate high_all 1 0 13962 0 1 0 1
+gate high_all 1 0 13980 0 3 1 1
+gate high_all 1 0 14087 0 1 0 1
+gate high_all 1 0 14105 0 3 1 1
+gate high_all 1 0 14212 0 1 0 1
+gate high_all 1 0 14230 0 3 1 1
+gate high_all 1 0 14337 0 1 0 1
+gate high_all 1 0 14355 0 3 1 1
+gate high_all 1 0 14462 0 1 0 1
+gate high_all 1 0 14480 0 3 1 1
+gate high_all 1 0 14587 0 1 0 1
+gate high_all 1 0 14605 0 3 1 1
+gate high_all 1 0 14712 0 1 0 1
+gate high_all 1 0 14730 0 3 1 1
+gate high_all 1 0 14837 0 1 0 1
+gate high_all 1 0 14855 0 3 1 1
+gate high_all 1 0 14962 0 1 0 1
+gate high_all 1 0 14980 0 3 1 1
+gate high_all 1 0 15087 0 1 0 1
+gate high_all 1 0 15105 0 3 1 1
+gate high_all 1 0 15212 0 1 0 1
+gate high_all 1 0 15230 0 3 1 1
+gate high_all 1 0 15337 0 1 0 1
+gate high_all 1 0 15355 0 3 1 1
+gate high_all 1 0 15462 0 1 0 1
+gate high_all 1 0 15480 0 3 1 1
+gate high_all 1 0 15587 0 1 0 1
+gate high_all 1 0 15605 0 3 1 1
+gate high_all 1 0 15712 0 1 0 1
+gate high_all 1 0 15730 0 3 1 1
+gate high_all 1 0 15837 0 1 0 1
+gate high_all 1 0 15855 0 3 1 1
+gate high_all 1 0 15962 0 1 0 1
+gate high_all 1 0 15980 0 3 1 1
+gate high_all 1 0 16087 0 1 0 1
+gate high_all 1 0 16105 0 3 1 1
+gate high_all 1 0 16212 0 1 0 1
+gate high_all 1 0 16230 0 3 1 1
+gate high_all 1 0 7337 0 1 0 1
+gate high_all 1 0 7355 0 3 1 1
+gate high_all 1 0 7462 0 1 0 1
+gate high_all 1 0 7480 0 3 1 1
+gate high_all 1 0 7587 0 1 0 1
+gate high_all 1 0 7605 0 3 1 1
+gate high_all 1 0 7712 0 1 0 1
+gate high_all 1 0 7730 0 3 1 1
+gate high_all 1 0 7837 0 1 0 1
+gate high_all 1 0 7855 0 3 1 1
+gate high_all 1 0 7962 0 1 0 1
+gate high_all 1 0 7980 0 3 1 1
+gate high_all 1 0 8087 0 1 0 1
+gate high_all 1 0 8105 0 3 1 1
+gate high_all 1 0 8212 0 1 0 1
+gate high_all 1 0 8230 0 3 1 1
+gate high_all 1 0 8337 0 1 0 1
+gate high_all 1 0 8355 0 3 1 1
+gate high_all 1 0 8462 0 1 0 1
+gate high_all 1 0 8480 0 3 1 1
+gate high_all 1 0 8587 0 1 0 1
+gate high_all 1 0 8605 0 3 1 1
+gate high_all 1 0 8712 0 1 0 1
+gate high_all 1 0 8730 0 3 1 1
+gate high_all 1 0 8837 0 1 0 1
+gate high_all 1 0 8855 0 3 1 1
+gate high_all 1 0 8962 0 1 0 1
+gate high_all 1 0 8980 0 3 1 1
+gate high_all 1 0 9087 0 1 0 1
+gate high_all 1 0 9105 0 3 1 1
+gate high_all 1 0 9212 0 1 0 1
+gate high_all 1 0 9230 0 3 1 1
+gate high_all 1 0 9337 0 1 0 1
+gate high_all 1 0 9355 0 3 1 1
+gate high_all 1 0 9462 0 1 0 1
+gate high_all 1 0 9480 0 3 1 1
+gate high_all 1 0 9587 0 1 0 1
+gate high_all 1 0 9605 0 3 1 1
+gate high_all 1 0 9712 0 1 0 1
+gate high_all 1 0 9730 0 3 1 1
+gate high_all 1 0 9837 0 1 0 1
+gate high_all 1 0 9855 0 3 1 1
+gate high_all 1 0 9962 0 1 0 1
+gate high_all 1 0 9980 0 3 1 1
+gate low_all 1 0 10080 0 4 0 1
+gate low_all 1 0 10205 0 4 0 1
+gate low_all 1 0 10330 0 4 0 1
+gate low_all 1 0 10455 0 4 0 1
+gate low_all 1 0 10580 0 4 0 1
+gate low_all 1 0 10705 0 4 0 1
+gate low_all 1 0 10830 0 4 0 1
+gate low_all 1 0 10955 0 4 0 1
+gate low_all 1 0 11080 0 4 0 1
+gate low_all 1 0 11205 0 4 0 1
+gate low_all 1 0 11330 0 4 0 1
+gate low_all 1 0 11455 0 4 0 1
+gate low_all 1 0 11580 0 4 0 1
+gate low_all 1 0 11705 0 4 0 1
+gate low_all 1 0 11830 0 4 0 1
+gate low_all 1 0 11955 0 4 0 1
+gate low_all 1 0 12080 0 4 0 1
+gate low_all 1 0 12205 0 4 0 1
+gate low_all 1 0 12330 0 4 0 1
+gate low_all 1 0 12455 0 4 0 1
+gate low_all 1 0 12580 0 4 0 1
+gate low_all 1 0 12705 0 4 0 1
+gate low_all 1 0 12830 0 4 0 1
+gate low_all 1 0 12955 0 4 0 1
+gate low_all 1 0 13080 0 4 0 1
+gate low_all 1 0 13205 0 4 0 1
+gate low_all 1 0 13330 0 4 0 1
+gate low_all 1 0 13455 0 4 0 1
+gate low_all 1 0 13580 0 4 0 1
+gate low_all 1 0 13705 0 4 0 1
+gate low_all 1 0 13830 0 4 0 1
+gate low_all 1 0 13955 0 4 0 1
+gate low_all 1 0 14080 0 4 0 1
+gate low_all 1 0 14205 0 4 0 1
+gate low_all 1 0 14330 0 4 0 1
+gate low_all 1 0 14455 0 4 0 1
+gate low_all 1 0 14580 0 4 0 1
+gate low_all 1 0 14705 0 4 0 1
+gate low_all 1 0 14830 0 4 0 1
+gate low_all 1 0 14955 0 4 0 1
+gate low_all 1 0 15080 0 4 0 1
+gate low_all 1 0 15205 0 4 0 1
+gate low_all 1 0 15330 0 4 0 1
+gate low_all 1 0 15455 0 4 0 1
+gate low_all 1 0 15580 0 4 0 1
+gate low_all 1 0 15705 0 4 0 1
+gate low_all 1 0 15830 0 4 0 1
+gate low_all 1 0 15955 0 4 0 1
+gate low_all 1 0 16080 0 4 0 1
+gate low_all 1 0 16205 0 4 0 1
+gate low_all 1 0 7330 0 4 0 1
+gate low_all 1 0 7455 0 4 0 1
+gate low_all 1 0 7580 0 4 0 1
+gate low_all 1 0 7705 0 4 0 1
+gate low_all 1 0 7830 0 4 0 1
+gate low_all 1 0 7955 0 4 0 1
+gate low_all 1 0 8080 0 4 0 1
+gate low_all 1 0 8205 0 4 0 1
+gate low_all 1 0 8330 0 4 0 1
+gate low_all 1 0 8455 0 4 0 1
+gate low_all 1 0 8580 0 4 0 1
+gate low_all 1 0 8705 0 4 0 1
+gate low_all 1 0 8830 0 4 0 1
+gate low_all 1 0 8955 0 4 0 1
+gate low_all 1 0 9080 0 4 0 1
+gate low_all 1 0 9205 0 4 0 1
+gate low_all 1 0 9330 0 4 0 1
+gate low_all 1 0 9455 0 4 0 1
+gate low_all 1 0 9580 0 4 0 1
+gate low_all 1 0 9705 0 4 0 1
+gate low_all 1 0 9830 0 4 0 1
+gate low_all 1 0 9955 0 4 0 1
+gate squares_all 1 0 10005 0 2 1 1
+gate squares_all 1 0 10118 0 2 0 1
+gate squares_all 1 0 10130 0 2 1 1
+gate squares_all 1 0 10243 0 2 0 1
+gate squares_all 1 0 10255 0 2 1 1
+gate squares_all 1 0 10368 0 2 0 1
+gate squares_all 1 0 10380 0 2 1 1
+gate squares_all 1 0 10493 0 2 0 1
+gate squares_all 1 0 10505 0 2 1 1
+gate squares_all 1 0 10618 0 2 0 1
+gate squares_all 1 0 10630 0 2 1 1
+gate squares_all 1 0 10743 0 2 0 1
+gate squares_all 1 0 10755 0 2 1 1
+gate squares_all 1 0 10868 0 2 0 1
+gate squares_all 1 0 10880 0 2 1 1
+gate squares_all 1 0 10993 0 2 0 1
+gate squares_all 1 0 11005 0 2 1 1
+gate squares_all 1 0 11118 0 2 0 1
+gate squares_all 1 0 11130 0 2 1 1
+gate squares_all 1 0 11243 0 2 0 1
+gate squares_all 1 0 11255 0 2 1 1
+gate squares_all 1 0 11368 0 2 0 1
+gate squares_all 1 0 11380 0 2 1 1
+gate squares_all 1 0 11493 0 2 0 1
+gate squares_all 1 0 11505 0 2 1 1
+gate squares_all 1 0 11618 0 2 0 1
+gate squares_all 1 0 11630 0 2 1 1
+gate squares_all 1 0 11743 0 2 0 1
+gate squares_all 1 0 11755 0 2 1 1
+gate squares_all 1 0 11868 0 2 0 1
+gate squares_all 1 0 11880 0 2 1 1
+gate squares_all 1 0 11993 0 2 0 1
+gate squares_all 1 0 12005 0 2 1 1
+gate squares_all 1 0 12118 0 2 0 1
+gate squares_all 1 0 12130 0 2 1 1
+gate squares_all 1 0 12243 0 2 0 1
+gate squares_all 1 0 12255 0 2 1 1
+gate squares_all 1 0 12368 0 2 0 1
+gate squares_all 1 0 12380 0 2 1 1
+gate squares_all 1 0 12493 0 2 0 1
+gate squares_all 1 0 12505 0 2 1 1
+gate squares_all 1 0 12618 0 2 0 1
+gate squares_all 1 0 12630 0 2 1 1
+gate squares_all 1 0 12743 0 2 0 1
+gate squares_all 1 0 12755 0 2 1 1
+gate squares_all 1 0 12868 0 2 0 1
+gate squares_all 1 0 12880 0 2 1 1
+gate squares_all 1 0 12993 0 2 0 1
+gate squares_all 1 0 13005 0 2 1 1
+gate squares_all 1 0 13118 0 2 0 1
+gate squares_all 1 0 13130 0 2 1 1
+gate squares_all 1 0 13243 0 2 0 1
+gate squares_all 1 0 13255 0 2 1 1
+gate squares_all 1 0 13368 0 2 0 1
+gate squares_all 1 0 13380 0 2 1 1
+gate squares_all 1 0 13493 0 2 0 1
+gate squares_all 1 0 13505 0 2 1 1
+gate squares_all 1 0 13618 0 2 0 1
+gate squares_all 1 0 13630 0 2 1 1
+gate squares_all 1 0 13743 0 2 0 1
+gate squares_all 1 0 13755 0 2 1 1
+gate squares_all 1 0 13868 0 2 0 1
+gate squares_all 1 0 13880 0 2 1 1
+gate squares_all 1 0 13993 0 2 0 1
+gate squares_all 1 0 14005 0 2 1 1
+gate squares_all 1 0 14118 0 2 0 1
+gate squares_all 1 0 14130 0 2 1 1
+gate squares_all 1 0 14243 0 2 0 1
+gate squares_all 1 0 14255 0 2 1 1
+gate squares_all 1 0 14368 0 2 0 1
+gate squares_all 1 0 14380 0 2 1 1
+gate squares_all 1 0 14493 0 2 0 1
+gate squares_all 1 0 14505 0 2 1 1
+gate squares_all 1 0 14618 0 2 0 1
+gate squares_all 1 0 14630 0 2 1 1
+gate squares_all 1 0 14743 0 2 0 1
+gate squares_all 1 0 14755 0 2 1 1
+gate squares_all 1 0 14868 0 2 0 1
+gate squares_all 1 0 14880 0 2 1 1
+gate squares_all 1 0 14993 0 2 0 1
+gate squares_all 1 0 15005 0 2 1 1
+gate squares_all 1 0 15118 0 2 0 1
+gate squares_all 1 0 15130 0 2 1 1
+gate squares_all 1 0 15243 0 2 0 1
+gate squares_all 1 0 15255 0 2 1 1
+gate squares_all 1 0 15368 0 2 0 1
+gate squares_all 1 0 15380 0 2 1 1
+gate squares_all 1 0 15493 0 2 0 1
+gate squares_all 1 0 15505 0 2 1 1
+gate squares_all 1 0 15618 0 2 0 1
+gate squares_all 1 0 15630 0 2 1 1
+gate squares_all 1 0 15743 0 2 0 1
+gate squares_all 1 0 15755 0 2 1 1
+gate squares_all 1 0 15868 0 2 0 1
+gate squares_all 1 0 15880 0 2 1 1
+gate squares_all 1 0 15993 0 2 0 1
+gate squares_all 1 0 16005 0 2 1 1
+gate squares_all 1 0 16118 0 2 0 1
+gate squares_all 1 0 16130 0 2 1 1
+gate squares_all 1 0 16243 0 2 0 1
+gate squares_all 1 0 16255 0 2 1 1
+gate squares_all 1 0 7368 0 2 0 1
+gate squares_all 1 0 7380 0 2 1 1
+gate squares_all 1 0 7493 0 2 0 1
+gate squares_all 1 0 7505 0 2 1 1
+gate squares_all 1 0 7618 0 2 0 1
+gate squares_all 1 0 7630 0 2 1 1
+gate squares_all 1 0 7743 0 2 0 1
+gate squares_all 1 0 7755 0 2 1 1
+gate squares_all 1 0 7868 0 2 0 1
+gate squares_all 1 0 7880 0 2 1 1
+gate squares_all 1 0 7993 0 2 0 1
+gate squares_all 1 0 8005 0 2 1 1
+gate squares_all 1 0 8118 0 2 0 1
+gate squares_all 1 0 8130 0 2 1 1
+gate squares_all 1 0 8243 0 2 0 1
+gate squares_all 1 0 8255 0 2 1 1
+gate squares_all 1 0 8368 0 2 0 1
+gate squares_all 1 0 8380 0 2 1 1
+gate squares_all 1 0 8493 0 2 0 1
+gate squares_all 1 0 8505 0 2 1 1
+gate squares_all 1 0 8618 0 2 0 1
+gate squares_all 1 0 8630 0 2 1 1
+gate squares_all 1 0 8743 0 2 0 1
+gate squares_all 1 0 8755 0 2 1 1
+gate squares_all 1 0 8868 0 2 0 1
+gate squares_all 1 0 8880 0 2 1 1
+gate squares_all 1 0 8993 0 2 0 1
+gate squares_all 1 0 9005 0 2 1 1
+gate squares_all 1 0 9118 0 2 0 1
+gate squares_all 1 0 9130 0 2 1 1
+gate squares_all 1 0 9243 0 2 0 1
+gate squares_all 1 0 9255 0 2 1 1
+gate squares_all 1 0 9368 0 2 0 1
+gate squares_all 1 0 9380 0 2 1 1
+gate squares_all 1 0 9493 0 2 0 1
+gate squares_all 1 0 9505 0 2 1 1
+gate squares_all 1 0 9618 0 2 0 1
+gate squares_all 1 0 9630 0 2 1 1
+gate squares_all 1 0 9743 0 2 0 1
+gate squares_all 1 0 9755 0 2 1 1
+gate squares_all 1 0 9868 0 2 0 1
+gate squares_all 1 0 9880 0 2 1 1
+gate squares_all 1 0 9993 0 2 0 1
+gate sum_all 1 0 10024 0 3 0 1
+gate sum_all 1 0 10030 0 1 1 1
+gate sum_all 1 0 10149 0 3 0 1
+gate sum_all 1 0 10155 0 1 1 1
+gate sum_all 1 0 10274 0 3 0 1
+gate sum_all 1 0 10280 0 1 1 1
+gate sum_all 1 0 10399 0 3 0 1
+gate sum_all 1 0 10405 0 1 1 1
+gate sum_all 1 0 10524 0 3 0 1
+gate sum_all 1 0 10530 0 1 1 1
+gate sum_all 1 0 10649 0 3 0 1
+gate sum_all 1 0 10655 0 1 1 1
+gate sum_all 1 0 10774 0 3 0 1
+gate sum_all 1 0 10780 0 1 1 1
+gate sum_all 1 0 10899 0 3 0 1
+gate sum_all 1 0 10905 0 1 1 1
+gate sum_all 1 0 11024 0 3 0 1
+gate sum_all 1 0 11030 0 1 1 1
+gate sum_all 1 0 11149 0 3 0 1
+gate sum_all 1 0 11155 0 1 1 1
+gate sum_all 1 0 11274 0 3 0 1
+gate sum_all 1 0 11280 0 1 1 1
+gate sum_all 1 0 11399 0 3 0 1
+gate sum_all 1 0 11405 0 1 1 1
+gate sum_all 1 0 11524 0 3 0 1
+gate sum_all 1 0 11530 0 1 1 1
+gate sum_all 1 0 11649 0 3 0 1
+gate sum_all 1 0 11655 0 1 1 1
+gate sum_all 1 0 11774 0 3 0 1
+gate sum_all 1 0 11780 0 1 1 1
+gate sum_all 1 0 11899 0 3 0 1
+gate sum_all 1 0 11905 0 1 1 1
+gate sum_all 1 0 12024 0 3 0 1
+gate sum_all 1 0 12030 0 1 1 1
+gate sum_all 1 0 12149 0 3 0 1
+gate sum_all 1 0 12155 0 1 1 1
+gate sum_all 1 0 12274 0 3 0 1
+gate sum_all 1 0 12280 0 1 1 1
+gate sum_all 1 0 12399 0 3 0 1
+gate sum_all 1 0 12405 0 1 1 1
+gate sum_all 1 0 12524 0 3 0 1
+gate sum_all 1 0 12530 0 1 1 1
+gate sum_all 1 0 12649 0 3 0 1
+gate sum_all 1 0 12655 0 1 1 1
+gate sum_all 1 0 12774 0 3 0 1
+gate sum_all 1 0 12780 0 1 1 1
+gate sum_all 1 0 12899 0 3 0 1
+gate sum_all 1 0 12905 0 1 1 1
+gate sum_all 1 0 13024 0 3 0 1
+gate sum_all 1 0 13030 0 1 1 1
+gate sum_all 1 0 13149 0 3 0 1
+gate sum_all 1 0 13155 0 1 1 1
+gate sum_all 1 0 13274 0 3 0 1
+gate sum_all 1 0 13280 0 1 1 1
+gate sum_all 1 0 13399 0 3 0 1
+gate sum_all 1 0 13405 0 1 1 1
+gate sum_all 1 0 13524 0 3 0 1
+gate sum_all 1 0 13530 0 1 1 1
+gate sum_all 1 0 13649 0 3 0 1
+gate sum_all 1 0 13655 0 1 1 1
+gate sum_all 1 0 13774 0 3 0 1
+gate sum_all 1 0 13780 0 1 1 1
+gate sum_all 1 0 13899 0 3 0 1
+gate sum_all 1 0 13905 0 1 1 1
+gate sum_all 1 0 14024 0 3 0 1
+gate sum_all 1 0 14030 0 1 1 1
+gate sum_all 1 0 14149 0 3 0 1
+gate sum_all 1 0 14155 0 1 1 1
+gate sum_all 1 0 14274 0 3 0 1
+gate sum_all 1 0 14280 0 1 1 1
+gate sum_all 1 0 14399 0 3 0 1
+gate sum_all 1 0 14405 0 1 1 1
+gate sum_all 1 0 14524 0 3 0 1
+gate sum_all 1 0 14530 0 1 1 1
+gate sum_all 1 0 14649 0 3 0 1
+gate sum_all 1 0 14655 0 1 1 1
+gate sum_all 1 0 14774 0 3 0 1
+gate sum_all 1 0 14780 0 1 1 1
+gate sum_all 1 0 14899 0 3 0 1
+gate sum_all 1 0 14905 0 1 1 1
+gate sum_all 1 0 15024 0 3 0 1
+gate sum_all 1 0 15030 0 1 1 1
+gate sum_all 1 0 15149 0 3 0 1
+gate sum_all 1 0 15155 0 1 1 1
+gate sum_all 1 0 15274 0 3 0 1
+gate sum_all 1 0 15280 0 1 1 1
+gate sum_all 1 0 15399 0 3 0 1
+gate sum_all 1 0 15405 0 1 1 1
+gate sum_all 1 0 15524 0 3 0 1
+gate sum_all 1 0 15530 0 1 1 1
+gate sum_all 1 0 15649 0 3 0 1
+gate sum_all 1 0 15655 0 1 1 1
+gate sum_all 1 0 15774 0 3 0 1
+gate sum_all 1 0 15780 0 1 1 1
+gate sum_all 1 0 15899 0 3 0 1
+gate sum_all 1 0 15905 0 1 1 1
+gate sum_all 1 0 16024 0 3 0 1
+gate sum_all 1 0 16030 0 1 1 1
+gate sum_all 1 0 16149 0 3 0 1
+gate sum_all 1 0 16155 0 1 1 1
+gate sum_all 1 0 16274 0 3 0 1
+gate sum_all 1 0 16280 1 0 1 1
+gate sum_all 1 0 7399 0 3 0 1
+gate sum_all 1 0 7405 0 1 1 1
+gate sum_all 1 0 7524 0 3 0 1
+gate sum_all 1 0 7530 0 1 1 1
+gate sum_all 1 0 7649 0 3 0 1
+gate sum_all 1 0 7655 0 1 1 1
+gate sum_all 1 0 7774 0 3 0 1
+gate sum_all 1 0 7780 0 1 1 1
+gate sum_all 1 0 7899 0 3 0 1
+gate sum_all 1 0 7905 0 1 1 1
+gate sum_all 1 0 8024 0 3 0 1
+gate sum_all 1 0 8030 0 1 1 1
+gate sum_all 1 0 8149 0 3 0 1
+gate sum_all 1 0 8155 0 1 1 1
+gate sum_all 1 0 8274 0 3 0 1
+gate sum_all 1 0 8280 0 1 1 1
+gate sum_all 1 0 8399 0 3 0 1
+gate sum_all 1 0 8405 0 1 1 1
+gate sum_all 1 0 8524 0 3 0 1
+gate sum_all 1 0 8530 0 1 1 1
+gate sum_all 1 0 8649 0 3 0 1
+gate sum_all 1 0 8655 0 1 1 1
+gate sum_all 1 0 8774 0 3 0 1
+gate sum_all 1 0 8780 0 1 1 1
+gate sum_all 1 0 8899 0 3 0 1
+gate sum_all 1 0 8905 0 1 1 1
+gate sum_all 1 0 9024 0 3 0 1
+gate sum_all 1 0 9030 0 1 1 1
+gate sum_all 1 0 9149 0 3 0 1
+gate sum_all 1 0 9155 0 1 1 1
+gate sum_all 1 0 9274 0 3 0 1
+gate sum_all 1 0 9280 0 1 1 1
+gate sum_all 1 0 9399 0 3 0 1
+gate sum_all 1 0 9405 0 1 1 1
+gate sum_all 1 0 9524 0 3 0 1
+gate sum_all 1 0 9530 0 1 1 1
+gate sum_all 1 0 9649 0 3 0 1
+gate sum_all 1 0 9655 0 1 1 1
+gate sum_all 1 0 9774 0 3 0 1
+gate sum_all 1 0 9780 0 1 1 1
+gate sum_all 1 0 9899 0 3 0 1
+gate sum_all 1 0 9905 0 1 1 1
+pc count 5 return 2
+pc count_all 10 move 2
+pc count_all 11 move 2
+pc count_all 12 callregs 2
+pc count_all 20 tuple 2
+pc count_all 21 move 2
+pc count_all 22 cons 2
+pc count_all 23 move 2
+pc count_all 24 move 2
+pc count_all 25 recur 2
+pc count_all 4 testint 3
+pc count_all 5 return 1
+pc count_all 6 loadk 2
+pc count_all 7 sub 2
+pc count_all 8 loadk 2
+pc count_all 9 move 2
+pc process 0 testarity 1
+pc process 1 getelem 1
+pc process 10 move 72
+pc process 11 callregs 72
+pc process 14 callregs 72
+pc process 19 listnil 72
+pc process 2 getelem 1
+pc process 20 move 72
+pc process 21 move 72
+pc process 22 move 72
+pc process 23 callregs 72
+pc process 24 move 71
+pc process 25 move 71
+pc process 26 callregs 72
+pc process 3 getelem 1
+pc process 31 listnil 72
+pc process 32 move 72
+pc process 33 move 72
+pc process 34 move 72
+pc process 35 callregs 72
+pc process 36 move 72
+pc process 37 move 72
+pc process 38 callregs 72
+pc process 4 testint 73
+pc process 43 listnil 72
+pc process 44 move 72
+pc process 45 move 72
+pc process 46 move 72
+pc process 47 callregs 72
+pc process 48 move 72
+pc process 49 move 72
+pc process 5 return 1
+pc process 50 callregs 72
+pc process 55 listnil 72
+pc process 56 move 72
+pc process 57 move 72
+pc process 58 move 72
+pc process 59 callregs 72
+pc process 6 loadk 72
+pc process 62 callregs 72
+pc process 66 loadk 72
+pc process 67 sub 72
+pc process 68 move 72
+pc process 69 move 72
+pc process 7 listnil 72
+pc process 70 recur 72
+pc process 8 move 72
+pc process 9 move 72
+pc readings 10 mul 12
+pc readings 11 move 12
+pc readings 12 move 12
+pc readings 13 tuple 12
+pc readings 14 move 12
+pc readings 15 cons 12
+pc readings 16 move 12
+pc readings 17 move 12
+pc readings 18 recur 12
+pc readings 3 testint 13
+pc readings 4 return 1
+pc readings 5 loadk 12
+pc readings 6 sub 12
+pc readings 7 loadk 12
+pc readings 8 rem 12
+pc readings 9 loadk 12
+pc small 0 testarity 1
+pc small 1 loadk 1
+pc small 11 tuple 1
+pc small 12 tailcall 1
+pc small 2 loadk 1
+pc small 3 listnil 1
+pc small 4 move 1
+pc small 5 move 1
+pc small 6 callregs 1
+pc sum 15 move 1
+pc sum 16 recur 1
+pc sum_all 10 move 1
+pc sum_all 11 move 1
+pc sum_all 12 callregs 1
+pc sum_all 20 tuple 1
+pc sum_all 21 move 1
+pc sum_all 22 cons 1
+pc sum_all 23 move 1
+pc sum_all 24 move 1
+pc sum_all 25 recur 1
+pc sum_all 4 testint 1
+pc sum_all 6 loadk 1
+pc sum_all 7 sub 1
+pc sum_all 8 loadk 1
+pc sum_all 9 move 1

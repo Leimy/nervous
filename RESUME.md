@@ -4,6 +4,8 @@ The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M35 covers the 
 
 ## Last acceptance
 
+- **M40 complete.** Limb and zombie passed both full suites and `mk jit-check`. With `nervous_loopjit=1` run `./nervous-jit -p 1 -s -r tests/jit/selector.nv pair_fair`. Expect 35840 on both hosts. Only ARM64 should record paired entries. [Usage](tools/jit/README.md#paired-register-calls) and [replay](bench/runs/m40-calls/README.md)
+
 - **M39 complete.** Limb and zombie passed both full suites and `mk jit-check`. The ARM64 loop JIT now selects between native paths per actor. Leave child saving opt-in. Check `tests/jit/selector.nv` with `small` and `large` and expect 489216 and 27482112. The selector grant checks should report caches on limb and zero on zombie. [Usage](tools/jit/README.md#adaptive-path-selection) · [Two-host replay](bench/runs/m39-integrated/README.md)
 
 - **M38 resumable children.** The ordinary and JIT-enabled suites and `mk jit-check` passed on both hosts. On limb use [the two switches](tools/jit/README.md#resumable-child-calls) and check for 616 first-iteration grants and a reply from `child_fair`. Zombie should report zero child saves. [Measurements and rerun commands](bench/runs/m38-child/README.md)
@@ -50,6 +52,6 @@ For the full ordinary suite run `mk tests && rc tests/run.rc`. For a runtime cha
 
 Refresh the Erlang comparison with matching cold and warm timing boundaries. The JIT remains single-scheduler. Any multicore design needs to address publication, actor migration and code lifetime. [M39 scope](milestones/39-native-path-selection.md)
 
-Investigate the [small AMD64 fallback regressions](bench/runs/m39-integrated/README.md#amd64-fallback) first. The timed builds performed zero direct calls, so isolate shared executor and code layout costs. Also investigate the [M37](milestones/37-native-function-calls.md) AMD64 cold slowdown of roughly 1% on Forest and 0.6% on mixed spans. Consider limiting repeated speculation on long helpers before widening eligibility.
+Investigate the [small AMD64 fallback regressions](bench/runs/m39-integrated/README.md#amd64-fallback). The timed builds performed zero direct calls, so isolate shared executor and code layout costs. Also investigate the [M37](milestones/37-native-function-calls.md) AMD64 cold slowdown of roughly 1% on Forest and 0.6% on mixed spans. Consider limiting repeated speculation on long helpers before widening eligibility.
 
 Direct TCP node sessions assume trusted peers. Use the M33 SSH endpoint for authenticated connections. Forwarding arbitrary PIDs, idle admission and sender assistance remain open. [Distribution](docs/distribution.md) · [Tasks](STATUS.md#task-ledger) · [Performance work](bench/README.md#current-performance-work)

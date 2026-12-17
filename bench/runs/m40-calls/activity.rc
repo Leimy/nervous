@@ -1,0 +1,16 @@
+#!/bin/rc
+rfork e
+nervous_avljit=1
+nervous_loopjit=1
+nervous_direct=1
+nervous_pairs=()
+for(nervous_child in 0 1) for(job in small large){
+    ./realcurrent -p 1 -s -X panel.bc $job >a >[2]di || exit run
+    echo $job $nervous_child `{cat a}
+    grep '^stats: (JIT pairs|JIT direct|JIT calls|JIT admission|dispatches|GC)' di || exit stats
+}
+for(job in combined echo_only){
+    nervous_child=0 ./realcurrent -p 1 -s -X jobs.bc $job >a >[2]di || exit service
+    echo $job 0 `{cat a}
+    grep '^stats: (JIT pairs|JIT direct|JIT calls|JIT admission|dispatches|GC)' di || exit stats
+}

@@ -2,6 +2,8 @@
 
 ## Current position
 
+[M40 paired register calls](milestones/40-five-reports.md) is complete on limb and zombie. The opt-in ARM64 JIT can run two eligible calls and the moves between them in one block. [Five reports and mixed services](bench/runs/m40-calls/README.md)
+
 [M39 native path selection](milestones/39-native-path-selection.md) is complete. ARM64 actors can select the direct loop or compiled chain using five optional history entries. Both hosts passed the ordinary and JIT-enabled suites and JIT checks. AMD64 keeps its frame path. [Two-host comparison](bench/runs/m39-integrated/README.md)
 
 M38 is complete. [Resumable native children](milestones/38-native-execution.md#resumable-child-calls) are opt-in on ARM64. Both machines passed ordinary and JIT-enabled suites and JIT checks. [Curve, peer and AMD64 measurements](bench/runs/m38-child/README.md)
@@ -70,11 +72,13 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 | 37 Native function calls | complete | M36 | [Direct leaf and checked-grid calls](milestones/37-native-function-calls.md) |
 | 38 Native execution | complete | M37 | [Collector, shared arenas and resumable calls](milestones/38-native-execution.md) |
 | 39 Native path selection | complete | M38 | [Byte admission, per-actor selection and two-host validation](milestones/39-native-path-selection.md) |
+| 40 Paired register calls | complete | M39 | [Profile, implementation and acceptance](milestones/40-five-reports.md) |
 
 ## Task ledger
 
 | Task | Milestone / role | State | Dependencies | Write set and objective |
 |---|---|---|---|---|
+| paired calls | M40 / coordinator | passed on both hosts | M39 | [Grant, moving GC, peer and service checks](bench/runs/m40-calls/README.md) |
 | native path selection | M39 / coordinator | done | M38 | [Five-entry ARM64 selector](tools/jit/README.md#adaptive-path-selection), [byte admission](bench/runs/m39-admit/README.md) and [two-host results](bench/runs/m39-integrated/README.md) |
 | irregular calls and defaults | M38 / coordinator | done | resumable child calls | [Keep child saving opt-in after the irregular and service runs on limb](bench/runs/m38-irregular-child/README.md) |
 | resumable child calls | M38 / coordinator | done | ARM64 native continuation | [Save a charged child or return across a yield](tools/jit/README.md#resumable-child-calls) |

@@ -1,0 +1,566 @@
+--- cmd/nervous/main.c
++++ cmd/nervous/main.c
+@@ -7,6 +7,33 @@
+ #include "../../include/nvcompile.h"
+ #include "../../include/nvexec.h"
+ #ifdef NVAVLJIT
++#include "../../include/m38.h"
++uvlong mt[14], mc[14], ma[14];
++extern void mstats(void);
++static int trial;
++static int resetjit;
++int phase;
++static uvlong hz;
++static void
++calibrate(void)
++{
++	uvlong a,b;
++	vlong x,y;
++	fastticks(&hz);
++	if(hz<23900000 || hz>24100000)
++		sysfatal("check counter frequency %llud",hz);
++	if(access("/env/m37cal",AREAD)<0)
++		return;
++	x=nsec();
++	m37clk(&a);
++	sleep(20);
++	m37clk(&b);
++	y=nsec();
++	fastticks(&hz);
++	if(hz == 0 || b <= a || (b-a)*1000000000ULL/(y-x) < hz*98/100 ||
++	   (b-a)*1000000000ULL/(y-x) > hz*102/100)
++		sysfatal("clock %llud %llud %lld",hz,b-a,y-x);
++}
+ #include "../../include/nvavljit.h"
+ #endif
+ #include "../../include/nvproc.h"
+@@ -317,6 +344,20 @@
+ 	vlong start;
+ 	uintptr brk0;
+ 
++#ifdef NVAVLJIT
++	uvlong a,b,c,empty,whole;
++
++	int i;
++	if(nsched!=1 || gcoffload || gcstress || !stats)
++		sysfatal("M37 needs one scheduler, normal inline GC and -s");
++
++	resetjit=100;
++
++	calibrate();
++	phase = trial & 7;
++again:
++	if(input && seek(0,0,0)<0) sysfatal("rewind: %r");
++#endif
+ 	start = 0;
+ 	brk0 = 0;
+ 	entry = argv[0];
+@@ -415,18 +456,42 @@
+ 	}
+ 	/* D087: N=1 runs the same loop on this proc alone; -p N forks the rest. */
+ #ifdef NVAVLJIT
+-	nvavlstart(m, nsched);
+-	nvloopstart(m, nsched);
++	if(!trial || trial==resetjit){
++		nvavlstart(m, nsched);
++		nvloopstart(m, nsched);
++	}
+ #endif
+ 	nvmachineprepare(sched);
+ 	machine = sched;
+ 	atnotify(interrupt, 1);
++#ifdef NVAVLJIT
++	memset(mt,0,sizeof mt);
++	memset(mc,0,sizeof mc);
++	m37clk(&a);
++#endif
+ 	state = nvmachinerun(sched, err, sizeof err);
++#ifdef NVAVLJIT
++	m37clk(&b);
++	whole=b-a;
++#endif
+ 	atnotify(interrupt, 0);
+ 	machine = nil;
+ #ifdef NVAVLJIT
+-	nvloopstop(stats);
+-	nvavlstop(stats);
++	empty=0;
++	for(i=0;i<10000;i++){
++		m37clk(&a);
++		m37clk(&c);
++		empty+=c-a;
++	}
++	fprint(2,"row %d %llud %llud %llud %llud %llud",trial,hz,whole,empty,
++		sched->sched[0]->reductions,sched->sched[0]->collections);
++	for(i=0;i<nelem(mt);i++)
++		fprint(2," %llud %llud",mc[i],mt[i]);
++	mstats();
++	if(trial==resetjit-1 || trial==23){
++		nvloopstop(0);
++		nvavlstop(0);
++	}
+ #endif
+ 	if(stats){
+ 		Bflush(bout);
+@@ -466,6 +531,14 @@
+ 	Bterm(bout);
+ 	Bterm(berr);
+ 	nvschedfree(sched);
++#ifdef NVAVLJIT
++	free(bout);
++	free(berr);
++	if(++trial<24){
++		free(sched);
++		goto again;
++	}
++#endif
+ 	free(sched);
+ 	nvmodulefree(m);
+ 	exits(nil);
+--- lib/sched.c
++++ lib/sched.c
+@@ -6,6 +6,7 @@
+ #include "../include/nvexec.h"
+ #include "../include/nvproc.h"
+ #include "../include/nvsched.h"
++#include "../include/m38.h"
+ 
+ /* Both bintime layouts expose the tick counter and its frequency.
+  * Older kernels lack the fourth field read by libc uptime(). */
+@@ -1615,11 +1616,19 @@
+ {
+ 	int ok;
+ 
+-	if(demand){
++
++#ifdef PROBE1
++MSTART(3);
++#endif
++if(demand){
+ 		nvexecgc(e);
+ 		ok = e->gcretry == 1;
+ 	}else
+ 		ok = nvexeccollect(e, 0) == 0;
++#ifdef PROBE1
++MEND(3);
++#endif
++
+ 	if(ok)
+ 		sc->gcoutputwords += e->livewords;
+ 	gcsample(sc, e, ok);
+@@ -2007,7 +2016,19 @@
+ 	}
+ 	before = e->reductions;
+ 	start = sc->profile ? clockns() : 0;
+-	state = nvexecrun(e, s->quantum);
++	if(sc->dispatches==1){
++        if(slot!=s->rootslot)sysfatal("root");
++        MSTART(2);
++    }
++#ifdef PROBE1
++    else MEND(1);
++#endif
++    state = nvexecrun(e, s->quantum);
++    if(state==NvDone && slot==s->rootslot)
++        MEND(2);
++#ifdef PROBE1
++    else MSTART(1);
++#endif
+ 	if(sc->profile)
+ 		sc->execns += clockns()-start;
+ 	sc->reductions += e->reductions - before;
+--- lib/exec.c
++++ lib/exec.c
+@@ -4,8 +4,19 @@
+ #include "../include/nvbc.h"
+ #include "../include/nvvm.h"
+ #include "../include/nvexec.h"
++#include "../include/m38.h"
+ #ifdef NVAVLJIT
+ #include "../include/nvavljit.h"
++#ifdef PROBE2
++static int ready40(NvExec *e, NvFunc *f, NvInsn *in){
++    int v;
++    MSTART(8);
++    v = nvloopready(e,f,in);
++    MEND(8);
++    return v;
++}
++#define nvloopready ready40
++#endif
+ #endif
+ #ifdef NVNATIVE
+ #include "../include/nvnative.h"
+@@ -309,7 +320,11 @@
+ 	e->guardfail = -1;
+ 	e->binsubj = -1;
+ 	/* Initial copying used non-moving chunks; compact once before execution. */
+-	rc = nvexeccollect(e, 0);
++	#ifdef PROBE7
++    rc = nvexeccollect(e, 16384);
++#else
++    rc = nvexeccollect(e, 0);
++#endif
+ 	if(rc < 0){
+ 		snprint(err,nerr, rc == NvTermlimit ? "system_limit" : "out_of_memory");
+ 		nvexecfree(e);
+@@ -905,7 +920,15 @@
+ 	int resume;
+ 	uvlong used;
+ 
++
++#ifdef PROBE2
++MSTART(3);
++#endif
+ 	used = nvloopafter(e, curfunc(e), curregs(e), curpc(e), dst, budget, &resume);
++#ifdef PROBE2
++MEND(3);
++#endif
++
+ 	if(used)
+ 		setpc(e, resume);
+ 	return used;
+@@ -920,14 +943,30 @@
+ 	ulong caller;
+ 	int dst;
+ 
++
++#ifdef PROBE2
++MSTART(4);
++#endif
+ 	used = nvlooprun(e, f, in, r, budget, resume, entering);
++#ifdef PROBE2
++MEND(4);
++#endif
++
+ 	if(*resume < 0){
+-		caller = e->stack[e->fp+NvFramecaller];
++
++#ifdef PROBE4
++MSTART(4);
++#endif
++caller = e->stack[e->fp+NvFramecaller];
+ 		dst = e->stack[e->fp+NvFramedst];
+ 		e->stack[caller+NvFramehdr+dst] = r[1];
+ 		e->sp = e->fp;
+ 		e->fp = caller;
+ 		e->nframe--;
++#ifdef PROBE4
++MEND(4);
++#endif
++
+ 		used += afterreturn(e, dst, budget-used);
+ 	}
+ 	return used;
+@@ -1141,7 +1180,15 @@
+ 	ulong caller;
+ 
+ 	live = in->op == Orecur;
++
++#ifdef PROBE2
++MSTART(5);
++#endif
+ 	charge = nvloopcall(e, in, r+(live ? 1 : in->c), budget, &state);
++#ifdef PROBE2
++MEND(5);
++#endif
++
+ 	if(charge == 0)
+ 		return 0;
+ 	if(!live)
+@@ -1212,7 +1259,24 @@
+ 		pc = (ulong)frame[NvFramepc];
+ 		insn = &func->insn[pc];
+ 		hosterr[0] = 0;
+-		rc = prepare(e, insn, quantum-used, &ir, &real, hosterr, sizeof hosterr);
++
++#ifdef PROBE5
++MSTART(5);
++#endif
++		#ifdef PROBE8
++        if(insn->op==Ocallregs)mc[3]++;
++        else if(insn->op==Oreturn)mc[4]++;
++        else if(insn->op==Otuple)mc[5]++;
++        else if(insn->op==Ocons)mc[6]++;
++        else if(insn->op==Olistnil)mc[7]++;
++        else if(insn->op==Orecur)mc[8]++;
++        else mc[9]++;
++#endif
++        rc = prepare(e, insn, quantum-used, &ir, &real, hosterr, sizeof hosterr);
++#ifdef PROBE5
++MEND(5);
++#endif
++
+ 		if(rc > 0){
+ 			if(rc == PrepCollect) return NvCollect;
+ 			used += 3;
+@@ -1246,8 +1310,16 @@
+ 		case Omove:
+ 			regs[insn->a] = regs[insn->b]; setpc(e, pc+1); break;
+ 		case Olistnil: case Ocons:
+-			v = insn->op == Olistnil ? nvlist(&e->heap,NvNil,NvNil) :
++
++#ifdef PROBE5
++MSTART(3);
++#endif
++v = insn->op == Olistnil ? nvlist(&e->heap,NvNil,NvNil) :
+ 				nvlist(&e->heap,regs[insn->b],regs[insn->c]);
++#ifdef PROBE5
++MEND(3);
++#endif
++
+ 			if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
+ 			regs[insn->a] = v; setpc(e, pc+1); break;
+ 		case Otestlist:
+@@ -1281,7 +1353,15 @@
+ 			setpc(e, pc+1); break;
+ 		case Otuple:
+ 			/* D061: no depth check here any more -- copy/equal/print own it. */
++
++#ifdef PROBE5
++MSTART(4);
++#endif
+ 			v = nvtuple(&e->heap, regs+insn->b, insn->c);
++#ifdef PROBE5
++MEND(4);
++#endif
++
+ 			if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
+ 			regs[insn->a] = v; setpc(e, pc+1); break;
+ 		case Ojump:
+@@ -1307,26 +1387,50 @@
+ 				}
+ 			}
+ #endif
+-			callerfp = e->fp;
++
++#ifdef PROBE4
++MSTART(3);
++#endif
++callerfp = e->fp;
+ 			rc = pushframe(e, e->module->konst[insn->b].call.index,
+ 				NvNil, callerfp, insn->a);
+ 			if(rc == 0){
+ 				/* pushframe can relocate both frames. */
+-				memmove(curregs(e)+1, e->stack+callerfp+NvFramehdr+insn->c,
++
++#ifdef PROBE6
++MSTART(3);
++#endif
++memmove(curregs(e)+1, e->stack+callerfp+NvFramehdr+insn->c,
+ 					insn->d*sizeof(NvTerm));
++#ifdef PROBE6
++MEND(3);
++#endif
++
+ 				setpc(e, insn->d+1);
+ 			}
+ 		called:
+ 			if(rc < 0) return fault(e, e->heap.exhausted ? "system_limit" : "out_of_memory");
+ 			e->stack[callerfp+NvFramepc] = pc+1;
+ 			e->nframe++;
++#ifdef PROBE4
++MEND(3);
++#endif
++
+ 			if(insn->op == Ocallregs){
+ #ifdef NVAVLJIT
+ 				NvInsn *entry;
+ 				int resume;
+ 				uvlong charge;
+ 
++
++#ifdef PROBE2
++MSTART(6);
++#endif
+ 				entry = nvloopentry(e, curfunc(e), insn->d);
++#ifdef PROBE2
++MEND(6);
++#endif
++
+ 				if(entry != nil && used < quantum){
+ 					charge = loopstep(e, curfunc(e), entry, curregs(e), quantum-used, &resume, 1);
+ 					if(resume >= 0)
+@@ -1383,7 +1487,11 @@
+ 			break;
+ 		case Otailcall:
+ 			/* D065/D047: overwrite the current frame in place; nframe unchanged. */
+-			k = &e->module->konst[insn->a];
++
++#ifdef PROBE4
++MSTART(6);
++#endif
++k = &e->module->konst[insn->a];
+ 			targetidx = k->call.index;
+ 			if(targetidx < 0) return fault(e,"bad_function");
+ 			arg = regs[insn->b];
+@@ -1397,13 +1505,25 @@
+ 			for(j = 0; j < target->nreg; j++)
+ 				r[j] = NvNil;
+ 			r[0] = arg;
++#ifdef PROBE4
++MEND(6);
++#endif
++
+ #ifdef NVAVLJIT
+ 			{
+ 				NvInsn *entry;
+ 				int resume, n;
+ 				uvlong charge;
+ 
++
++#ifdef PROBE2
++MSTART(7);
++#endif
+ 				entry = nvlooptail(e, target, arg, quantum-used);
++#ifdef PROBE2
++MEND(7);
++#endif
++
+ 				if(entry != nil){
+ 					n = entry->b;
+ 					memmove(r+1, NvBoxptr(arg)+1, n*sizeof *r);
+@@ -1435,11 +1555,19 @@
+ 				e->sp = 0;
+ 				return NvDone;
+ 			}
+-			dstreg = (int)e->stack[e->fp+NvFramedst];
++
++#ifdef PROBE4
++MSTART(5);
++#endif
++dstreg = (int)e->stack[e->fp+NvFramedst];
+ 			e->stack[callerfp+NvFramehdr+dstreg] = regs[insn->a];
+ 			e->sp = e->fp;
+ 			e->fp = callerfp;
+ 			e->nframe--;
++#ifdef PROBE4
++MEND(5);
++#endif
++
+ #ifdef NVAVLJIT
+ 			{
+ 				uvlong charge;
+--- lib/loopjit.c
++++ lib/loopjit.c
+@@ -6,6 +6,7 @@
+ #include "../include/nvexec.h"
+ #include "../include/nvavljit.h"
+ #include "gridmatch.h"
++#include "../include/m38.h"
+ #include "jitcode.h"
+ 
+ /*
+@@ -199,6 +200,15 @@
+ 	*discarded = retries;
+ }
+ #endif
++
++void
++mstats(void)
++{
++    fprint(2," %d %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud\n",
++        published,reductions,builtwords,pauses,resumes,entries,returned,continued,
++        batches,linkedruns,completed,suspended,savedchild);
++    reductions=builtwords=pauses=resumes=entries=returned=continued=batches=linkedruns=completed=suspended=savedchild=0;
++}
+ 
+ static void
+ emit(Compiler *c, int op, int a, int b, int d)
+@@ -2024,7 +2034,15 @@
+ 	for(i = 1+site->binary; !site->tagged && i <= site->keep; i++)
+ 		if((r[i]&NvTagmask) != NvTagint)
+ 			return 0;
++
++#ifdef PROBE6
++MSTART(4);
++#endif
+ 	memmove(snapshot+1, r+1, site->keep*sizeof *r);
++#ifdef PROBE6
++MEND(4);
++#endif
++
+ 	snapshot[Regs] = 0;
+ 	if(site->suspendpc)
+ 		snapshot[Attempts] = 0;
+@@ -2053,7 +2071,15 @@
+ 		snapshot[Room] = room;
+ 	}
+ 	snapshot[0] = (budget+1)*NvWorkunit - 1 - e->work.count;
++
++#ifdef PROBE3
++MSTART(3);
++#endif
+ 	left = ((uvlong(*)(NvTerm*))site->text)(snapshot);
++#ifdef PROBE3
++MEND(3);
++#endif
++
+ 	if(site->linked)
+ 		linkedruns += snapshot[Commits];
+ 	if(site->helper){
+@@ -2092,8 +2118,11 @@
+ 	}
+ 	/* Zero denotes a header, one a return. Prefix PCs are stored
+ 	 * plus one and always follow a nonempty sequence. */
+-	if(park)
+-		parkchild(site, e, f, r, snapshot, resume);
++	#ifdef PROBE9
++    MSTART(3);
++#endif
++    if(park)
++        parkchild(site, e, f, r, snapshot, resume);
+ 	else if(snapshot[Regs] == 1){
+ 		*resume = -1;
+ 		r[1] = snapshot[1];
+@@ -2109,8 +2138,21 @@
+ 				if(snapshot[Regs+1] & (1<<i))
+ 					r[i] = snapshot[i];
+ 	}else
+-		memmove(r+1, snapshot+1, site->keep*sizeof *r);
+-	work = e->work.count + snapshot[0]-left;
++		{
++
++#ifdef PROBE6
++MSTART(5);
++#endif
++memmove(r+1, snapshot+1, site->keep*sizeof *r);
++#ifdef PROBE6
++MEND(5);
++#endif
++
++}
++	#ifdef PROBE9
++    MEND(3);
++#endif
++    work = e->work.count + snapshot[0]-left;
+ 	e->work.count = work%NvWorkunit;
+ 	cost = work/NvWorkunit;
+ 	/* Only scheduled executions can trade the unused tail of a slice
+@@ -2414,10 +2456,26 @@
+ 	if(chain->adaptive && !live && e->sched && selectloop(e, fn))
+ 		return 0;
+ 	state->map = chain->map;
++
++#ifdef PROBE6
++MSTART(6);
++#endif
+ 	memmove(state->r[0]+1, args, arity*sizeof *args);
++#ifdef PROBE6
++MEND(6);
++#endif
++
+ 	state->r[0][0] = (budget+1)*NvWorkunit - 1 - e->work.count;
+ 	state->r[1][0] = 1;
++
++#ifdef PROBE3
++MSTART(4);
++#endif
+ 	left = ((uvlong(*)(NvTerm*))site->text)(state->r[0]);
++#ifdef PROBE3
++MEND(4);
++#endif
++
+ 	if(left == state->r[0][0])
+ 		return 0;
+ 	work = e->work.count + state->r[0][0]-left;

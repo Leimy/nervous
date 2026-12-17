@@ -71,6 +71,9 @@ struct Compiler {
 	Path paths[Maxpaths];
 };
 
+static void freepairs(int);
+static void initpairs(void);
+static uvlong pairtail(NvExec*, NvFunc*, NvTerm*, int, uvlong, int*);
 static NvModule *module;
 static LoopSite *sites, *posts;
 static uvlong entries, returned, continued, tails, handoffs, rematches;
@@ -119,6 +122,8 @@ nvloopstart(NvModule *m, int schedulers)
 			}
 			posts = mallocz(m->nfunc * sizeof *posts, 1);
 			calls = mallocz(m->nfunc * sizeof *calls, 1);
+			if(direct && calls && enabled("nervous_pairs"))
+				initpairs();
 		}
 	}
 	free(flag);
@@ -129,6 +134,7 @@ nvloopstop(int stats)
 {
 	int i;
 
+	freepairs(stats);
 	if(stats && sites != nil)
 		fprint(2, "stats: JIT direct %llud completed, %llud grid, %llud retries\n",
 			linkedruns, nestedruns, retries);
@@ -2246,6 +2252,9 @@ nvloopafter(NvExec *e, NvFunc *f, NvTerm *r, int pc, int dst, uvlong budget, int
 	if(posts == nil || !eligible(e, budget) || pc <= 0 || pc >= f->ninsn ||
 	   f->insn[pc-1].op != Ocallregs || f->insn[pc-1].a != dst || dst <= 0)
 		return 0;
+	cost = pairtail(e, f, r, pc, budget, resume);
+	if(cost)
+		return cost;
 	site = &posts[f-module->func];
 	if(!site->post){
 		if(site->hits >= Hot || ++site->hits < Hot || !trycompile())
@@ -2429,6 +2438,348 @@ nvloopcall(NvExec *e, NvInsn *in, NvTerm *args, uvlong budget, NvJitCall *state)
 		if(state->r[1][0] > 1)
 			nested++;
 	}
+	batches++;
+	reductions += work/NvWorkunit;
+	return work/NvWorkunit;
+}
+
+/* Join two adjacent register calls. The first builds a value with a
+ * linked loop, the second consumes it with a tagged leaf chain.
+ * Stage arguments in the actual caller window, in bytecode order.
+ * Even dead registers must be exact if the next instruction yields. */
+typedef struct Pair Pair;
+struct Pair {
+	NvInsn *start, *first, *last;
+	int hits, words, recur, tailcost;
+	void *text;
+};
+enum {
+	Caller = Snapwords, Base, Link, Stage, Pairwords,
+	First = 1, Between, Second, Finished,
+	PairSlots = 64, Maxstage = 16,
+};
+static Pair *pairs;
+static uvlong pairruns, pairdone, pairfirst, pairsecond, pairtails;
+
+static void
+freepairs(int stats)
+{
+	int i;
+
+	if(stats && pairs)
+		fprint(2, "stats: JIT pairs %llud entered, %llud returned, %llud first, %llud second, %llud resumed\n",
+			pairruns, pairdone, pairfirst, pairsecond, pairtails);
+	if(pairs){
+		for(i = 0; i < PairSlots; i++)
+			if(pairs[i].text)
+				nvjitfree(pairs[i].text);
+		free(pairs);
+		pairs = nil;
+	}
+	pairruns = pairdone = pairfirst = pairsecond = pairtails = 0;
+}
+
+static NvInsn*
+nextcall(NvFunc *f, NvInsn *in, int *cost)
+{
+	int n;
+
+	for(n = 0; n < Maxstage && in < f->insn+f->ninsn; n++, in++){
+		if(in->op == Ocallregs){
+			if(cost)
+				*cost = n+1;
+			return in;
+		}
+		if(cost && in->op == Ojump && in->a > in-f->insn){
+			in = f->insn+in->a-1;
+			continue;
+		}
+		if(in->op != Omove)
+			break;
+	}
+	return nil;
+}
+
+/* X19 holds the snapshot across both calls. The linked loop already
+ * preserves it around its own leaf. Neither target may enter C. */
+static void
+paircall(Compiler *c, NvFunc *f, NvInsn *in, NvInsn *call, void *text)
+{
+	int i;
+
+	emit(c, Jload, 1, 19, Caller);
+	for(; in < call; in++){
+		if(in->op == Ojump){
+			in = f->insn+in->a-1;
+			continue;
+		}
+		emit(c, Jload, 2, 1, in->b);
+		emit(c, Jstore, 2, 1, in->a);
+	}
+	for(i = 0; i < call->d; i++){
+		emit(c, Jload, 2, 1, call->c+i);
+		emit(c, Jstore, 2, 19, i+1);
+	}
+	literal(c, 17, (uintptr)text);
+	emit(c, Jmove, 0, 19, 0);
+	emit(c, Jcallleaf, 17, 0, 0);
+}
+
+static void
+pairresult(Compiler *c, NvInsn *call)
+{
+	emit(c, Jload, 1, 19, Caller);
+	emit(c, Jload, 2, 19, 1);
+	emit(c, Jstore, 2, 1, call->a);
+}
+
+static void
+compilepair(Pair *p, NvFunc *f)
+{
+	NvInsn *a, *b;
+	LoopSite *loop;
+	CallSite *leaf;
+	Compiler *c;
+	NvFunc *first;
+	int fn, gn, need, tail, nofirst, gap, nosecond;
+
+	a = nextcall(f, p->start+1, nil);
+	if(a == nil || (b = nextcall(f, a+1, &p->tailcost)) == nil)
+		return;
+	fn = module->konst[a->b].call.index;
+	gn = module->konst[b->b].call.index;
+	if(fn < 0 || fn >= module->nfunc || gn < 0 || gn >= module->nfunc)
+		return;
+	loop = sites+fn;
+	leaf = calls+gn;
+	if(!loop->text || !loop->linked || loop->helper || loop->suspendpc ||
+	   loop->unpack < 0 || !loop->tagged || loop->binary ||
+	   loop->entry <= 0 || loop->keep != a->d || loop->pc != a->d+1 ||
+	   !calls[fn].adaptive || !calls[fn].loops[0].text ||
+	   leaf->depth != 1 || !leaf->loops[0].text || !leaf->loops[0].tagged ||
+	   leaf->loops[0].binary || leaf->loops[0].keep != b->d || !trycompile())
+		return;
+	first = module->func+fn;
+	p->first = a;
+	p->last = b;
+	p->recur = loop->entry;
+	p->words = NvFramehdr+first->nreg+loop->framewords;
+	if(p->words < leaf->words)
+		p->words = leaf->words;
+	c = mallocz(sizeof *c, 1);
+	if(c == nil)
+		return;
+	/* Each side has at most 15 moves and 15 arguments. Even with
+	 * four-word literals the two calls fit well within Maxops. */
+	emit(c, Jstore, 19, 0, Base);
+	emit(c, Jstore, 30, 0, Link);
+	emit(c, Jmove, 19, 0, 0);
+	emit(c, Jload, 1, 19, Stage);
+	emit(c, Jcmpi, 1, Between, 0);
+	tail = c->n;
+	branch(c, Eq, 0);
+	paircall(c, f, p->start+1, a, loop->text);
+	literal(c, 3, First);
+	emit(c, Jload, 17, 19, Regs);
+	emit(c, Jcmpi, 17, 1, 0);
+	nofirst = c->n;
+	branch(c, Ne, 0);
+	pairresult(c, a);
+	/* A returned loop leaves one in the marker, exactly the initial
+	 * depth of a one-frame chain. Its successful return clears it. */
+	emit(c, Jstore, 0, 19, 0);
+	c->code[tail].d = c->n;
+	emit(c, Jload, 0, 19, 0);
+	literal(c, 3, Between);
+	need = p->tailcost*NvWorkunit;
+	emit(c, Jcmpi, 0, need, 0);
+	gap = c->n;
+	branch(c, Lo, 0);
+	emit(c, Jsubi, 0, 0, need);
+	emit(c, Jstore, 0, 19, 0);
+	paircall(c, f, a+1, b, leaf->loops[0].text);
+	literal(c, 3, Second);
+	emit(c, Jload, 17, 19, Regs);
+	emit(c, Jcmpi, 17, 0, 0);
+	nosecond = c->n;
+	branch(c, Ne, 0);
+	pairresult(c, b);
+	literal(c, 3, Finished);
+	c->code[nofirst].d = c->code[gap].d = c->code[nosecond].d = c->n;
+	emit(c, Jstore, 3, 19, Stage);
+	emit(c, Jload, 30, 19, Link);
+	emit(c, Jload, 19, 19, Base);
+	emit(c, Jret, 0, 0, 0);
+	p->text = nvjitgenerate(c->code, c->n, JitLoop);
+	if(p->text)
+		published++;
+	free(c);
+}
+
+static void
+initpairs(void)
+{
+	pairs = mallocz(PairSlots*sizeof *pairs, 1);
+}
+
+/* Reconstruct only an incomplete call. The caller already contains
+ * the staged moves and any prior result. Stack space was checked
+ * before entry. No collection can intervene before publication. */
+static void
+pairframe(NvExec *e, NvInsn *call, NvTerm *snap)
+{
+	int fn, n;
+	NvTerm *frame;
+
+	fn = module->konst[call->b].call.index;
+	n = module->func[fn].nreg;
+	frame = e->stack+e->sp;
+	frame[NvFramefunc] = fn;
+	frame[NvFramepc] = call->d+1;
+	frame[NvFramecaller] = e->fp;
+	frame[NvFramedst] = call->a;
+	frame[NvFramehdr] = NvNil;
+	memmove(frame+NvFramehdr+1, snap+1, call->d*sizeof *snap);
+	memset(frame+NvFramehdr+1+call->d, 0, (n-1-call->d)*sizeof *snap);
+	e->fp = e->sp;
+	e->sp += NvFramehdr+n;
+	e->nframe++;
+}
+
+uvlong
+nvlooppair(NvExec *e, NvFunc *f, NvInsn **next, NvTerm *r, uvlong budget)
+{
+	NvTerm s[Pairwords];
+	NvChunk *chunk;
+	NvInsn *in, *call;
+	Pair *p;
+	Hint *h;
+	int fn, cost, stage, shortgrant;
+	ulong room, words;
+	uvlong fuel, left, work;
+
+	if(!pairs || !eligible(e, budget) || !e->sched || e->nframe+2 > e->maxframe)
+		return 0;
+	in = *next;
+	p = pairs+(((uintptr)in>>2)%PairSlots);
+	/* A collision always uses normal dispatch. Give the original
+	 * call path its Hot entries before considering the pair once. */
+	if(!p->text){
+		if(p->start == nil)
+			p->start = in;
+		if(p->start != in || p->hits > Hot || ++p->hits <= Hot)
+			return 0;
+		compilepair(p, f);
+		if(!p->text)
+			return 0;
+	}
+	if(p->start != in || e->sp+p->words > e->nstack)
+		return 0;
+	cost = p->first-in+1;
+	if(budget <= cost)
+		return 0;
+	chunk = e->heap.cur;
+	if(!chunk || !e->heap.managed || e->heap.words >= chunk->cap || chunk->top >= chunk->cap)
+		return 0;
+	room = chunk->cap-chunk->top;
+	if(room > chunk->cap-e->heap.words)
+		room = chunk->cap-e->heap.words;
+	fn = module->konst[p->first->b].call.index;
+	h = findhint(e, fn, 0);
+	if(!h || !h->prefer || (h->trials && 2*h->useful <= h->trials))
+		return 0;
+	selectloop(e, fn);
+	/* The verified empty list and all moves up to the first call
+	 * fit. Publish the heap cursor when generated code returns. */
+	chunk->word[chunk->top] = NvHdr(Blist, 0);
+	r[in->a] = (NvTerm)(uintptr)(chunk->word+chunk->top);
+	s[Cursor] = (uintptr)(chunk->word+chunk->top+1);
+	s[Room] = room-1;
+	s[Stage] = First;
+	s[Regs] = s[Commits] = 0;
+	s[Result] = 1;
+	s[Caller] = (uintptr)r;
+	fuel = (budget+1)*NvWorkunit-1-e->work.count;
+	s[0] = fuel-cost*NvWorkunit;
+	left = ((uvlong(*)(NvTerm*))p->text)(s);
+	stage = s[Stage];
+	shortgrant = left > fuel;
+	if(shortgrant)
+		left = ~left;
+	words = room-s[Room];
+	chunk->top += words;
+	e->heap.words += words;
+	e->heap.exhausted = 0;
+	builtwords += words;
+	linkedruns += s[Commits];
+	observe(e, fn, s[Commits]!=0, budget-cost, stage==First && left==s[0]);
+	pairruns++;
+	if(stage == Finished){
+		pairdone++;
+		*next = p->last+1;
+	}else if(stage == Between)
+		*next = p->first+1;
+	else{
+		call = stage == First ? p->first : p->last;
+		e->stack[e->fp+NvFramepc] = call-f->insn+1;
+		pairframe(e, call, s);
+		*next = nil;
+		if(stage == First){
+			pairfirst++;
+			/* The call itself made progress even if its first
+			 * iteration did not fit. Never park an empty turn. */
+			if(shortgrant){
+				e->loopresume = p->recur;
+				pauses++;
+			}
+		}else
+			pairsecond++;
+	}
+	work = e->work.count + fuel-left;
+	e->work.count = work%NvWorkunit;
+	batches++;
+	reductions += work/NvWorkunit;
+	return work/NvWorkunit;
+}
+
+/* A call can finish on a later turn or in the interpreter. Lookup by
+ * the actual return PC instead of retaining a code pointer in the actor. */
+static uvlong
+pairtail(NvExec *e, NvFunc *f, NvTerm *r, int pc, uvlong budget, int *resume)
+{
+	NvTerm s[Pairwords];
+	NvInsn *a, *start;
+	Pair *p;
+	int n;
+	uvlong fuel, left, work;
+
+	if(!pairs || !e->sched || e->nframe >= e->maxframe || pc < 2 ||
+	   pc >= f->ninsn || !e->heap.cur || e->heap.words > e->heap.cur->cap)
+		return 0;
+	a = f->insn+pc-1;
+	start = a-1;
+	for(n = 0; n < Maxstage && start > f->insn && start->op == Omove; n++)
+		start--;
+	if(start->op != Olistnil)
+		return 0;
+	p = pairs+(((uintptr)start>>2)%PairSlots);
+	if(p->first != a || !p->text || budget < p->tailcost || e->sp+p->words > e->nstack)
+		return 0;
+	s[Stage] = Between;
+	s[Regs] = 1;
+	s[Caller] = (uintptr)r;
+	s[0] = fuel = (budget+1)*NvWorkunit-1-e->work.count;
+	left = ((uvlong(*)(NvTerm*))p->text)(s);
+	pairtails++;
+	if(s[Stage] == Finished)
+		*resume = p->last-f->insn+1;
+	else{
+		e->stack[e->fp+NvFramepc] = p->last-f->insn+1;
+		pairframe(e, p->last, s);
+		*resume = p->last->d+1;
+	}
+	work = e->work.count + fuel-left;
+	e->work.count = work%NvWorkunit;
 	batches++;
 	reductions += work/NvWorkunit;
 	return work/NvWorkunit;

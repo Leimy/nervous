@@ -1,0 +1,369 @@
+choice count_all 1 71
+choice high_all 1 72
+choice low_all 1 72
+choice squares_all 1 72
+choice sum_all 1 72
+gate count_all 0 1 927 0 0 0 1
+gate count_all 0 1 939 0 0 0 1
+gate count_all 1 0 188 0 2 0 1
+gate count_all 1 0 195 0 4 0 1
+gate count_all 1 0 200 0 2 1 1
+gate count_all 1 0 200 0 4 0 8
+gate count_all 1 0 313 0 2 0 1
+gate count_all 1 0 320 0 4 0 1
+gate count_all 1 0 325 0 2 1 1
+gate count_all 1 0 325 0 4 0 8
+gate count_all 1 0 438 0 2 0 1
+gate count_all 1 0 445 0 4 0 1
+gate count_all 1 0 450 0 2 1 1
+gate count_all 1 0 450 0 4 0 8
+gate count_all 1 0 563 0 2 0 1
+gate count_all 1 0 570 0 4 0 1
+gate count_all 1 0 575 0 2 1 1
+gate count_all 1 0 575 0 4 0 8
+gate count_all 1 0 63 0 2 0 1
+gate count_all 1 0 688 0 2 0 1
+gate count_all 1 0 695 0 4 0 1
+gate count_all 1 0 70 0 4 0 1
+gate count_all 1 0 700 0 2 1 1
+gate count_all 1 0 700 0 4 0 8
+gate count_all 1 0 75 0 2 1 1
+gate count_all 1 0 75 0 4 0 8
+gate count_all 1 0 807 0 1 0 9
+gate count_all 1 0 813 0 2 0 1
+gate count_all 1 0 820 0 4 0 1
+gate count_all 1 0 825 0 2 1 1
+gate count_all 1 0 825 0 3 1 9
+gate high_all 1 0 0 1 0 0 9
+gate high_all 1 0 102 0 1 0 1
+gate high_all 1 0 107 0 1 0 8
+gate high_all 1 0 119 0 3 0 1
+gate high_all 1 0 120 0 3 1 1
+gate high_all 1 0 125 0 3 1 8
+gate high_all 1 0 125 1 0 1 1
+gate high_all 1 0 227 0 1 0 1
+gate high_all 1 0 232 0 1 0 8
+gate high_all 1 0 244 0 3 0 1
+gate high_all 1 0 245 0 3 1 1
+gate high_all 1 0 250 0 3 1 8
+gate high_all 1 0 250 1 0 1 1
+gate high_all 1 0 352 0 1 0 1
+gate high_all 1 0 357 0 1 0 8
+gate high_all 1 0 369 0 3 0 1
+gate high_all 1 0 370 0 3 1 1
+gate high_all 1 0 375 0 3 1 8
+gate high_all 1 0 375 1 0 1 1
+gate high_all 1 0 477 0 1 0 1
+gate high_all 1 0 482 0 1 0 8
+gate high_all 1 0 494 0 3 0 1
+gate high_all 1 0 495 0 3 1 1
+gate high_all 1 0 500 0 3 1 8
+gate high_all 1 0 500 1 0 1 1
+gate high_all 1 0 602 0 1 0 1
+gate high_all 1 0 607 0 1 0 8
+gate high_all 1 0 619 0 3 0 1
+gate high_all 1 0 620 0 3 1 1
+gate high_all 1 0 625 0 3 1 8
+gate high_all 1 0 625 1 0 1 1
+gate high_all 1 0 727 0 1 0 1
+gate high_all 1 0 738 0 2 0 9
+gate high_all 1 0 744 0 3 0 1
+gate high_all 1 0 745 0 3 1 1
+gate high_all 1 0 750 0 2 1 9
+gate high_all 1 0 750 1 0 1 1
+gate high_all 1 0 852 0 1 0 1
+gate high_all 1 0 869 0 3 0 9
+gate high_all 1 0 870 0 3 1 1
+gate high_all 1 0 875 0 4 0 1
+gate low_all 1 0 100 0 1 1 1
+gate low_all 1 0 100 0 4 0 8
+gate low_all 1 0 219 0 3 0 1
+gate low_all 1 0 220 0 4 0 1
+gate low_all 1 0 225 0 1 1 1
+gate low_all 1 0 225 0 4 0 8
+gate low_all 1 0 344 0 3 0 1
+gate low_all 1 0 345 0 4 0 1
+gate low_all 1 0 350 0 1 1 1
+gate low_all 1 0 350 0 4 0 8
+gate low_all 1 0 469 0 3 0 1
+gate low_all 1 0 470 0 4 0 1
+gate low_all 1 0 475 0 1 1 1
+gate low_all 1 0 475 0 4 0 8
+gate low_all 1 0 594 0 3 0 1
+gate low_all 1 0 595 0 4 0 1
+gate low_all 1 0 600 0 1 1 1
+gate low_all 1 0 600 0 4 0 8
+gate low_all 1 0 707 0 1 0 9
+gate low_all 1 0 719 0 3 0 1
+gate low_all 1 0 720 0 4 0 1
+gate low_all 1 0 725 0 1 1 1
+gate low_all 1 0 725 0 3 1 9
+gate low_all 1 0 838 0 2 0 9
+gate low_all 1 0 844 0 3 0 1
+gate low_all 1 0 845 0 4 0 1
+gate low_all 1 0 850 0 2 1 9
+gate low_all 1 0 850 1 0 1 1
+gate low_all 1 0 94 0 3 0 1
+gate low_all 1 0 95 0 4 0 1
+gate squares_all 1 0 13 0 2 0 8
+gate squares_all 1 0 133 0 2 0 1
+gate squares_all 1 0 138 0 2 0 8
+gate squares_all 1 0 145 0 2 1 1
+gate squares_all 1 0 150 0 2 1 8
+gate squares_all 1 0 150 0 4 0 1
+gate squares_all 1 0 20 0 2 1 1
+gate squares_all 1 0 25 0 2 1 8
+gate squares_all 1 0 25 0 4 0 1
+gate squares_all 1 0 258 0 2 0 1
+gate squares_all 1 0 263 0 2 0 8
+gate squares_all 1 0 270 0 2 1 1
+gate squares_all 1 0 275 0 2 1 8
+gate squares_all 1 0 275 0 4 0 1
+gate squares_all 1 0 383 0 2 0 1
+gate squares_all 1 0 388 0 2 0 8
+gate squares_all 1 0 395 0 2 1 1
+gate squares_all 1 0 400 0 2 1 8
+gate squares_all 1 0 400 0 4 0 1
+gate squares_all 1 0 508 0 2 0 1
+gate squares_all 1 0 513 0 2 0 8
+gate squares_all 1 0 520 0 2 1 1
+gate squares_all 1 0 525 0 2 1 8
+gate squares_all 1 0 525 0 4 0 1
+gate squares_all 1 0 633 0 2 0 1
+gate squares_all 1 0 638 0 2 0 8
+gate squares_all 1 0 645 0 2 1 1
+gate squares_all 1 0 650 0 2 1 8
+gate squares_all 1 0 650 0 4 0 1
+gate squares_all 1 0 758 0 2 0 1
+gate squares_all 1 0 769 0 3 0 9
+gate squares_all 1 0 770 0 2 1 1
+gate squares_all 1 0 775 0 4 0 1
+gate squares_all 1 0 775 1 0 1 9
+gate squares_all 1 0 8 0 1 0 1
+gate squares_all 1 0 876 0 0 0 1
+gate squares_all 1 0 883 0 2 0 1
+gate squares_all 1 0 895 0 2 1 1
+gate sum_all 1 0 157 0 1 0 1
+gate sum_all 1 0 164 0 3 0 1
+gate sum_all 1 0 169 0 3 0 8
+gate sum_all 1 0 170 0 1 1 1
+gate sum_all 1 0 175 0 1 1 8
+gate sum_all 1 0 175 0 3 1 1
+gate sum_all 1 0 282 0 1 0 1
+gate sum_all 1 0 289 0 3 0 1
+gate sum_all 1 0 294 0 3 0 8
+gate sum_all 1 0 295 0 1 1 1
+gate sum_all 1 0 300 0 1 1 8
+gate sum_all 1 0 300 0 3 1 1
+gate sum_all 1 0 32 0 1 0 1
+gate sum_all 1 0 39 0 3 0 1
+gate sum_all 1 0 407 0 1 0 1
+gate sum_all 1 0 414 0 3 0 1
+gate sum_all 1 0 419 0 3 0 8
+gate sum_all 1 0 420 0 1 1 1
+gate sum_all 1 0 425 0 1 1 8
+gate sum_all 1 0 425 0 3 1 1
+gate sum_all 1 0 44 0 3 0 8
+gate sum_all 1 0 45 0 1 1 1
+gate sum_all 1 0 50 0 1 1 8
+gate sum_all 1 0 50 0 3 1 1
+gate sum_all 1 0 532 0 1 0 1
+gate sum_all 1 0 539 0 3 0 1
+gate sum_all 1 0 544 0 3 0 8
+gate sum_all 1 0 545 0 1 1 1
+gate sum_all 1 0 550 0 1 1 8
+gate sum_all 1 0 550 0 3 1 1
+gate sum_all 1 0 657 0 1 0 1
+gate sum_all 1 0 664 0 3 0 1
+gate sum_all 1 0 669 0 3 0 8
+gate sum_all 1 0 670 0 1 1 1
+gate sum_all 1 0 675 0 3 1 1
+gate sum_all 1 0 675 1 0 1 8
+gate sum_all 1 0 782 0 1 0 1
+gate sum_all 1 0 789 0 3 0 1
+gate sum_all 1 0 795 0 1 1 1
+gate sum_all 1 0 800 0 3 1 1
+gate sum_all 1 0 800 0 4 0 9
+gate sum_all 1 0 914 0 3 0 1
+gate sum_all 1 0 920 1 0 1 1
+pc count 5 return 2
+pc count_all 10 move 2
+pc count_all 11 move 2
+pc count_all 12 callregs 2
+pc count_all 20 tuple 2
+pc count_all 21 move 2
+pc count_all 22 cons 2
+pc count_all 23 move 2
+pc count_all 24 move 2
+pc count_all 25 recur 2
+pc count_all 4 testint 3
+pc count_all 5 return 1
+pc count_all 6 loadk 2
+pc count_all 7 sub 2
+pc count_all 8 loadk 2
+pc count_all 9 move 2
+pc high 10 getelem 7
+pc high 11 listget 7
+pc high 12 move 7
+pc high 13 testeq 7
+pc high 24 move 7
+pc high 25 recur 7
+pc high 4 testlist 7
+pc high 6 testlist 7
+pc high 7 listget 7
+pc high 8 testarity 7
+pc high 9 getelem 7
+pc high_all 10 move 15
+pc high_all 11 move 15
+pc high_all 12 callregs 15
+pc high_all 20 tuple 24
+pc high_all 21 move 15
+pc high_all 22 cons 15
+pc high_all 23 move 15
+pc high_all 24 move 15
+pc high_all 25 recur 15
+pc high_all 4 testint 15
+pc high_all 6 loadk 15
+pc high_all 7 sub 15
+pc high_all 8 loadk 15
+pc high_all 9 move 15
+pc low_all 10 move 1
+pc low_all 11 move 1
+pc low_all 12 callregs 1
+pc low_all 20 tuple 1
+pc low_all 21 move 1
+pc low_all 22 cons 1
+pc low_all 23 move 1
+pc low_all 24 move 1
+pc low_all 25 recur 1
+pc low_all 4 testint 1
+pc low_all 6 loadk 1
+pc low_all 7 sub 1
+pc low_all 8 loadk 1
+pc low_all 9 move 1
+pc process 0 testarity 1
+pc process 1 getelem 1
+pc process 10 move 72
+pc process 11 callregs 72
+pc process 12 move 16
+pc process 13 move 16
+pc process 14 callregs 72
+pc process 19 listnil 72
+pc process 2 getelem 1
+pc process 20 move 72
+pc process 21 move 72
+pc process 22 move 72
+pc process 23 callregs 72
+pc process 24 move 54
+pc process 25 move 54
+pc process 26 callregs 72
+pc process 3 getelem 1
+pc process 31 listnil 72
+pc process 32 move 72
+pc process 33 move 72
+pc process 34 move 72
+pc process 35 callregs 72
+pc process 36 move 55
+pc process 37 move 55
+pc process 38 callregs 72
+pc process 4 testint 73
+pc process 43 listnil 72
+pc process 44 move 72
+pc process 45 move 72
+pc process 46 move 72
+pc process 47 callregs 72
+pc process 48 move 56
+pc process 49 move 56
+pc process 5 return 1
+pc process 50 callregs 72
+pc process 55 listnil 72
+pc process 56 move 72
+pc process 57 move 72
+pc process 58 move 72
+pc process 59 callregs 72
+pc process 6 loadk 72
+pc process 60 move 24
+pc process 61 move 24
+pc process 62 callregs 72
+pc process 66 loadk 47
+pc process 67 sub 47
+pc process 68 move 47
+pc process 69 move 47
+pc process 7 listnil 72
+pc process 70 recur 47
+pc process 8 move 72
+pc process 9 move 72
+pc readings 10 mul 12
+pc readings 11 move 12
+pc readings 12 move 12
+pc readings 13 tuple 12
+pc readings 14 move 12
+pc readings 15 cons 12
+pc readings 16 move 12
+pc readings 17 move 12
+pc readings 18 recur 12
+pc readings 3 testint 13
+pc readings 4 return 1
+pc readings 5 loadk 12
+pc readings 6 sub 12
+pc readings 7 loadk 12
+pc readings 8 rem 12
+pc readings 9 loadk 12
+pc small 0 testarity 1
+pc small 1 loadk 1
+pc small 11 tuple 1
+pc small 12 tailcall 1
+pc small 2 loadk 1
+pc small 3 listnil 1
+pc small 4 move 1
+pc small 5 move 1
+pc small 6 callregs 1
+pc squares 10 getelem 9
+pc squares 11 listget 9
+pc squares 12 move 9
+pc squares 13 testeq 9
+pc squares 14 mul 9
+pc squares 15 add 9
+pc squares 16 move 9
+pc squares 17 recur 9
+pc squares 7 listget 9
+pc squares 8 testarity 9
+pc squares 9 getelem 9
+pc squares_all 10 move 10
+pc squares_all 11 move 10
+pc squares_all 12 callregs 10
+pc squares_all 20 tuple 11
+pc squares_all 21 move 10
+pc squares_all 22 cons 10
+pc squares_all 23 move 10
+pc squares_all 24 move 10
+pc squares_all 25 recur 10
+pc squares_all 4 testint 10
+pc squares_all 6 loadk 10
+pc squares_all 7 sub 10
+pc squares_all 8 loadk 10
+pc squares_all 9 move 10
+pc sum 10 getelem 8
+pc sum 11 listget 8
+pc sum 12 move 8
+pc sum 13 testeq 8
+pc sum 15 move 1
+pc sum 16 recur 1
+pc sum 17 move 8
+pc sum 18 recur 8
+pc sum 8 testarity 8
+pc sum 9 getelem 8
+pc sum_all 10 move 9
+pc sum_all 11 move 9
+pc sum_all 12 callregs 9
+pc sum_all 20 tuple 9
+pc sum_all 21 move 9
+pc sum_all 22 cons 9
+pc sum_all 23 move 9
+pc sum_all 24 move 9
+pc sum_all 25 recur 9
+pc sum_all 4 testint 9
+pc sum_all 6 loadk 9
+pc sum_all 7 sub 9
+pc sum_all 8 loadk 9
+pc sum_all 9 move 9

@@ -6,6 +6,7 @@ nervous_gcstress=0
 nervous_direct=()
 nervous_nested=()
 nervous_child=()
+nervous_pairs=()
 fn fail { echo 'loop JIT failed:' $* 'in' $work >[1=2]; exit loop-check }
 ./nervous -L lib -c tests/jit/loops.nv >$work/loops.nvb || fail compile
 image=$work/loops.nvb
@@ -136,6 +137,14 @@ image=$work/select.nvb
 compare small 489216
 compare large 27482112
 nervous_direct=0 compare small 489216
+compare pair_fair 35840
+if(~ $objtype arm64){grep -s '^stats: JIT pairs [1-9]' $work/on.stats || fail pair-entry}
+nervous_pairs=0 compare paired 35840
+if(grep -s '^stats: JIT pairs [1-9]' $work/on.stats)fail pair-disabled
+nervous_direct=0 compare paired 35840
+if(grep -s '^stats: JIT pairs [1-9]' $work/on.stats)fail pair-direct
+compare paired 35840 -H 100000
+if(grep -s '^stats: JIT pairs [1-9]' $work/on.stats)fail pair-limit
 for(mode in 0 1){
 	nervous_child=$mode nervous_loopjit=1 $work/grants $image selector $objtype || fail selector $mode
 }

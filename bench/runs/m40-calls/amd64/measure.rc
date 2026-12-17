@@ -1,0 +1,22 @@
+#!/bin/rc
+# Run on zombie in the fresh scratch directory after the two suites.
+rfork e
+if(! ~ $objtype amd64)exit architecture
+grep -s '^suites-ok' saved/checks && cmp saved/source source || exit unchecked
+nervous_pairs=()
+nervous_child=()
+# As in M39, use nsec and bin peer waits in 50 ns buckets.
+sed 's/modes=time/modes=(time peer)/' instrument.rc >clocks.rc &&
+sed 's/dt = now-stamp;/dt = (now-stamp)\/50;/' gaps.inc >bucket.inc &&
+cp bucket.inc gaps.inc &&
+sed 's/^modes=.*/modes=0/;s/objtype arm64/objtype amd64/' matched.rc >series.rc &&
+rc clocks.rc base code.tar && rc clocks.rc current integrated.tar &&
+cp buildbase/nervous ref || exit prep
+sed 's/^nervous_pairs=.*/nervous_pairs=1/;s/JIT calls[|]/JIT calls|JIT child|/' activity.rc >fallback.rc
+rc fallback.rc >saved/activity || exit activity
+if(grep -s '^stats: JIT (pairs|direct|child) [1-9]' saved/activity)exit unexpected-link
+grep -s '^stats: JIT calls [1-9]' saved/activity || exit no-calls
+rc series.rc samples 16 && gzip <samples >saved/runs.gz &&
+rc waits.rc >saved/waits && rc series.rc again 24 &&
+gzip <again >saved/repeat.gz || exit samples
+echo measured

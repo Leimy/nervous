@@ -1,0 +1,19 @@
+#!/bin/rc
+rfork e
+sed 's/cycles/m37clk/; /MRS/i\
+    ISB $15
+/MRS/a\
+    ISB $15' /sys/src/libc/arm64/cycles.s >m37clk.s &&
+7a m37clk.s && patch -p 0 <fixed.patch || exit patch
+sed 's/objects=\(\)/objects=(m37clk.7)/' tools/jit/build.rc >profile.rc &&
+echo 'profile:V:
+    7c -FTVw -Iinclude -o lib/sched.7 lib/sched.c && rc profile.rc' >>mkfile || exit setup
+for(m in 0 1 2 3 4 5 6 7 8 9 12 13 14 15 16 19){
+    @{
+        echo '#define PROBE'^`{echo $m | sed 's/^1(.)/\1/'}
+        if(~ $m 1?)echo '#define SPARSE'
+        cat m38.h
+    } >include/m38.h
+    mk profile >build.$m >[2=1] && mv nervous-jit p$m || {tail build.$m;exit build}
+}
+echo built

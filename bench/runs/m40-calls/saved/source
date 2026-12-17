@@ -1,0 +1,6 @@
+1078ace15ecfc53a88c86a4159b8334efce950a2	include/nvavljit.h
+89c1709897e8becf1b5fc82a54803b6ca702c632	lib/exec.c
+e59ea8a5ce3854be5969171240887fce6b9b5fb9	lib/loopjit.c
+bdd07cb03b3086e1c533a4afca323c7781126e34	tests/jit/loop.rc
+77048461d23041537f4b9939dfd1a9354edcbb00	tests/jit/selector.c
+a4ad485f524fb46a783e474581927af43e7544b4	tests/jit/selector.nv
