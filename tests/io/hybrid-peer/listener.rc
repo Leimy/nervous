@@ -36,6 +36,7 @@ fn check {
     ~ $result '' || exit $result
     echo >success
     cmp success persistent.exit && grep -s old_proxies_down persistent.client &&
+        grep -s rpc_disconnected persistent.client && grep -s rpc_reconnected persistent.client &&
         grep -s fresh_counters persistent.client && grep -s '^''ok$' persistent.client || exit client
     exit ''
 }

@@ -27,7 +27,13 @@ case setup
     echo $tag >run.tag || exit tag
     cp $shared/endpoint $exe && chmod 700 $exe && cp $shared/client.pub client.pins &&
         cp $shared/stream.nvb . && cp $shared/native.tgz . && tar xzf native.tgz &&
-        mk nervous >build.log >[2=1] && mv nervous $vm || exit build
+        mk nervous >build.log >[2=1] && mv nervous $vm || {
+            if(test -s build.log) tail -12 build.log >[1=2]
+            exit build
+        }
+    mkdir both && touch counter.journal counter.pending both/counter.journal both/counter.pending || exit counter-state
+    mkdir groupstate && touch groupstate/counter.journal groupstate/counter.pending || exit groupstate
+    mkdir pipestate && touch pipestate/counter.journal pipestate/counter.pending || exit pipestate
     for(k in host hostnext){
         auth/rsagen -b 2048 >$k.key && chmod 600 $k.key || exit host-key
         auth/rsa2asn1 -a $k.key | auth/pemencode 'RSA PRIVATE KEY' >$k.pem
@@ -38,11 +44,76 @@ case overlap retire
     # Only change policy between one-shot receivers; each snapshots it at startup.
     if(~ $action overlap) cat $shared/client.pub $shared/next.pub >client.pins
     if not cp $shared/next.pub client.pins
+case receipt
+    cd $work && test -f run.tag && ~ `{cat run.tag} $tag || exit directory
+    if(~ $5 bothcut bothretry bothcompact bothold batchcut batchretry) {cd both || exit counter-state}
+    if(~ $5 pipecut piperetry){cd pipestate || exit pipestate}
+    if(~ $5 groupcut groupretry){cd groupstate || exit groupstate}
+    if(test -s counter.pending) exit pending-snapshot
+    if(~ $5 groupcut groupretry){
+        ~ `{wc -c <counter.journal} 114 || exit group-size
+        if(~ $5 groupcut) cp counter.journal sealed || exit group-copy
+        if(~ $5 groupretry) cmp sealed counter.journal || exit group-changed
+        echo 'zombie: 114-byte checkpoint with eight prefixes'
+        exit ''
+    }
+    if(~ $5 pipecut piperetry pipeline){
+        bytes=50
+        if(~ $5 piperetry) bytes=100
+        if(~ $5 pipeline) bytes=114
+        ~ `{wc -c <counter.journal} $bytes || exit pipeline-size
+        echo 'zombie: pipeline journal bytes' $bytes
+        exit ''
+    }
+    if(~ $5 batchcut batchretry){
+        ~ `{wc -c <counter.journal} 126 || exit batch-size
+        if(~ $5 batchcut) cp counter.journal partial || exit batch-copy
+        if(~ $5 batchretry) cmp partial counter.journal || exit batch-changed
+        echo 'zombie: 51-byte checkpoint and three live receipts'
+        exit ''
+    }
+    if(~ $5 bothcompact bothold){
+        # 25-byte header, one 9-byte prefix, 17-byte seal. No live receipts.
+        ~ `{wc -c <counter.journal} 51 || exit checkpoint-size
+        if(~ $5 bothcompact){
+            cp counter.journal sealed || exit checkpoint
+            echo 'zombie: checkpoint holds one retired prefix in 51 bytes'
+        }
+        if not {
+            cmp sealed counter.journal || exit checkpoint-changed
+            echo 'zombie: same sealed checkpoint after old retry'
+        }
+        exit ''
+    }
+    ~ `{wc -c <counter.journal} 25 || exit record-count
+    if(~ $5 cut bothcut) {
+        cp counter.journal committed || exit snapshot
+        echo 'zombie: one 25-byte receipt after lost reply'
+    }
+    if not {
+        cmp committed counter.journal || exit journal-changed
+        echo 'zombie: same receipt after backend restart, retry and conflict'
+    }
 case serve
     cd $work || exit directory
     ~ $6 host hostnext || exit host-key
+    entry=server
+    limit=45
+    if(~ $5 actor pipeline channels groups) limit=380
+    if(~ $5 groupcut groupretry){cd groupstate || exit groupstate}
+    if(~ $5 groupcut) entry=group_cut_server
+    if(~ $5 groupretry) entry=group_server
+    if(~ $5 pipecut piperetry){cd pipestate || exit pipestate}
+    if(~ $5 pipecut) entry=pipeline_cut_server
+    if(~ $5 piperetry) entry=batch_server
+    if(~ $5 batch) limit=200
+    if(~ $5 batchcut) entry=batch_cut_server
+    if(~ $5 batchretry) entry=batch_server
+    if(~ $5 cut bothcut) entry=cut_server
+    if(~ $5 reconnect bothretry bothcompact bothold) entry=restarted_server
+    if(~ $5 bothcut bothretry bothcompact bothold batchcut batchretry) {cd both || exit counter-state}
     # Go recomputes the CRT fields of 9front's PKCS#1 export and validates the key.
-    GODEBUG='x509rsacrt=0' alarm 45 ./$exe $host^:0 $6.pem client.pins client@limb $shared/^$5^.addr ./$vm -O -D -X stream.nvb server >$5.out >[2]$shared/^$5^.server
+    GODEBUG='x509rsacrt=0' alarm $limit $work/$exe $host^:0 $work/$6.pem $work/client.pins client@limb $shared/^$5^.addr $work/$vm -O -D -X $work/stream.nvb $entry >$5.out >[2]$shared/^$5^.server
     result=$status
     if(~ $result '') echo ok >$shared/^$5^.exit
     if not echo $result >$shared/^$5^.exit

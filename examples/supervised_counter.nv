@@ -1,3 +1,4 @@
+import supervisor;
 import io;
 import node;
 
@@ -56,61 +57,62 @@ fn countloop(owner,w,l,g,n){
 }
 fn publish('none,name,p){'ok}
 fn publish(h,name,p){node.publish(h,name,p)}
-fn join(p,w){receive {${'down,w,p,_,_} => 'ok}}
-fn stop(p,w){p ! ${'stop,self}; join(p,w)}
-fn expire(owner,key,period){
-    w=monitor(owner);
-    receive {${'down,w,owner,_,_} => 'ok; after period => owner ! ${'expired,key}}
+// The logger is a required dependency. The application chooses the
+// concrete spawn targets and publishes each generation only after ready.
+export fn run(parent, h, files, path, period, mode) {
+	state = supervisor.new(parent, ['logger, 'counter], 1, period);
+	drive(${parent, h, files, path, mode}, state)
 }
-// One replacement is allowed per period. The test owner observes readiness
-// and budget renewal without having to guess when a timer has fired.
-export fn run(parent,h,files,path,period,mode){
-    ${l,lw}=spawn_monitor logger(self,files,path);
-    receive {
-        ${'ready,l} => 'ok;
-        ${'down,lw,l,_,why} => exit ${'logger_start,why}
-    };
-    'ok=publish(h,"logger",l);
-    start(${parent,h,files,path,period,l,lw},0,mode,'free)
-}
-fn start(cfg,g,mode,budget){
-    ${parent,h,files,path,_,l,lw}=cfg;
-    ${c,cw}=spawn_monitor counter(self,l,files,path,g,mode);
-    receive {
-        ${'down,cw,c,k,d} => {
-            parent ! ${'init_down,self,g,k,d};
-            restart(cfg,g,budget)
-        };
-        ${'ready,c} => {
-            'ok=publish(h,"counter",c);
-            parent ! ${'running,self,g,c,l};
-            supervise(cfg,g,c,cw,budget)
-        };
-        ${'down,lw,l,k,d} => {stop(c,cw); exit ${'logger_down,k,d}}
-    }
-}
-fn restart(cfg,g,'free){
-    ${_,_,_,_,period,_,_}=cfg;
-    key=mkref; spawn expire(self,key,period);
-    start(cfg,g+1,'healthy,key)
-}
-fn restart(cfg,g,key){
-    ${_,_,_,_,_,l,lw}=cfg;
-    receive {
-        ${'expired,key} => restart(cfg,g,'free);
-        after 0 => {stop(l,lw); exit 'restart_limit}
-    }
-}
-fn supervise(cfg,g,c,cw,budget){
-    ${parent,_,_,_,_,l,lw}=cfg;
-    receive {
-        ${'down,cw,c,'normal,_} => stop(l,lw);
-        ${'down,cw,c,_,_} => restart(cfg,g,budget);
-        ${'down,lw,l,k,d} => {stop(c,cw); exit ${'logger_down,k,d}};
-        ${'expired,budget} => {
-            parent ! ${'budget_reset,self}; supervise(cfg,g,c,cw,'free)
-        };
-        'shutdown => {stop(c,cw); stop(l,lw)};
-        'crash_supervisor => 1/0
-    }
+
+fn drive(cfg, state) {
+	${parent, h, files, path, mode} = cfg;
+	match supervisor.next(state) {
+		${'start, 'logger, _, ticket} => {
+			child = spawn_monitor logger(self, files, path);
+			drive(cfg, supervisor.started(ticket, child))
+		}
+		${'start, 'counter, g, ticket} => {
+			l = supervisor.child(state, 'logger);
+			init = if g == 0 {
+				mode
+			} else {
+				'healthy
+			};
+			child = spawn_monitor counter(self, l, files, path, g, init);
+			drive(cfg, supervisor.started(ticket, child))
+		}
+		${'ready, 'logger, _, l, next} => {
+			'ok = publish(h, "logger", l);
+			drive(cfg, next)
+		}
+		${'ready, 'counter, g, c, next} => {
+			'ok = publish(h, "counter", c);
+			parent ! ${'running, self, g, c, supervisor.child(next, 'logger)};
+			drive(cfg, next)
+		}
+		${'down, 'logger, _, phase, kind, why, next} => {
+			supervisor.stop(next);
+			if phase == 'starting {
+				exit ${'logger_start, why}
+			} else {
+				exit ${'logger_down, kind, why}
+			}
+		}
+		${'down, 'counter, g, 'starting, kind, why, next} => {
+			parent ! ${'init_down, self, g, kind, why};
+			drive(cfg, next)
+		}
+		${'down, 'counter, _, 'running, 'normal, _, next} => {
+			supervisor.stop(next);
+			'ok
+		}
+		${'down, _, _, _, _, _, next} => drive(cfg, next);
+		${'renewed, next} => {
+			parent ! ${'budget_reset, self};
+			drive(cfg, next)
+		}
+		${'info, 'crash_supervisor, _} => 1 / 0;
+		${'info, _, next} => drive(cfg, next);
+		'stopped => 'ok;
+	}
 }

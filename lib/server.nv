@@ -1,0 +1,39 @@
+// The application owns its state and tail-calls its own loop. From is a
+// reply address, which can also be passed to another local actor.
+export fn next() {
+	next('infinity)
+}
+
+fn next(timeout) {
+	receive {
+		${'call, pid, ref, request} when is_pid(pid) and is_ref(ref) => ${'call, ${pid, ref}, request};
+		${'cast, message} => ${'cast, message};
+		other => ${'info, other};
+		after timeout => 'timeout;
+	}
+}
+
+export fn reply(${pid, ref}, answer) {
+	pid ! ${ref, answer};
+	'ok
+}
+
+// Asynchronous. 'ok means the send finished, even for a stale PID.
+export fn cast(pid, message) {
+	pid ! ${'cast, message};
+	'ok
+}
+
+// Pass the result of spawn_monitor to await_ready. Keep the original
+// watch on success so even an immediate post-start failure is visible.
+export fn ready(parent) {
+	parent ! ${'ready, self};
+	'ok
+}
+
+export fn await_ready(${pid, watch}) {
+	receive {
+		${'ready, pid} => ${'ok, pid, watch};
+		${'down, watch, pid, kind, detail} => ${'error, ${'down, kind, detail}};
+	}
+}

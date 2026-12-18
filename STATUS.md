@@ -2,6 +2,8 @@
 
 ## Current position
 
+[M41 actor services](milestones/41-actor-services.md) is in progress. Local calls and [one-for-one supervision](docs/supervision.md) passed on limb. [Authenticated named-node RPC](milestones/41-actor-services.md#authenticated-named-node-rpc) passed between limb and zombie. The [durable counter](milestones/41-actor-services.md#durable-counter-recovery) recovered a committed update across a dropped reply and restarts of both client and backend. [Receipt retirement](milestones/41-actor-services.md#receipt-retirement) bounded both logs and prevented replay after another restart. [Batched retirement](milestones/41-actor-services.md#batched-retirement) keeps one unresolved intent and bounds the number of live receipts. [Retire eight clients together](docs/actor-services.md#grouped-retirement), [reuse RPC channels](docs/actor-services.md#persistent-rpc-channels), [pipeline independent writes](bench/runs/m41-pipeline/README.md), [keep the outbox open](docs/actor-services.md#keeping-the-outbox-open), [write a server](docs/actor-services.md) and [run the meter](examples/meter.nv).
+
 [M40 paired register calls](milestones/40-five-reports.md) is complete on limb and zombie. The opt-in ARM64 JIT can run two eligible calls and the moves between them in one block. [Five reports and mixed services](bench/runs/m40-calls/README.md)
 
 [M39 native path selection](milestones/39-native-path-selection.md) is complete. ARM64 actors can select the direct loop or compiled chain using five optional history entries. Both hosts passed the ordinary and JIT-enabled suites and JIT checks. AMD64 keeps its frame path. [Two-host comparison](bench/runs/m39-integrated/README.md)
@@ -73,11 +75,16 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 | 38 Native execution | complete | M37 | [Collector, shared arenas and resumable calls](milestones/38-native-execution.md) |
 | 39 Native path selection | complete | M38 | [Byte admission, per-actor selection and two-host validation](milestones/39-native-path-selection.md) |
 | 40 Paired register calls | complete | M39 | [Profile, implementation and acceptance](milestones/40-five-reports.md) |
+| 41 Actor services | in progress | M40 | [Local calls, supervision, named-node RPC and durable retries](milestones/41-actor-services.md) |
 
 ## Task ledger
 
 | Task | Milestone / role | State | Dependencies | Write set and objective |
 |---|---|---|---|---|
+| Durable counter | M41 / coordinator | passed between limb and zombie | named-node RPC and counter journal | [Recover pending writes](milestones/41-actor-services.md#restarting-both-vms) and [reject retired IDs](milestones/41-actor-services.md#receipt-retirement) |
+| Named-node RPC | M41 / coordinator | passed on limb and zombie over SSH | M33 streams | [Call, timeout and reconnect](docs/actor-services.md#named-node-calls) |
+| One-for-one supervision | M41 / coordinator | passed on limb | monitored spawn and readiness | [Child restart and shutdown](docs/supervision.md) |
+| Local service calls | M41 / coordinator | passed on limb | monitored spawn | [Timeouts, actor failures, late replies](docs/actor-services.md) |
 | paired calls | M40 / coordinator | passed on both hosts | M39 | [Grant, moving GC, peer and service checks](bench/runs/m40-calls/README.md) |
 | native path selection | M39 / coordinator | done | M38 | [Five-entry ARM64 selector](tools/jit/README.md#adaptive-path-selection), [byte admission](bench/runs/m39-admit/README.md) and [two-host results](bench/runs/m39-integrated/README.md) |
 | irregular calls and defaults | M38 / coordinator | done | resumable child calls | [Keep child saving opt-in after the irregular and service runs on limb](bench/runs/m38-irregular-child/README.md) |
@@ -104,6 +111,10 @@ T04q’s two proposed optimizations landed in later work. Arithmetic reuses the 
 |---|---|
 | Language and bytecode | `lib/lex.c`, `lib/parse.c`, `lib/compile.c`, `lib/verify.c`, `lib/bcread.c` |
 | Launcher, modules and REPL | `cmd/nervous/main.c`, `cmd/nervous/modules.c`, `cmd/nervous/repl.c` |
+| One-for-one supervision | `lib/supervisor.nv`, [two meters](examples/supervised_meter.nv), [journaled counter](examples/supervised_counter.nv) |
+| Durable counter | `lib/counterclient.nv`, `lib/counterservice.nv`, `lib/counterstate.nv`, [RPC example](examples/durable_counter.nv) |
+| Named-node calls | `lib/node.nv`, `lib/node_session.nv`, [two-host test](tests/io/hybrid-peer/lan.rc) |
+| Local calls and service events | `lib/rpc.nv`, `lib/server.nv`, [meter](examples/meter.nv) |
 | Local service restart and ownership | `cmd/nervous/restart.c`, `cmd/nervous/owner.c`, [operator manual](man/1/nvrestart) |
 | Terms, execution and collection | `lib/value.c`, `lib/exec.c`, `lib/pattern.c`, `lib/gc.c` |
 | Process ownership, deadlines and scheduling | `lib/process.c`, `lib/sched.c`, `include/nvproc.h`, `include/nvsched.h` |

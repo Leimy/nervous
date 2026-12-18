@@ -1,0 +1,169 @@
+// Run with tests/io/hybrid-peer/lan.rc -pipeline, -channels or -groups. Eight fixed clients,
+// one authenticated connection, one journal. Vary only the active count.
+import counterclient;
+import counterservice;
+import node;
+import io;
+
+fn server(_, files) {
+    ${service, watch, _} = counterservice.start_batch(files, 32);
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "jobs@zombie", "client@limb",
+        [${"durable", service}]);
+    w = monitor(s);
+    receive { ${'down, w, s, _, _} => counterservice.stop(service, watch) }
+}
+
+fn start(_, 0) { [] }
+fn start(files, id) {
+    box = counterclient.named(files, id);
+    'ok = counterclient.init(box, id);
+    ${'ok, pid, w} = counterclient.start(box, 32);
+    [${pid, w, id} | start(files, id - 1)]
+}
+fn verify([], _, _) { 'ok }
+fn verify([${pid, w, id, _} | tail], seq, stop) {
+    ${'ready, id, seq, 'ok} = counterclient.inspect(pid);
+    if stop { 'ok = counterclient.stop(pid, w) } else { 'ok };
+    verify(tail, seq, stop)
+}
+
+// A saturated session may still be reclaiming an old route. The add
+// already has an intent, so retry only that ID. Count all such retries.
+fn invoke(pid, s, action, retries) {
+    match counterclient.call(pid, s, action, 5000000000) {
+        ${'ok, 'ok} => retries;
+        ${'error, 'busy} when retries < 32 => invoke(pid, s, 'resume, retries + 1);
+        ${'error, ${'retirement, ${'error, 'busy}}} when retries < 32 =>
+            invoke(pid, s, 'compact, retries + 1);
+        err => exit ${'pipeline_failed, action, err}
+    }
+}
+fn work(pid, s, 'drain, _) { invoke(pid, s, 'compact, 0) }
+fn work(_, _, 0, busy) { busy }
+fn work(pid, s, left, busy) {
+    count = invoke(pid, s, ${'add, 1}, 0);
+    work(pid, s, left - 1, busy + count)
+}
+
+// Refill a free slot immediately. Each worker owns one independent
+// sequence for this phase. Collect worker failures as well as replies.
+fn worker(parent, pid, s, task) {
+    count = work(pid, s, task, 0);
+    parent ! ${'completed, self, count};
+    'ok
+}
+fn phase(clients, depth, task) {
+    fill(clients, depth, task, 0, 0)
+}
+fn fill([${pid, _, _, s} | rest], slots, task, active, busy) when slots > 0 {
+    spawn_monitor worker(self, pid, s, task);
+    fill(rest, slots - 1, task, active + 1, busy)
+}
+fn fill([], _, _, 0, busy) { busy }
+fn fill(rest, slots, task, active, busy) {
+    receive {
+        ${'completed, child, count} => receive {
+            ${'down, _, child, 'normal, _} =>
+                fill(rest, slots + 1, task, active - 1, busy + count);
+            ${'down, _, child, why, detail} => exit ${'worker_down, why, detail}
+        };
+        ${'down, _, _, kind, reason} => exit ${'worker_down, kind, reason}
+    }
+}
+fn now(clock) { ${'ok, <<t:64>>} = io.ioread(clock, 8); t }
+fn bind([], _, _) { [] }
+fn bind([${pid, watch, id} | tail], s, mode) {
+    dest = if mode == 'persistent {
+        ${'ok, ch} = node.channel(s, "durable", 5000000000);
+        ch
+    } else { s };
+    [${pid, watch, id, dest} | bind(tail, s, mode)]
+}
+fn release([]) { 'ok }
+fn release([${_, _, _, ch} | rest]) {
+    'ok = node.close_channel(ch);
+    release(rest)
+}
+fn check(clients, seq) {
+    verify(clients, seq, 'false);
+    [${_, _, _, dest} | _] = clients;
+    expected = seq * 8;
+    ${'ok, ${expected, expected}} = node.call(dest, "durable", "read", 5000000000)
+}
+fn pids([]) { [] }
+fn pids([${pid, _, _, _} | rest]) { [pid | pids(rest)] }
+fn drain(group, dest, retries) {
+    match counterclient.compact_group(group, dest, 5000000000) {
+        ${'ok, 'ok} => retries;
+        ${'error, ${'retirement, ${'error, 'busy}}} when retries < 32 =>
+            drain(group, dest, retries + 1);
+        err => exit ${'group_failed, err}
+    }
+}
+fn samples(_, _, _, _, [], seq) { seq }
+fn samples(mode, clients, clock, round, [depth | rest], seq) {
+    t0 = now(clock);
+    adds = phase(clients, depth, 32);
+    t1 = now(clock);
+    // The stream, clock and eight logs leave five of 16 file slots.
+    // Both modes install the eight local checkpoints serially.
+    drains = if mode == 'grouped {
+        [${_, _, _, dest} | _] = clients;
+        drain(pids(clients), dest, 0)
+    } else { phase(clients, 1, 'drain) };
+    t2 = now(clock);
+    check(clients, seq + 32);
+    eprint(${mode, round, depth, 256, t1 - t0, t2 - t1, adds, drains});
+    samples(mode, clients, clock, round, rest, seq + 32)
+}
+fn order(1) { [1, 2, 4, 8] }
+fn order(2) { [2, 8, 1, 4] }
+fn order(3) { [4, 1, 8, 2] }
+fn order(4) { [8, 4, 2, 1] }
+fn block(s, group, clock, n, seq, mode) {
+    t0 = now(clock);
+    clients = bind(group, s, mode);
+    if mode == 'persistent { eprint(${'open8, n, now(clock) - t0}) } else { 'ok };
+    last = samples(mode, clients, clock, n, order((n - 1) % 4 + 1), seq);
+    if mode == 'persistent { release(clients) } else { 'ok };
+    last
+}
+fn rounds(_, _, _, 9, seq, _) { seq }
+fn rounds(s, group, clock, n, seq, paired) {
+    next = if paired {
+        ${first, second} = if n % 2 == 1 { ${'fresh, 'persistent} } else { ${'persistent, 'fresh} };
+        mid = block(s, group, clock, n, seq, first);
+        block(s, group, clock, n, mid, second)
+    } else { block(s, group, clock, n, seq, 'pipeline) };
+    rounds(s, group, clock, n + 1, next, paired)
+}
+fn group_rounds(_, _, 9, seq) { seq }
+fn group_rounds(clients, clock, n, seq) {
+    ${a, b} = if n % 2 == 1 { ${'serial, 'grouped} } else { ${'grouped, 'serial} };
+    depths = order((n - 1) % 4 + 1);
+    mid = samples(a, clients, clock, n, depths, seq);
+    last = samples(b, clients, clock, n, depths, mid);
+    group_rounds(clients, clock, n + 1, last)
+}
+fn groups(_, files) { run(files, 'groups) }
+fn client(_, files) { run(files, 'false) }
+fn channels(_, files) { run(files, 'true) }
+fn run(files, paired) {
+    group = start(files, 8);
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    ${'ok, clock} = io.ioopen(files, "/dev/bintime", 'read);
+    clients = bind(group, s, 'fresh);
+    phase(clients, 1, 1);
+    phase(clients, 1, 'drain);
+    check(clients, 1);
+    expected = if paired == 'false { 1025 } else { 2049 };
+    if paired == 'groups {
+        bound = bind(group, s, 'persistent);
+        expected = group_rounds(bound, clock, 1, 1);
+        release(bound)
+    } else { expected = rounds(s, group, clock, 1, 1, paired) };
+    verify(clients, expected, 'true);
+    io.ioclose(clock);
+    node.disconnect(s);
+    'ok
+}

@@ -229,3 +229,17 @@ export fn compact(files, journal, state) {
     'ok = io.ioclose(journal);
     install(files, pending)
 }
+
+// Client-only records use the same exact reads and checksums as the
+// server journal. Never interpret one file as the other.
+export fn outbox_write(fd, <<data:17/binary>>) { frame(fd, "NVB1", data) }
+export fn outbox_next(fd) {
+    match exact(fd, 25, "") {
+        'eof => 'eof;
+        ${'short, _} => 'incomplete;
+        ${'ok, <<78:8, 86:8, 66:8, 49:8, data:17/binary, sum:32>>} => {
+            if checksum(data, 1) == sum { data } else { exit 'invalid_outbox }
+        };
+        _ => exit 'invalid_outbox
+    }
+}

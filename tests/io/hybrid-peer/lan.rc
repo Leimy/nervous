@@ -1,7 +1,18 @@
 #!/bin/rc
 # From the project root on limb: rc tests/io/hybrid-peer/lan.rc numeric-zombie-ip /absolute/path/to/nvssh-accept
 rfork e
-if(! ~ $#* 2 || ! ~ $2 /*) exit usage
+if(! ~ $#* 2 3 || ! ~ $2 /*) exit usage
+source=tests/io/node-stream.nv
+mode=regression
+if(~ $#* 3){
+    ~ $3 -batch -actor -pipeline -channels -groups || exit usage
+    mode=batch
+    if(~ $3 -actor) mode=actor
+    source=bench/retirement.nv
+    if(~ $3 -pipeline -channels -groups){mode=pipeline; source=bench/pipeline.nv}
+    if(~ $3 -channels) mode=channels
+    if(~ $3 -groups) mode=groups
+}
 root=`{pwd}
 host=$1
 bin=$2
@@ -10,8 +21,8 @@ work=/tmp/nervous/m33-lan-$tag
 mkdir -p /tmp/nervous && mkdir $work && chmod 700 $work || exit work
 cd $work || exit directory
 cp $bin endpoint && cp $root/tests/io/hybrid-peer/peer.rc peer.rc || exit inputs
-@{cd $root && tar czf $work/native.tgz mkfile include/*.h cmd/nervous/*.c cmd/nervous/*.h lib/*.c} &&
-    $root/nervous -L $root/lib -c $root/tests/io/node-stream.nv >stream.nvb &&
+@{cd $root && tar czf $work/native.tgz mkfile include/*.h cmd/nervous/*.c cmd/nervous/*.h lib/*.c lib/*.h} &&
+    $root/nervous -L $root/lib -c $root/$source >stream.nvb &&
     rc $root/tests/io/hybrid-peer/build-client.rc $work/strict || exit build
 for(k in client next){
     auth/rsagen -b 2048 -t 'service=ssh' >$k.key && chmod 600 $k.key &&
@@ -46,6 +57,7 @@ fn accepted {
     grep -s '^ok$' $1.exit && grep -s '^''ok$' $1.server &&
         grep -s 'kex=mlkem768x25519-sha256' $1.server &&
         grep -s both_replies $1.client && grep -s both_down $1.client &&
+        grep -s rpc_isolated $1.client && grep -s rpc_disconnected $1.client &&
         grep -s '^''ok$' $1.client || exit $1^-delivery
 }
 fn fingerprint {
@@ -78,6 +90,9 @@ fn sessions {
         trialstatus=$status
         @{audit $t} || exit $t^-shutdown
         ~ $trialstatus '' || exit $t^-trial
+        # Neither backend is alive when we inspect the journal on zombie.
+        remote receipt $t >$t.receipt || exit $t^-journal
+        cat $t.receipt
         grep -s 'kex=mlkem768x25519-sha256' $t.server || exit $t
         if(~ $t reconnect){
             grep -s '^ok$' $t.exit && grep -s '^''ok$' $t.server || exit normal-receiver-status
@@ -92,16 +107,160 @@ fn sessions {
         grep -s 'kex=mlkem768x25519-sha256' newhost.server || exit new-host-delivery
     exit ''
 }
+fn single_result {
+    @{cd $root && rc examples/durable_client.rc $work/outbox status} >$t.state || exit $t^-state
+    cat $t.state
+    if(~ $t bothcut batchcut){
+        echo '${''pending, 73, 1, 1}' >expected
+        if(~ $t batchcut) echo '${''pending, 73, 12, 1}' >expected
+        cmp pending.before outbox/client.outbox && grep -s write_committed $t.client &&
+            grep -s rpc_disconnected $t.client || exit no-pending-write
+    }
+    if not {
+        echo '${''ready, 73, 1, ''ok}' >expected
+        grep -s '^ok$' $t.exit && grep -s '^''ok$' $t.server || exit failed-session
+        switch($t){
+        case batchretry
+            echo '${''ready, 73, 12, ''ok}' >expected
+            grep -s batch_recovered $t.client && ~ `{wc -c <outbox/client.outbox} 175 &&
+                ! test -s outbox/client.pending || exit batch-retry
+        case bothretry
+            grep -s durable_retry_once $t.client &&
+                ~ `{wc -c <outbox/client.outbox} 75 || exit failed-resume
+        case bothcompact
+            grep -s compacted $t.client && ~ `{wc -c <outbox/client.outbox} 25 &&
+                ! test -s outbox/client.pending &&
+                cp outbox/client.outbox checkpoint || exit failed-compact
+        case bothold
+            grep -s retired_retry_rejected $t.client &&
+                cmp checkpoint outbox/client.outbox || exit retired-replay
+        }
+    }
+    cmp expected $t.state || exit unexpected-outbox
+}
+# Separate SSH sessions and state from the same-client rollover checks.
+# Join the client and audit the remote backend before starting the next pair.
+fn restart_both {
+    rfork n
+    @{cd $root && rc examples/durable_client.rc $work/outbox init 73} >init || exit outbox
+    echo >success
+    for(i in 1 2 3 4) touch outbox/$i.client.outbox || exit lane
+    mkdir retire && touch retire/client.lock || exit retire
+    for(i in 1 2 3 4 5 6 7 8) touch retire/$i.client.outbox || exit box
+    for(t in bothcut bothretry bothcompact bothold batchcut batchretry pipecut piperetry groupcut groupretry){
+        mkdir $t.pipe && bind '#|' $t.pipe || exit pipe
+        entry=drop_client
+        if(~ $t bothretry) entry=retry_client
+        if(~ $t bothcompact) entry=compact_client
+        if(~ $t bothold) entry=retired_client
+        if(~ $t batchcut) entry=batch_client
+        if(~ $t batchretry) entry=batch_retry
+        if(~ $t pipecut) entry=pipeline_client
+        if(~ $t piperetry) entry=pipeline_retry
+        state=outbox
+        if(~ $t groupcut groupretry) state=retire
+        if(~ $t groupcut) entry=group_client
+        if(~ $t groupretry) entry=group_retry
+        @{cd $state && alarm 35 lock client.lock $root/nervous -O -D -X $work/stream.nvb $entry <$work/$t.pipe/data >$work/$t.pipe/data >[2]$work/$t.client
+          echo $status >$work/$t.result} &
+        clientpid=$apid
+        trial $t host.pin client host
+        trialstatus=$status
+        wait $clientpid
+        @{audit $t} || exit $t^-shutdown
+        ~ $trialstatus '' && cmp success $t.result &&
+            grep -s '^''ok$' $t.client && grep -s 'kex=mlkem768x25519-sha256' $t.server || exit $t^-trial
+        cat $t.client
+        remote receipt $t >$t.receipt || exit $t^-journal
+        cat $t.receipt
+        if(~ $t pipecut){
+            grep -s four_pending $t.client || exit pipe-lost
+            for(i in 1 2 3 4) cmp intent.$i outbox/$i.client.outbox || exit pipe-intent
+        }
+        if not if(~ $t piperetry){
+            grep -s '^ok$' $t.exit && grep -s '^''ok$' $t.server &&
+                grep -s pipeline_recovered $t.client || exit pipe-replay
+            for(i in 1 2 3 4){
+                ~ `{wc -c <outbox/$i.client.outbox} 75 &&
+                    ! test -s outbox/$i.client.pending || exit pipe-result
+            }
+            echo 'ok - pipeline restart, two committed before cut, four after replay, value 10 version 4'
+        }
+        if not if(~ $t groupcut){
+            grep -s group_lost $t.client || exit group-lost
+            for(i in 1 2 3 4 5 6 7 8)
+                cmp acknowledged.$i retire/$i.client.outbox || exit premature
+        }
+        if not if(~ $t groupretry){
+            grep -s '^ok$' $t.exit && grep -s '^''ok$' $t.server &&
+                grep -s group_recovered $t.client || exit group-retry
+            for(i in 1 2 3 4 5 6 7 8)
+                ~ `{wc -c <retire/$i.client.outbox} 25 && ! test -s retire/$i.client.pending || exit group-result
+            echo 'ok - one checkpoint for eight clients, lost reply, both VMs restarted, value 36 version 8'
+        }
+        if not @{single_result} || exit $t^-outbox
+    }
+    echo 'ok - restarted mid-batch, 73:9 retired, 73:10 and 73:12 replayed, value 12 version 12'
+    echo 'ok - both VMs restarted, recovered add 1 (73:1), value 1 version 1'
+    echo 'ok - outbox 75 to 25 bytes, retired 73:1 rejected after another restart, value 1 version 1'
+    exit ''
+}
 fn check {
     for(k in host hostnext){
         awk '{print "-----BEGIN KEY-----"; print $2; print "-----END KEY-----"}' $k.pub |
             auth/pemdecode KEY | sha1sum -2 256 | awk '{print "ssh sha256=" $1}' >$k.pin
+    }
+    if(~ $mode pipeline channels groups){
+        for(i in 1 2 3 4 5 6 7 8) touch $i.client.outbox || exit lane
+        trial $mode host.pin client host || exit pipeline-trial
+        @{audit $mode} || exit pipeline-shutdown
+        cat $mode.client
+        grep -s '^ok$' $mode.exit && grep -s '^''ok$' $mode.server &&
+            grep -s 'kex=mlkem768x25519-sha256' $mode.server &&
+            grep -s '^''ok$' $mode.client || exit pipeline-session
+        if(~ $mode channels){
+            ~ `{grep '''fresh,' channels.client | wc -l} 32 &&
+                ~ `{grep '''persistent,' channels.client | wc -l} 32 &&
+                ~ `{grep '''open8,' channels.client | wc -l} 8 || exit channels-count
+        }
+        if not if(~ $mode groups){
+            ~ `{grep '''serial,' groups.client | wc -l} 32 &&
+                ~ `{grep '''grouped,' groups.client | wc -l} 32 || exit groups-count
+        }
+        if not ~ `{grep '''pipeline,' pipeline.client | wc -l} 32 || exit pipeline-count
+        for(i in 1 2 3 4 5 6 7 8){
+            ~ `{wc -c <$i.client.outbox} 25 && ! test -s $i.client.pending || exit lane-size
+        }
+        remote receipt pipeline || exit pipeline-journal
+        if(~ $mode channels) echo 'ok - 32 channel pairs, value and version 16392'
+        if not if(~ $mode groups) echo 'ok - 32 group pairs, value and version 16392'
+        if not echo 'ok - 32 pipeline samples, value and version 8200'
+        exit ''
+    }
+    if(~ $mode batch actor){
+        touch client.outbox && trial $mode host.pin client host || exit batch-trial
+        @{audit $mode} || exit batch-shutdown
+        cat $mode.client
+        grep -s '^ok$' $mode.exit && grep -s '^''ok$' $mode.server &&
+            grep -s 'kex=mlkem768x25519-sha256' $mode.server &&
+            grep -s '^''ok$' $mode.client || exit batch-session
+        if(~ $mode actor){
+            ~ `{grep '''actor,' actor.client | wc -l} 50 &&
+                ~ `{grep '''reopen,' actor.client | wc -l} 50 || exit actor-count
+            echo 'ok - 50 matched pairs, value and version 6401'
+        }
+        if not {
+            ~ `{grep '''batch,' batch.client | wc -l} 25 || exit batch-count
+            echo 'ok - 25 timed batches, value and version 1601'
+        }
+        exit ''
     }
     cp host.pin original.pin || exit host-pin
     if(cmp -s original.pin hostnext.pin) exit duplicate-host-keys
     echo 'ssh sha256=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' >wrong.pin
     @{host_denied wrongpin wrong.pin client host} || exit wrong-pin
     @{accepted current client host} || exit current
+    @{restart_both} || exit restart-both
     @{host_denied unlistedhost host.pin client hostnext} || exit unlisted-host
     @{denied premature next host} || exit premature
     remote overlap || exit enroll
@@ -120,8 +279,11 @@ fn check {
     ~ $result '' || exit $result
     echo >success
     cmp success persistent.exit && grep -s old_proxies_down persistent.client &&
+        grep -s rpc_disconnected persistent.client && grep -s rpc_reconnected persistent.client &&
         grep -s fresh_counters persistent.client && grep -s old_host_disconnected persistent.client && grep -s '^''ok$' persistent.client || exit persistent-client
+    grep -s write_committed persistent.client && grep -s durable_retry_once persistent.client || exit durable-counter
     cat persistent.client
+    echo 'ok - add 1 (17:1), lost RPC reply, restarted backend, retry still value 1 version 1'
     remote retire || exit retire
     @{denied retired client hostnext} || exit retired
     @{accepted replacement next hostnext} || exit replacement
@@ -146,8 +308,12 @@ if(! remote setup) {
     echo remote setup failed in $work >[1=2]
     exit setup
 }
-@{check} && rc $root/tests/io/hybrid-peer/listener.rc $root $work $host $tag
+@{check}
 result=$status
+if(~ $result '' && ~ $mode regression){
+    rc $root/tests/io/hybrid-peer/listener.rc $root $work $host $tag
+    result=$status
+}
 rm -f client.key next.key
 remote clean || exit remote-clean
 if(! ~ $result ''){

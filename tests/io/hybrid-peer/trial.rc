@@ -33,20 +33,48 @@ fn endpoints {
     rfork n
     auth/factotum -n || exit factotum
     cat $key >/mnt/factotum/ctl || exit test-key
-    if(~ $trial cut reconnect oldhost newhost){
-        alarm 25 ./strict/nvssh -d -R -T 0 -t $pin -u client@limb $address nervous <$trial.pipe/data1 >$trial.pipe/data1 >[2]$trial.ssh
+    limit=25
+    entry=client
+    if(~ $trial actor){limit=360; entry=paired}
+    if(~ $trial batch) limit=180
+    if(~ $trial pipeline) limit=360
+    if(~ $trial groups){limit=360; entry=groups}
+    if(~ $trial channels){limit=360; entry=channels}
+    if(~ $trial cut reconnect oldhost newhost bothcut bothretry bothcompact bothold batchcut batchretry pipecut piperetry groupcut groupretry){
+        alarm $limit ./strict/nvssh -d -R -T 0 -t $pin -u client@limb $address nervous <$trial.pipe/data1 >$trial.pipe/data1 >[2]$trial.ssh
     }
-    if not @{alarm 25 $root/nervous -O -D -X stream.nvb client <[0=3] >[1=3] >[3=] >[2]$trial.client} |[3=3] alarm 25 ./strict/nvssh -d -R -T 0 -t $pin -u client@limb $address nervous <[0=3] >[1=3] >[3=] >[2]$trial.ssh
+    if not @{alarm $limit $root/nervous -O -D -X stream.nvb $entry <[0=3] >[1=3] >[3=] >[2]$trial.client} |[3=3] alarm $limit ./strict/nvssh -d -R -T 0 -t $pin -u client@limb $address nervous <[0=3] >[1=3] >[3=] >[2]$trial.ssh
 }
-if(~ $trial cut){
+if(~ $trial cut bothcut batchcut pipecut groupcut){
+    progress=persistent.client
+    if(~ $trial bothcut batchcut pipecut groupcut) progress=$trial.client
     endpoints &
     client=$apid
     n=100
-    while(! grep -s both_replies persistent.client >[2]/dev/null && ! ~ $n 0){
+    while(! grep -s rpc_pending $progress >[2]/dev/null && ! ~ $n 0){
         n=`{echo $n - 1 | hoc}
         sleep 0.1
     }
-    grep -s both_replies persistent.client || exit no-replies
+    grep -s rpc_pending $progress || exit no-pending-rpc
+    # The original VM is still waiting for its reply here.
+    if(~ $trial bothcut batchcut){
+        bytes=50
+        if(~ $trial batchcut) bytes=150
+        ~ `{wc -c <outbox/client.outbox} $bytes &&
+            cp outbox/client.outbox pending.before || exit no-pending-intent
+    }
+    if(~ $trial pipecut){
+        for(i in 1 2 3 4){
+            ~ `{wc -c <outbox/$i.client.outbox} 50 &&
+                cp outbox/$i.client.outbox intent.$i || exit missing-intent
+        }
+    }
+    if(~ $trial groupcut){
+        for(i in 1 2 3 4 5 6 7 8){
+            ~ `{wc -c <retire/$i.client.outbox} 75 &&
+                cp retire/$i.client.outbox acknowledged.$i || exit missing-ack
+        }
+    }
     links=()
     for(f in /net/tcp/*/remote)
         if(~ `{cat $f} $endpoint && grep -s Established `{basename -d $f}^/status)

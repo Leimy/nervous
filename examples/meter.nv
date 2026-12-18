@@ -1,0 +1,38 @@
+// M41: cast an update, read it back and stop the service. Prints 42.
+import rpc;
+import server;
+
+// Only this actor owns the reading. Casts update it without a reply.
+fn start(parent) {
+	owner = monitor(parent);
+	server.ready(parent);
+	loop(owner, 0)
+}
+
+fn loop(owner, value) {
+	match server.next() {
+		${'cast, ${'add, n}} when is_int(n) => loop(owner, value + n);
+		${'call, from, 'read} => {
+			server.reply(from, value);
+			loop(owner, value)
+		}
+		${'call, from, 'stop} => server.reply(from, 'ok);
+		${'call, from, _} => {
+			server.reply(from, ${'error, 'bad_request});
+			loop(owner, value)
+		}
+		${'info, ${'down, owner, _, _, _}} => 'ok;
+		_ => loop(owner, value);
+	}
+}
+
+fn main() {
+	child = spawn_monitor start(self);
+	${'ok, meter, watch} = server.await_ready(child);
+	server.cast(meter, ${'add, 42});
+	${'ok, value} = rpc.call(meter, 'read, 1000000000);
+	${'ok, 'ok} = rpc.call(meter, 'stop, 1000000000);
+	receive {
+		${'down, watch, meter, 'normal, 'none} => value;
+	}
+}

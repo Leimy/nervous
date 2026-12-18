@@ -1,0 +1,109 @@
+// Run through tests/io/hybrid-peer/lan.rc with -batch or -actor. Only the test
+// endpoint publishes journal size. No size probes in the timed intervals.
+import node;
+import counterservice;
+import counterclient;
+import io;
+import port;
+
+fn size(files, path) {
+    ${'ok, fd} = io.ioopen(files, path, 'read);
+    ${'ok, data} = io.ioread(fd, 4095);
+    'ok = io.ioclose(fd);
+    port.packet_size(data)
+}
+fn meter(files) {
+    receive {
+        ${'remote, p, "size"} => { p ! size(files, "counter.journal"); meter(files) };
+        'stop => 'ok
+    }
+}
+fn server(_, files) {
+    ${service, watch, _} = counterservice.start_batch(files, 32);
+    stats = spawn meter(files);
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "jobs@zombie", "client@limb",
+        [${"durable", service}, ${"sizes", stats}]);
+    w = monitor(s);
+    receive { ${'down, w, s, _, _} => { stats ! 'stop; counterservice.stop(service, watch) } }
+}
+
+fn now(clock) { ${'ok, <<t:64>>} = io.ioread(clock, 8); t }
+fn operation(${'reopen, files}, s, action, n) {
+    counterclient.run_batch(files, s, action, 5000000000, n)
+}
+fn operation(${'actor, pid}, s, action, _) {
+    counterclient.call(pid, s, action, 5000000000)
+}
+fn adds(_, _, _, 0) { 'ok }
+fn adds(client, s, n, left) {
+    ${'ok, 'ok} = operation(client, s, ${'add, 1}, n);
+    adds(client, s, n, left - 1)
+}
+fn check(files, s, n, value) {
+    outbox = size(files, "client.outbox");
+    ${'ok, journal} = node.call(s, "sizes", "size", 5000000000);
+    ${'ok, ${value, value}} = node.call(s, "durable", "read", 5000000000);
+    if outbox != 25 + 50 * n or journal != 51 + 25 * n {
+        exit ${'size, n, outbox, journal}
+    } else { ${outbox, journal} }
+}
+// Start and stop outside the clock. Each sample measures a warm stream
+// and a complete drain, including any automatic checkpoints along the way.
+fn sample(files, s, clock, trial, n, value, mode) {
+    ${client, watch} = if mode == 'actor {
+        ${'ok, pid, w} = counterclient.start(files, n);
+        ${${'actor, pid}, w}
+    } else { ${${'reopen, files}, 'none} };
+    t0 = now(clock);
+    adds(client, s, n, 64);
+    t1 = now(clock);
+    ${outbox, journal} = check(files, s, n, value + 64);
+    t2 = now(clock);
+    ${'ok, 'ok} = operation(client, s, 'compact, n);
+    t3 = now(clock);
+    if mode == 'actor {
+        ${'actor, worker} = client;
+        ${'ready, 73, last, 'ok} = counterclient.inspect(worker);
+        if last != value + 64 { exit 'bad_cursor } else { 'ok };
+        'ok = counterclient.stop(worker, watch);
+        ${'ready, 73, last, 'ok} = counterclient.status(files)
+    } else { 'ok };
+    check(files, s, 0, value + 64);
+    eprint(${mode, trial, n, 64, t1 - t0, t3 - t2, outbox, journal});
+    value + 64
+}
+fn series(_, _, _, _, [], value, _) { value }
+fn series(files, s, clock, trial, [n | rest], value, mode) {
+    next = if mode == 'batch {
+        sample(files, s, clock, trial, n, value, 'batch)
+    } else {
+        ${first, second} = if trial % 2 == 1 { ${'reopen, 'actor} } else { ${'actor, 'reopen} };
+        mid = sample(files, s, clock, trial, n, value, first);
+        sample(files, s, clock, trial, n, mid, second)
+    };
+    series(files, s, clock, trial, rest, next, mode)
+}
+fn rounds(files, s, clock, trial, value, mode) {
+    a = series(files, s, clock, trial, [1, 4, 8, 16, 32], value, mode);
+    b = series(files, s, clock, trial + 1, [4, 8, 16, 32, 1], a, mode);
+    c = series(files, s, clock, trial + 2, [8, 16, 32, 1, 4], b, mode);
+    d = series(files, s, clock, trial + 3, [16, 32, 1, 4, 8], c, mode);
+    series(files, s, clock, trial + 4, [32, 1, 4, 8, 16], d, mode)
+}
+fn client(_, files) { run(files, 'batch) }
+fn paired(_, files) { run(files, 'paired) }
+fn run(files, mode) {
+    'ok = counterclient.init(files, 73);
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    ${'ok, clock} = io.ioopen(files, "/dev/bintime", 'read);
+    adds(${'reopen, files}, s, 1, 1);
+    ${'ok, 'ok} = operation(${'reopen, files}, s, 'compact, 1);
+    check(files, s, 0, 1);
+    last = rounds(files, s, clock, 1, 1, mode);
+    if mode == 'paired {
+        6401 = rounds(files, s, clock, 6, last, mode)
+    } else { 1601 = last };
+    io.ioclose(clock);
+    node.disconnect(s);
+    'ok
+}

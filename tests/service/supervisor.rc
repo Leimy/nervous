@@ -1,0 +1,21 @@
+#!/bin/rc
+rfork e
+root=$1
+work=$2
+mkdir $work && cd $work || exit setup
+bin=$root/nervous
+fn check {
+    file=$root/$1
+    $bin -L $root/lib -c $file >image.nvb || exit compile
+    for(n in 1 2 4){
+        for(mode in source saved){
+            args=(-L $root/lib -r $file)
+            if(~ $mode saved)args=(-X image.nvb)
+            $bin -p $n $args main >answer || exit supervisor
+            if(! ~ `{cat answer} $2)exit answer
+            echo ok - one-for-one supervision $1 $mode -p $n
+        }
+    }
+}
+check tests/service/children.nv 41
+check examples/supervised_meter.nv 42

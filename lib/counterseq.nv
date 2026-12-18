@@ -2,6 +2,7 @@
 // the acknowledged prefix. Positive keys retain the legacy global ID space.
 import intmap;
 
+export fn valid_batch(n) { is_int(n) and n >= 1 and n <= 32 }
 export fn valid(client, seq) {
     client >= 1 and client <= 2147483647 and seq >= 1 and seq <= 4294967295
 }

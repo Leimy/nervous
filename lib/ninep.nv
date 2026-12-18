@@ -1,6 +1,7 @@
 // A flat 9P2000 tree. The session owns the fids; the backend owns the contents.
 import io;
 import port;
+import rpc;
 import tcp;
 
 fn limit() { 2048 }
@@ -14,17 +15,9 @@ fn qid(${path, _, _, _}, version) { <<0:8, version:32/little, path:64/little>> }
 fn backend(data, 'snapshot) when is_binary(data) { ${'ok, 0, data} }
 fn backend(${name, pid}, operation) { backend(pid, ${name, operation}) }
 fn backend(pid, operation) {
-    ref = mkref;
-    watch = monitor(pid);
-    pid ! ${'ninep, self, ref, operation};
-    receive {
-        ${ref, result} => {
-            if demonitor(watch) == 'false {
-                receive { ${'down, watch, pid, _, _} => 'ok }
-            } else { 'ok };
-            result
-        };
-        ${'down, watch, pid, _, _} => ${'error, "file actor exited"}
+    match rpc.request(pid, 'ninep, operation) {
+        ${'ok, result} => result;
+        ${'error, _} => ${'error, "file actor exited"}
     }
 }
 

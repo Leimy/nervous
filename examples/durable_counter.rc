@@ -1,0 +1,12 @@
+#!/bin/rc
+# Run from the repository root with the authenticated stream on fd 0 and 1.
+rfork e
+if(! ~ $#* 1) exit 'usage: rc examples/durable_counter.rc state-directory'
+root=`{pwd}
+cd $1 || exit state-directory
+if(! test -e counter.lock){touch counter.lock || exit lock-file}
+exec lock counter.lock rc -c '
+    if(! test -e counter.journal){touch counter.journal || exit journal-file}
+    if(! test -e counter.pending){touch counter.pending || exit checkpoint-file}
+    exec $root/nervous -O -D -L $root/lib -r $root/examples/durable_counter.nv server
+'

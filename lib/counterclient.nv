@@ -1,0 +1,329 @@
+// One locked outbox per client and counter. Append the intent before
+// sending, then record a definitive result before advancing the sequence.
+import io;
+import intmap;
+import node;
+import rpc;
+import server;
+import fmt;
+import counterlog;
+import counterseq;
+
+// One stable client ID per independent sequence. Keep both files in the
+// same locked directory. Plain file capabilities retain the old names.
+export fn named(files, client) {
+    if is_pid(files) and is_int(client) and counterseq.valid(client, 1) {
+        ${'outbox, files, client}
+    } else { exit 'bad_client }
+}
+fn identity(${'outbox, _, expected}, actual) when expected != actual { exit 'wrong_outbox }
+fn identity(_, _) { 'ok }
+
+fn file(${'outbox, files, client}, path, mode) {
+    ${'ok, name} = fmt.bytes("%d.%s", [client, path]);
+    file(files, name, mode)
+}
+fn file(files, path, mode) {
+    ${'ok, fd} = io.ioopen(files, path, mode);
+    fd
+}
+fn clear(files) {
+    'ok = io.ioclose(file(files, "client.pending", 'create))
+}
+
+// A complete staged checkpoint wins even if replacement of client.outbox
+// was interrupted. The old file remains intact until staging completes.
+fn install(files, data) {
+    dst = file(files, "client.outbox", 'create);
+    counterlog.outbox_write(dst, data);
+    'ok = io.ioclose(dst);
+    clear(files)
+}
+fn recover(files) {
+    src = file(files, "client.pending", 'read);
+    match counterlog.outbox_next(src) {
+        'eof => io.ioclose(src);
+        'incomplete => { 'ok = io.ioclose(src); clear(files) };
+        data => {
+            ${_, client, _, _} = checkpoint(data);
+            identity(files, client);
+            'eof = counterlog.outbox_next(src);
+            'ok = io.ioclose(src);
+            install(files, data)
+        }
+    }
+}
+fn open(files) {
+    'ok = recover(files);
+    file(files, "client.outbox", 'rdwr)
+}
+
+export fn init(files, client) {
+    if not is_int(client) or not counterseq.valid(client, 1) { exit 'bad_client } else { 'ok };
+    identity(files, client);
+    fd = file(files, "client.outbox", 'rdwr);
+    'eof = counterlog.outbox_next(fd);
+    clear(files);
+    counterlog.outbox_write(fd, <<0:8, client:32, 0:32, 0:64>>);
+    'ok = io.ioclose(fd)
+}
+
+fn advance(${'ready, client, last, _}, <<1:8, client:32, seq:32, delta:64/signed>>)
+        when seq == last + 1 {
+    ${'pending, client, seq, delta}
+}
+fn advance(${'pending, client, seq, _}, <<2:8, client:32, seq:32, 0:64>>) {
+    ${'ready, client, seq, 'ok}
+}
+fn advance(${'pending, client, seq, _}, <<3:8, client:32, seq:32, 0:64>>) {
+    ${'ready, client, seq, 'overflow}
+}
+fn advance(_, _) { exit 'invalid_outbox }
+
+fn replay(fd, state, offset) {
+    match counterlog.outbox_next(fd) {
+        'eof => state;
+        // Overwrite only an unfinished final record. A torn result leaves
+        // the original intent pending, so retry will use the same ID.
+        'incomplete => { counterlog.resume(fd, offset); state };
+        record => replay(fd, advance(state, record), offset + 25)
+    }
+}
+// Record 4 or 5 replaces the initialization and all confirmed history.
+// Keep the last outcome for offline status, including overflow.
+fn checkpoint(<<tag:8, client:32, seq:32, 0:64>>) when tag == 4 or tag == 5 {
+    if counterseq.valid(client, seq) {
+        outcome = if tag == 4 { 'ok } else { 'overflow };
+        ${'ready, client, seq, outcome}
+    } else { exit 'invalid_outbox }
+}
+fn checkpoint(_) { exit 'invalid_outbox }
+
+fn load(files, fd) {
+    first = match counterlog.outbox_next(fd) {
+        <<0:8, client:32, 0:32, 0:64>> when client >= 1 and client <= 2147483647 =>
+            ${'ready, client, 0, 'none};
+        record => checkpoint(record)
+    };
+    ${_, client, through, _} = first;
+    identity(files, client);
+    ${replay(fd, first, 25), through}
+}
+
+export fn status(files) {
+    fd = open(files);
+    ${state, _} = load(files, fd);
+    'ok = io.ioclose(fd);
+    state
+}
+
+fn compact(files, fd, client, seq, outcome) {
+    tag = if outcome == 'ok { 4 } else { 5 };
+    data = <<tag:8, client:32, seq:32, 0:64>>;
+    stage = file(files, "client.pending", 'create);
+    counterlog.outbox_write(stage, data);
+    'ok = io.ioclose(stage);
+    'ok = io.ioclose(fd);
+    install(files, data);
+    next = file(files, "client.outbox", 'rdwr);
+    data = counterlog.outbox_next(next);
+    next
+}
+
+// Keep the same cursor for the actor and the one-shot API. A durable
+// append advances it by exactly the transition used during replay.
+fn cursor(files) {
+    fd = open(files);
+    ${state, through} = load(files, fd);
+    ${fd, state, through}
+}
+fn append(${fd, state, through}, data) {
+    next = advance(state, data);
+    counterlog.outbox_write(fd, data);
+    ${fd, next, through}
+}
+fn send(log, s, timeout) {
+    ${_, ${'pending, client, seq, delta}, _} = log;
+    reply = node.call(s, "durable", ${"add", ${client, seq}, delta}, timeout);
+    next = match reply {
+        ${'ok, 'ok} => append(log, <<2:8, client:32, seq:32, 0:64>>);
+        ${'ok, ${'error, "counter overflow"}} =>
+            append(log, <<3:8, client:32, seq:32, 0:64>>);
+        _ => log
+    };
+    ${next, reply}
+}
+
+fn issue(log, _, 'compact, _) { ${log, ${'ok, 'ok}} }
+fn issue(log, s, ${'add, delta}, timeout) {
+    ${_, ${'ready, client, last, _}, _} = log;
+    seq = last + 1;
+    if counterseq.valid(client, seq) {
+        pending = append(log, <<1:8, client:32, seq:32, delta:64/signed>>);
+        send(pending, s, timeout)
+    } else { ${log, ${'error, 'exhausted}} }
+}
+
+// Leave the acknowledged outbox intact until zombie has checkpointed
+// the prefix. Repeat the same done on any ambiguous failure.
+fn retire(s, client, seq, timeout) {
+    match node.call(s, "durable", ${"done", client, seq}, timeout) {
+        ${'ok, 'ok} => 'ok;
+        other => ${'error, ${'retirement, other}}
+    }
+}
+fn step(files, log, s, action, timeout, batch) {
+    ${fd, state, through} = log;
+    match state {
+        ${'pending, client, seq, _} => {
+            // A legacy log or a smaller window can require early retirement.
+            if action != 'resume { ${log, ${'error, 'pending}} }
+            else if seq - through > batch {
+                match retire(s, client, seq - 1, timeout) {
+                    'ok => send(log, s, timeout);
+                    err => ${log, err}
+                }
+            } else { send(log, s, timeout) }
+        };
+        ${'ready, client, last, outcome} => {
+            valid = match action { 'compact => 'true; ${'add, n} => is_int(n); _ => 'false };
+            if action == 'resume { ${log, ${'error, 'nothing_pending}} }
+            else if not valid { ${log, ${'error, 'bad_request}} }
+            else if last == through or (action != 'compact and last - through < batch) {
+                issue(log, s, action, timeout)
+            } else {
+                match retire(s, client, last, timeout) {
+                    'ok => {
+                        next = compact(files, fd, client, last, outcome);
+                        issue(${next, state, last}, s, action, timeout)
+                    };
+                    err => ${log, err}
+                }
+            }
+        }
+    }
+}
+
+export fn run(files, session, action, timeout) {
+    run_batch(files, session, action, timeout, 1)
+}
+
+export fn run_batch(files, session, action, timeout, batch) {
+    if not counterseq.valid_batch(batch) { ${'error, 'bad_batch} }
+    else if not rpc.duration(timeout) { ${'error, 'bad_timeout} } else {
+        ${${fd, _, _}, result} = step(files, cursor(files), session, action, timeout, batch);
+        'ok = io.ioclose(fd);
+        result
+    }
+}
+
+// One actor per locked outbox. The caller supplies a session on each
+// operation so a replacement stream can resume the same pending intent.
+export fn start(files, batch) {
+    if not counterseq.valid_batch(batch) { ${'error, 'bad_batch} } else {
+        child = spawn_monitor client(self, files, batch);
+        server.await_ready(child)
+    }
+}
+fn client(owner, files, batch) {
+    watch = monitor(owner);
+    log = cursor(files);
+    server.ready(owner);
+    loop(owner, watch, files, batch, log)
+}
+fn loop(owner, watch, files, batch, log) {
+    ${fd, state, _} = log;
+    match server.next() {
+        ${'call, ${owner, ref}, 'prefix} => {
+            server.reply(${owner, ref}, state);
+            loop(owner, watch, files, batch, log)
+        };
+        ${'call, ${owner, ref}, ${'seal, ${id, seq}}} => {
+            ${next, result} = seal(files, log, id, seq);
+            server.reply(${owner, ref}, result);
+            loop(owner, watch, files, batch, next)
+        };
+        ${'call, from, 'status} => {
+            server.reply(from, state);
+            loop(owner, watch, files, batch, log)
+        };
+        ${'call, from, ${session, action, timeout}} => {
+            ${next, answer} = if not rpc.duration(timeout) { ${log, ${'error, 'bad_timeout}} }
+                else { step(files, log, session, action, timeout, batch) };
+            server.reply(from, answer);
+            loop(owner, watch, files, batch, next)
+        };
+        ${'call, from, _} => {
+            server.reply(from, ${'error, 'bad_request});
+            loop(owner, watch, files, batch, log)
+        };
+        ${'info, ${'stop, owner}} => io.ioclose(fd);
+        ${'info, ${'down, watch, owner, _, _}} => io.ioclose(fd);
+        _ => loop(owner, watch, files, batch, log)
+    }
+}
+
+// Only the remote RPC times out. Never abandon a queued local mutation.
+fn request(pid, message) {
+    match rpc.request(pid, 'call, message) {
+        ${'ok, result} => result;
+        error => error
+    }
+}
+export fn call(pid, session, action, timeout) {
+    request(pid, ${session, action, timeout})
+}
+// Recheck each cursor after the RPC. A concurrent add must never be
+// truncated, even if it has only reached the intent stage.
+fn seal(files, ${fd, ${'ready, id, seq, outcome}, through}, id, seq) {
+    next = if through == seq { fd } else { compact(files, fd, id, seq, outcome) };
+    ${${next, ${'ready, id, seq, outcome}, seq}, 'ok}
+}
+fn seal(_, log, _, _) { ${log, ${'error, 'changed}} }
+
+fn gather([], left, _, data, plan) when left < 8 { ${'ok, data, plan} }
+fn gather([pid | tail], left, ids, data, plan) when left > 0 {
+    match request(pid, 'prefix) {
+        ${'pending, _, _, _} => ${'error, 'pending};
+        ${'ready, _, 0, _} => ${'error, 'empty_outbox};
+        ${'ready, id, seq, _} => {
+            if intmap.get(ids, id) != 'none { ${'error, 'duplicate_client} } else {
+                gather(tail, left - 1, intmap.put(ids, id, 1),
+                    <<data/binary, id:32, seq:32>>, [${pid, id, seq} | plan])
+            }
+        };
+        err => err
+    }
+}
+fn gather(_, _, _, _, _) { ${'error, 'bad_group} }
+fn finish_group([]) { ${'ok, 'ok} }
+fn finish_group([${pid, id, seq} | tail]) {
+    match request(pid, ${'seal, ${id, seq}}) {
+        'ok => finish_group(tail);
+        err => err
+    }
+}
+
+// Called by the common owner after joining the add workers. A retry
+// includes already sealed members if local installation was interrupted.
+export fn compact_group(clients, s, timeout) {
+    if not rpc.duration(timeout) { ${'error, 'bad_timeout} } else {
+        match gather(clients, 8, intmap.new(), <<>>, []) {
+            ${'ok, data, plan} => {
+                match node.call(s, "durable", ${"done_group", data}, timeout) {
+                    ${'ok, 'ok} => finish_group(plan);
+                    other => ${'error, ${'retirement, other}}
+                }
+            };
+            err => err
+        }
+    }
+}
+export fn inspect(pid) { request(pid, 'status) }
+export fn stop(pid, watch) {
+    pid ! ${'stop, self};
+    receive {
+        ${'down, watch, pid, 'normal, _} => 'ok;
+        ${'down, watch, pid, kind, detail} => ${'error, ${'down, kind, detail}}
+    }
+}

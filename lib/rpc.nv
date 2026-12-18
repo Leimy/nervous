@@ -1,0 +1,78 @@
+// A call owns a disposable reply address. The caller only ever sees the
+// waiter's one outcome, even if the server replies twice or much later.
+export fn call(pid, message, timeout) {
+	if not is_pid(pid) {
+		${'error, 'bad_pid}
+	} else if pid == self {
+		${'error, 'calling_self}
+	} else if not duration(timeout) {
+		${'error, 'bad_timeout}
+	} else {
+		ticket = mkref;
+		${waiter, watch} = spawn_monitor forward(self, ticket, pid, message, timeout);
+		join(ticket, waiter, watch)
+	}
+}
+
+// A dedicated waiter sends at most one result, then exits. Consume
+// its monitor here so no private message remains in the caller.
+export fn join(ticket, waiter, watch) {
+	receive {
+		${ticket, result} => {
+			receive {
+				${'down, watch, waiter, _, _} => result;
+			}
+		}
+		${'down, watch, waiter, kind, detail} => ${'error, ${'waiter, kind, detail}};
+	}
+}
+
+// Reject bad durations before the server can perform a side effect.
+export fn duration('infinity) {
+	'true
+}
+
+fn duration(n) {
+	is_int(n) and n >= 0 and n <= 1000000000000000000
+}
+
+fn forward(owner, ticket, pid, message, timeout) {
+	parent = monitor(owner);
+	ref = mkref;
+	watch = monitor(pid);
+	pid ! ${'call, self, ref, message};
+	receive {
+		${ref, answer} => owner ! ${ticket, ${'ok, answer}};
+		${'down, watch, pid, kind, detail} => owner ! ${ticket, ${'error, ${'down, kind, detail}}};
+		${'down, parent, owner, _, _} => 'ok;
+		after timeout => owner ! ${ticket, ${'error, 'timeout}};
+	}
+	'ok
+}
+
+// For existing trusted protocols with one reply, no deadline and a
+// caller PID that must retain its identity. Never abandon this receive.
+export fn request(pid, tag, message) {
+	if not is_pid(pid) {
+		${'error, 'bad_pid}
+	} else if pid == self {
+		${'error, 'calling_self}
+	} else {
+		ref = mkref;
+		watch = monitor(pid);
+		pid ! ${tag, self, ref, message};
+		receive {
+			${ref, answer} => {
+				if demonitor(watch) == 'false {
+					receive {
+						${'down, watch, pid, _, _} => 'ok;
+					}
+				} else {
+					'ok
+				}
+				${'ok, answer}
+			}
+			${'down, watch, pid, kind, detail} => ${'error, ${'down, kind, detail}};
+		}
+	}
+}

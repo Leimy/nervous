@@ -1,0 +1,142 @@
+// A stream-only RPC route has one outstanding call. A reply returns
+// its credit. A timeout cancels the reply address, never the mutation.
+// The sequence is scoped to a channel ID which the session never reuses.
+import rpc;
+import dist_wire;
+import port;
+
+fn failure('exit, reason) { ${'error, reason} }
+fn failure('noproc, _) { ${'error, 'noconnection} }
+fn failure(kind, detail) { ${'error, ${'proxy, kind, detail}} }
+
+export fn open(session, name, timeout) {
+    ref = mkref;
+    ${p, w} = spawn_monitor connect(self, ref, session, name, timeout);
+    receive {
+        ${ref, 'ready} => {
+            if not demonitor(w) {
+                receive { ${'down, w, p, _, _} => 'ok }
+            } else { 'ok };
+            ${'ok, ${'channel, p, name}}
+        };
+        ${'down, w, p, kind, detail} => failure(kind, detail)
+    }
+}
+fn connect(owner, ref, session, name, timeout) {
+    ow = monitor(owner);
+    sw = monitor(session);
+    k = mkref;
+    session ! ${'channel, self, k, name};
+    receive {
+        ${k, 'found, wire, id} => {
+            owner ! ${ref, 'ready};
+            client(${wire, id, k, ow, sw}, 1, 'idle)
+        };
+        ${k, 'stream_required} => exit 'stream_required;
+        ${k, 'busy} => exit 'busy;
+        ${k, 'closed} => exit 'channel_closed;
+        ${k, 'end, why} => exit ${'remote_down, why};
+        ${'down, ow, owner, _, _} => exit 'cancelled;
+        ${'down, sw, session, _, _} => exit 'noconnection;
+        after timeout => exit 'timeout
+    }
+}
+export fn call(p, message, timeout) {
+    match rpc.call(p, message, timeout) {
+        ${'ok, result} => result;
+        ${'error, ${'down, kind, detail}} => failure(kind, detail);
+        err => err
+    }
+}
+export fn close(p) {
+    watch = monitor(p);
+    p ! 'close;
+    receive { ${'down, watch, p, _, _} => 'ok }
+}
+fn send(wire, id, seq, msg) {
+    b = dist_wire.encode(msg);
+    if port.packet_size(b) > 4000 { exit 'message_too_large } else {
+        wire ! ${"data", id, <<seq:64, b/binary>>}
+    }
+}
+fn client(ctx, seq, active) {
+    ${wire, id, k, ow, sw} = ctx;
+    receive {
+        ${'call, p, ref, msg} => match active {
+            'idle => {
+                w = monitor(p);
+                send(wire, id, seq, msg);
+                client(ctx, seq, ${p, w, ref})
+            };
+            _ => { p ! ${ref, ${'error, 'busy}}; client(ctx, seq, active) }
+        };
+        ${k, 'data, <<seq:64, b/binary>>} => {
+            ${p, w, ref} = active;
+            demonitor(w);
+            p ! ${ref, ${'ok, dist_wire.decode(b)}};
+            client(ctx, seq + 1, 'idle)
+        };
+        ${k, 'data, <<old:64, _/binary>>} when old < seq => client(ctx, seq, active);
+        ${k, 'data, _} => exit 'protocol;
+        ${k, 'closed} => exit 'channel_closed;
+        ${k, 'end, why} => exit ${'remote_down, why};
+        ${'down, ow, _, _, _} => exit 'cancelled;
+        ${'down, sw, _, _, _} => exit 'noconnection;
+        ${'down, w, p, _, _} => match active {
+            ${p, w, _} => {
+                // Empty payload is reserved for cancellation. The wire
+                // sees it before the next request from this actor.
+                wire ! ${"data", id, <<seq:64>>};
+                client(ctx, seq + 1, 'idle)
+            };
+            _ => client(ctx, seq, active)
+        };
+        // The session suppresses a close only for a peer-initiated
+        // shutdown. Local close must release the far end as well.
+        'close => 'ok
+    }
+}
+
+// Give the service a different local destination on every request.
+// No service can attach a second reply to a later call on this route.
+fn reply(route, token, target, request) {
+    w = monitor(route);
+    target ! ${'remote, self, request};
+    receive {
+        ${token, 'cancel} => 'ok;
+        ${'down, w, route, _, _} => 'ok;
+        answer => route ! ${token, self, answer}
+    }
+}
+export fn serve(wire, id, target, session, k) {
+    server(${wire, id, k, target, monitor(target), monitor(session)}, 1, 'idle)
+}
+fn server(ctx, seq, active) {
+    ${wire, id, k, target, tw, sw} = ctx;
+    receive {
+        ${k, 'data, <<seq:64>>} => {
+            ${p, token} = active;
+            p ! ${token, 'cancel};
+            server(ctx, seq + 1, 'idle)
+        };
+        ${k, 'data, <<seq:64, b/binary>>} when active == 'idle => {
+            if port.packet_size(b) > 4000 { exit 'message_too_large } else { 'ok };
+            token = mkref;
+            p = spawn reply(self, token, target, dist_wire.decode(b));
+            server(ctx, seq, ${p, token})
+        };
+        // A cancellation can cross a response already on the wire.
+        ${k, 'data, <<old:64>>} when old < seq => server(ctx, seq, active);
+        ${k, 'data, _} => exit 'protocol;
+        ${k, 'closed} => exit 'channel_closed;
+        ${'down, sw, _, _, _} => exit 'noconnection;
+        ${'down, tw, target, why, _} => exit ${'service_down, why};
+        ${token, p, answer} when is_ref(token) => match active {
+            ${p, token} => {
+                send(wire, id, seq, answer);
+                server(ctx, seq + 1, 'idle)
+            };
+            _ => server(ctx, seq, active)
+        }
+    }
+}

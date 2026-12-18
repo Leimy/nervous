@@ -1,4 +1,8 @@
 import node;
+import counterservice;
+import counterclient;
+import server;
+import node_session;
 import io;
 
 fn counter(n) {
@@ -8,13 +12,218 @@ fn counter(n) {
     }
 }
 
-fn server(_, files) {
+// Delay the answer until a separate channel asks for it. The selective
+// receive also makes the cut barrier independent of request arrival order.
+fn gate() {
+    receive {
+        ${'remote, p, "hold"} => receive {
+            ${'remote, q, "release"} => {
+                p ! "late"; p ! "duplicate"; q ! "released"; gate()
+            };
+            ${'remote, q, "pending"} => { q ! 'true; receive { 'stop => 'ok } };
+            'stop => 'ok
+        };
+        ${'remote, p, "block"} => receive {
+            ${'remote, q, "blocked"} => {
+                q ! 'true;
+                receive {
+                    ${'remote, r, "continue"} => { p ! 3; p ! 4; r ! 'ok; gate() };
+                    'stop => 'ok
+                }
+            };
+            'stop => 'ok
+        };
+        ${'remote, p, "first"} => receive {
+            ${'remote, q, "second"} => { q ! 2; p ! 1; gate() };
+            'stop => 'ok
+        };
+        'stop => 'ok
+    }
+}
+fn fail() {
+    receive { ${'remote, _, "exit"} => exit 'failed; 'stop => 'ok }
+}
+
+// Only the fixture interposes this relay. Keep the committed reply off
+// the wire, then close the writer and wait for a supervised replay.
+fn withhold(files) {
+    ${service, w, writer} = counterservice.start(files);
+    receive {
+        ${'remote, _, ${"add", id, delta}} => {
+            service ! ${'remote, self, ${"add", id, delta}};
+            receive { 'ok => 'ok; after 5000000000 => exit 'no_receipt };
+            server.cast(writer, 'close);
+            receive {
+                ${'running, service, 1, next} when next != writer => 'ok;
+                after 5000000000 => exit 'no_replacement
+            };
+            service ! ${'remote, self, "read"};
+            receive { ${1, 1} => 'ok; after 5000000000 => exit 'bad_replay };
+            receive { ${'remote, q, "committed"} => q ! 'true };
+            receive { 'stop => 'ok }
+        };
+        'stop => 'ok
+    };
+    counterservice.stop(service, w)
+}
+
+// Forward ordinary requests, but hold the twelfth reply after the
+// writer confirms it. "committed" can arrive before the add.
+fn batch_gate(service) {
+    receive {
+        ${'remote, _, ${"add", ${id, 12}, delta}} => {
+            service ! ${'remote, self, ${"add", ${id, 12}, delta}};
+            receive { 'ok => 'ok; after 5000000000 => exit 'no_receipt };
+            receive { ${'remote, q, "committed"} => q ! 'true };
+            receive { 'stop => 'ok }
+        };
+        ${'remote, p, ${"add", key, amount}} => {
+            service ! ${'remote, p, ${"add", key, amount}};
+            batch_gate(service)
+        };
+        ${'remote, p, ${"done", client, seq}} => {
+            service ! ${'remote, p, ${"done", client, seq}};
+            batch_gate(service)
+        };
+        'stop => 'ok
+    }
+}
+fn batch_cut_server(_, files) {
+    ${service, watch, _} = counterservice.start_batch(files, 8);
+    relay = spawn batch_gate(service);
+    serve(files, [${"durable", relay}]);
+    relay ! 'stop;
+    counterservice.stop(service, watch)
+}
+fn batch_server(_, files) {
+    ${service, watch, _} = counterservice.start_batch(files, 8);
+    serve(files, [${"durable", service}]);
+    counterservice.stop(service, watch)
+}
+
+// See all four outstanding requests before acknowledging the barrier.
+// Only clients 1 and 2 reach the real writer. No add reply escapes.
+fn pipeline_gate(service, 5) {
+    service ! ${'remote, self, "read"};
+    receive { ${3, 2} => 'ok; after 5000000000 => exit 'bad_commit };
+    receive { ${'remote, q, "committed"} => q ! 'true };
+    receive { 'stop => 'ok }
+}
+fn pipeline_gate(service, id) {
+    receive {
+        ${'remote, _, ${"add", ${id, 1}, id}} => {
+            if id <= 2 {
+                service ! ${'remote, self, ${"add", ${id, 1}, id}};
+                receive { 'ok => 'ok; after 5000000000 => exit 'no_commit }
+            } else { 'ok };
+            pipeline_gate(service, id + 1)
+        };
+        'stop => 'ok
+    }
+}
+fn pipeline_cut_server(_, files) {
+    ${service, watch, _} = counterservice.start_batch(files, 32);
+    relay = spawn pipeline_gate(service, 1);
+    serve(files, [${"durable", relay}]);
+    relay ! 'stop;
+    counterservice.stop(service, watch)
+}
+
+// Count actual journal installations, including redundant ones that
+// would otherwise be invisible to a byte-for-byte comparison.
+// Live handles are owner-bound. Keep each handle with its opener.
+fn open_tracked(files, p, r, path, mode) {
+    ${'ok, fd} = io.ioopen(files, path, mode);
+    p ! ${r, ${'ok, self}};
+    tracked_fd(fd)
+}
+fn tracked_fd(fd) {
+    receive {
+        ${'read, p, r, n} => { p ! ${r, io.ioread(fd, n)}; tracked_fd(fd) };
+        ${'write, p, r, b} => { p ! ${r, io.iowrite(fd, b)}; tracked_fd(fd) };
+        ${'rewind, p, r} => { p ! ${r, io.iorewind(fd)}; tracked_fd(fd) };
+        ${'close, p, r} => { p ! ${r, io.ioclose(fd)}; 'ok }
+    }
+}
+fn tracked(files, n) {
+    receive {
+        ${'open, p, r, path, mode} => {
+            spawn open_tracked(files, p, r, path, mode);
+            inc = if path == "counter.journal" and mode == 'create { 1 } else { 0 };
+            tracked(files, n + inc)
+        };
+        ${'count, p} => { p ! ${self, n}; tracked(files, n) };
+        'stop => 'ok
+    }
+}
+fn installs(proxy, expected) {
+    proxy ! ${'count, self};
+    receive { ${proxy, expected} => 'ok; ${proxy, n} => exit ${'install_count, n} }
+}
+fn group_gate(service, proxy) {
+    receive {
+        ${'remote, p, ${"add", id, delta}} => {
+            service ! ${'remote, p, ${"add", id, delta}};
+            group_gate(service, proxy)
+        };
+        ${'remote, p, ${"done_group", data}} => {
+            service ! ${'remote, self, ${"done_group", data}};
+            receive {
+                ${'error, why} => {
+                    installs(proxy, 0);
+                    p ! ${'error, why};
+                    group_gate(service, proxy)
+                };
+                'ok => {
+                    installs(proxy, 1);
+                    receive { ${'remote, q, "committed"} => q ! 'true };
+                    receive { 'stop => 'ok }
+                }
+            }
+        };
+        'stop => 'ok
+    }
+}
+fn group_cut_server(_, files) {
+    proxy = spawn tracked(files, 0);
+    ${service, watch, _} = counterservice.start_batch(proxy, 32);
+    relay = spawn group_gate(service, proxy);
+    serve(files, [${"durable", relay}]);
+    relay ! 'stop;
+    counterservice.stop(service, watch);
+    proxy ! 'stop;
+    'ok
+}
+fn group_server(_, files) {
+    proxy = spawn tracked(files, 0);
+    ${service, watch, _} = counterservice.start_batch(proxy, 32);
+    serve(files, [${"durable", service}]);
+    counterservice.stop(service, watch);
+    installs(proxy, 0);
+    proxy ! 'stop;
+    'ok
+}
+
+fn server(_, files) { serve(files, []) }
+fn cut_server(_, files) {
+    ${relay, w} = spawn_monitor withhold(files);
+    serve(files, [${"durable", relay}]);
+    relay ! 'stop;
+    receive { ${'down, w, relay, 'normal, _} => 'ok; ${'down, w, relay, _, why} => exit why }
+}
+fn restarted_server(_, files) {
+    ${service, watch, _} = counterservice.start(files);
+    serve(files, [${"durable", service}]);
+    counterservice.stop(service, watch)
+}
+fn serve(files, extra) {
     a = spawn counter(0);
     b = spawn counter(100);
+    g = spawn gate(); f = spawn fail(); h = spawn fail();
     ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "jobs@zombie", "client@limb",
-        [${"counter", a}, ${"second", b}]);
+        [${"counter", a}, ${"second", b}, ${"gate", g}, ${"fail", f}, ${"failure", h} | extra]);
     w = monitor(s);
-    receive { ${'down, w, s, _, _} => { a ! 'stop; b ! 'stop; 'ok } }
+    receive { ${'down, w, s, _, _} => { a ! 'stop; b ! 'stop; g ! 'stop; f ! 'stop; h ! 'stop; 'ok } }
 }
 
 fn now(clock) { ${'ok, <<t:64>>} = io.ioread(clock, 8); t }
@@ -23,10 +232,502 @@ fn trips(p, n) {
     p ! ${"add", 0};
     receive { ${'remote, p, 37} => trips(p, n - 1); after 5000000000 => exit 'timeout }
 }
-fn client(_, files) {
-    ${s, a, aw, b, bw} = exchange(files, "/fd/0", "/fd/1");
+fn parallel(owner, s, request) {
+    owner ! ${self, node.call(s, "gate", request, 'infinity)}
+}
+fn quiet() {
+    receive { stray => exit ${'unexpected, stray}; after 0 => 'ok }
+}
+
+fn reuse(s) {
+    ${'error, 'bad_timeout} = node.channel(s, "gate", -1);
+    ${'error, ${'remote_down, 'noproc}} = node.channel(s, "missing", 5000000000);
+    ${'ok, ch} = node.channel(s, "gate", 5000000000);
+    ${'error, 'bad_name} = node.call(ch, "counter", "hold", 5000000000);
+    ${'error, 'bad_timeout} = node.call(ch, "gate", "hold", -1);
+    ${'error, 'timeout} = node.call(ch, "gate", "hold", 250000000);
+    // The service tries two late replies before answering on the same route.
+    ${'ok, "released"} = node.call(ch, "gate", "release", 5000000000);
+    held = spawn parallel(self, ch, "block");
+    ${'ok, 'true} = node.call(s, "gate", "blocked", 5000000000);
+    ${'error, 'busy} = node.call(ch, "gate", "overlap", 5000000000);
+    ${'ok, 'ok} = node.call(s, "gate", "continue", 5000000000);
+    receive { ${held, ${'ok, 3}} => 'ok; after 5000000000 => exit 'missing_held };
+    child = spawn parallel(self, ch, "first");
+    ${'ok, 2} = node.call(s, "gate", "second", 5000000000);
+    receive { ${child, ${'ok, 1}} => 'ok; after 5000000000 => exit 'missing_first };
+    'ok = node.close_channel(ch);
+    ${'error, 'noconnection} = node.call(ch, "gate", "hold", 5000000000);
+    ${'ok, dying} = node.channel(s, "failure", 5000000000);
+    ${'error, ${'remote_down, 'exit}} = node.call(dying, "failure", "exit", 5000000000);
+    eprint('channel_isolated)
+}
+fn calls(s) {
+    reuse(s);
+    ${'error, 'bad_name} = node.call(s, "", "exit", 1);
+    ${'error, 'bad_timeout} = node.call(s, "fail", "exit", -1);
+    ${'error, ${'remote_down, 'noproc}} = node.call(s, "missing", 1, 5000000000);
+    ${'error, ${'remote_down, 'exit}} = node.call(s, "fail", "exit", 5000000000);
+    ${'error, 'unsupported_message} = node.call(s, "counter", self, 5000000000);
+    self ! 'before;
+    ${'error, 'timeout} = node.call(s, "gate", "hold", 250000000);
+    ${'ok, "released"} = node.call(s, "gate", "release", 5000000000);
+    first = spawn parallel(self, s, "first");
+    ${'ok, 2} = node.call(s, "gate", "second", 5000000000);
+    receive { ${first, ${'ok, 1}} => 'ok; after 5000000000 => exit 'first_timeout };
+    ${'ok, 37} = node.call(s, "counter", ${"add", 0}, 5000000000);
+    receive { 'before => 'ok; other => exit ${'out_of_order, other} };
+    quiet();
+    eprint('rpc_isolated)
+}
+
+// This exact operation survives the uncertain outcome and reconnect.
+fn operation() { ${"add", ${17, 1}, 1} }
+fn write(owner, s) {
+    owner ! ${self, node.call(s, "durable", operation(), 'infinity)}
+}
+fn pending_write(s) {
+    child = spawn write(self, s);
+    confirm(s, child)
+}
+fn confirm(s, child) {
+    ${'ok, 'true} = node.call(s, "durable", "committed", 10000000000);
+    eprint('write_committed);
+    eprint('rpc_pending);
+    child
+}
+fn retry(s) {
+    ${'ok, ${1, 1}} = node.call(s, "durable", "read", 5000000000);
+    ${'ok, 'ok} = node.call(s, "durable", operation(), 5000000000);
+    ${'ok, ${'error, "operation ID conflict"}} =
+        node.call(s, "durable", ${"add", ${17, 1}, 2}, 5000000000);
+    ${'ok, ${1, 1}} = node.call(s, "durable", "read", 5000000000);
+    eprint('durable_retry_once)
+}
+
+fn pending(s) {
+    child = spawn parallel(self, s, "hold");
+    ${'ok, 'true} = node.call(s, "gate", "pending", 5000000000);
+    eprint('rpc_pending);
+    child
+}
+fn lost(s, child) {
+    receive {
+        ${child, ${'error, 'noconnection}} => 'ok;
+        after 5000000000 => exit 'missing_rpc_disconnect
+    };
+    ${'error, 'noconnection} = node.call(s, "counter", ${"add", 1}, 5000000000);
+    quiet();
+    eprint('rpc_disconnected)
+}
+
+// This test actor is a silent wire. Wait for the actual close so the
+// check catches a leaked proxy even if the caller already timed out.
+fn short_owner(s) {
+    ${'ok, _} = node.channel(s, "short", 1000000000);
+    'ok
+}
+fn stalled() {
+    key = mkref;
+    ${s, w} = spawn_monitor node_session.run(self, self, self, key, 1, 'stream);
+    ${'error, 'timeout} = node.call(s, "silent", "never", 10000000);
+    receive { ${"open", 1, "silent"} => 'ok; after 1000000000 => exit 'no_open };
+    receive { ${"closed", 1} => 'ok; after 1000000000 => exit 'open_leaked };
+    s ! ${key, ${"found", 1}};
+    s ! ${key, ${"data", 1, <<3:8>>}};
+    ${'error, 'timeout} = node.channel(s, "silent", 10000000);
+    receive { ${"rpc", 3, "silent"} => 'ok; after 1000000000 => exit 'no_channel };
+    receive { ${"closed", 3} => 'ok; after 1000000000 => exit 'channel_leaked };
+    spawn short_owner(s);
+    receive { ${"rpc", 5, "short"} => s ! ${key, ${"found", 5}}; after 1000000000 => exit 'no_owner };
+    receive { ${"closed", 5} => 'ok; after 1000000000 => exit 'owner_leak };
+    fill(s, 8);
+    ${'error, 'busy} = node.call(s, "full", 1, 1000000000);
+    ${'error, 'busy} = node.channel(s, "full", 1000000000);
     node.disconnect(s);
-    finish(a, aw, b, bw)
+    receive { ${'down, w, s, 'exit, 'noconnection} => 'ok };
+    ${plain, pw} = spawn_monitor node_session.run(self, self, self, key, 1, 'tcp);
+    ${'error, 'stream_required} = node.channel(plain, "silent", 1000000000);
+    node.disconnect(plain);
+    receive { ${'down, pw, plain, 'exit, 'noconnection} => 'ok }
+}
+fn fill(_, 0) { 'ok }
+fn fill(s, n) {
+    spawn parallel(self, s, "hold");
+    receive { ${"open", _, "gate"} => fill(s, n - 1); after 1000000000 => exit 'no_slot }
+}
+
+// Force a response that crossed cancellation to arrive during request
+// two. Then duplicate the second reply before request three completes.
+fn crossed_wire(s, key) {
+    receive { ${"rpc", 1, "race"} => s ! ${key, ${"found", 1}} };
+    receive { ${"data", 1, <<1:64, 3:8>>} => 'ok };
+    receive { ${"data", 1, <<1:64>>} => 'ok };
+    receive { ${"data", 1, <<2:64, 3:8>>} => 'ok };
+    s ! ${key, ${"data", 1, <<1:64, 4:8>>}};
+    s ! ${key, ${"data", 1, <<2:64, 3:8>>}};
+    receive { ${"data", 1, <<3:64, 3:8>>} => 'ok };
+    s ! ${key, ${"data", 1, <<2:64, 3:8>>}};
+    s ! ${key, ${"data", 1, <<3:64, 4:8>>}};
+    receive { ${"closed", 1} => 'ok }
+}
+fn wire_start() {
+    receive { ${s, key} => crossed_wire(s, key) }
+}
+fn crossed() {
+    key = mkref;
+    ${wire, ww} = spawn_monitor wire_start();
+    ${s, sw} = spawn_monitor node_session.run(wire, self, self, key, 1, 'stream);
+    wire ! ${s, key};
+    ${'ok, ch} = node.channel(s, "race", 1000000000);
+    ${'error, 'timeout} = node.call(ch, "race", 'ok, 20000000);
+    ${'ok, 'ok} = node.call(ch, "race", 'ok, 1000000000);
+    ${'ok, 'error} = node.call(ch, "race", 'ok, 1000000000);
+    'ok = node.close_channel(ch);
+    receive { ${'down, ww, wire, 'normal, _} => 'ok; after 1000000000 => exit 'no_close };
+    receive { ${'down, sw, s, 'exit, 'noconnection} => 'ok };
+    quiet()
+}
+fn client(_, files) {
+    crossed();
+    ${probe, pw} = spawn_monitor stalled();
+    receive { ${'down, pw, probe, 'normal, _} => 'ok; ${'down, pw, probe, _, why} => exit why };
+    ${s, a, aw, b, bw} = exchange(files, "/fd/0", "/fd/1");
+    child = pending(s);
+    node.disconnect(s);
+    finish(a, aw, b, bw);
+    lost(s, child);
+    'ok
+}
+// A separate client VM must recover the request without being given
+// the original client number, sequence or delta on its command line.
+fn submit(owner, files, s) {
+    owner ! ${self, counterclient.run(files, s, ${'add, 1}, 'infinity)}
+}
+fn cut_client(_, files) { drop(files, 'local) }
+fn drop_client(_, files) { drop(files, 'lan) }
+fn drop(files, mode) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    child = spawn submit(self, files, s);
+    confirm(s, child);
+    if mode == 'local { node.disconnect(s) } else { 'ok };
+    lost(s, child);
+    ${'pending, id, 1, 1} = counterclient.status(files);
+    eprint(${'pending_on_disk, id, 1, 1});
+    'ok
+}
+fn retry_client(_, files) {
+    ${'pending, id, seq, delta} = counterclient.status(files);
+    eprint(${'recovered, id, seq, delta});
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    ${'ok, ${1, 1}} = node.call(s, "durable", "read", 5000000000);
+    ${'error, 'pending} = counterclient.run(files, s, ${'add, 42}, 5000000000);
+    ${'error, 'pending} = counterclient.run(files, s, 'compact, 5000000000);
+    ${'ok, 'ok} = counterclient.run(files, s, 'resume, 5000000000);
+    ${'ready, id, seq, 'ok} = counterclient.status(files);
+    ${'error, 'nothing_pending} = counterclient.run(files, s, 'resume, 5000000000);
+    ${'ok, ${'error, "operation ID conflict"}} =
+        node.call(s, "durable", ${"add", ${id, seq}, 2}, 5000000000);
+    ${'ok, ${1, 1}} = node.call(s, "durable", "read", 5000000000);
+    eprint('durable_retry_once);
+    node.disconnect(s);
+    'ok
+}
+fn compact_client(_, files) {
+    ${'ready, id, 1, 'ok} = counterclient.status(files);
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    ${'ok, ${'error, "unknown operation ID"}} =
+        node.call(s, "durable", ${"done", id, 2}, 5000000000);
+    ${'ok, ${'error, "retire previous operation"}} =
+        node.call(s, "durable", ${"add", ${id, 2}, 1}, 5000000000);
+    ${'ok, 'ok} = counterclient.run(files, s, 'compact, 5000000000);
+    ${'ready, id, 1, 'ok} = counterclient.status(files);
+    eprint(${'compacted, id, 1});
+    node.disconnect(s);
+    'ok
+}
+fn retired_client(_, files) {
+    ${'ready, id, 1, 'ok} = counterclient.status(files);
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    // Bypass the outbox deliberately. Check the original command before
+    // repeating done, so a second retirement cannot mask a failed restore.
+    ${'ok, ${'error, "operation ID retired"}} =
+        node.call(s, "durable", ${"add", ${id, 1}, 1}, 5000000000);
+    ${'ok, 'ok} = node.call(s, "durable", ${"done", id, 1}, 5000000000);
+    ${'ok, ${1, 1}} = node.call(s, "durable", "read", 5000000000);
+    ${'error, 'nothing_pending} = counterclient.run(files, s, 'resume, 5000000000);
+    eprint(${'retired_retry_rejected, id, 1});
+    node.disconnect(s);
+    'ok
+}
+
+fn more(_, _, 0) { 'ok }
+fn more(files, s, count) {
+    ${'ok, 'ok} = counterclient.run(files, s, ${'add, 1}, 5000000000);
+    more(files, s, count - 1)
+}
+
+// Watch the outbox actor before letting its owner exit. This runs
+// offline, with no server to make progress on its behalf.
+fn temporary_owner(parent, files) {
+    ${'ok, pid, _} = counterclient.start(files, 8);
+    parent ! ${self, pid};
+    receive { 'release => 'ok }
+}
+fn actor_owner(files) {
+    owner = spawn temporary_owner(self, files);
+    receive {
+        ${owner, pid} => {
+            watch = monitor(pid);
+            ${'ready, 39, 1, 'ok} = counterclient.inspect(pid);
+            owner ! 'release;
+            receive {
+                ${'down, watch, pid, 'normal, _} => 'ok;
+                after 5000000000 => exit 'owner_leak
+            }
+        };
+        after 5000000000 => exit 'startup
+    }
+}
+fn actor_invalid(files) {
+    ${'error, ${'down, 'exit, 'invalid_outbox}} = counterclient.start(files, 8);
+    'ok
+}
+fn actor_add(owner, client, s) {
+    owner ! ${self, counterclient.call(client, s, ${'add, 1}, 'infinity)}
+}
+fn joined(child) {
+    receive { ${child, ${'ok, 'ok}} => 'ok; after 5000000000 => exit 'no_actor_reply }
+}
+fn actor_more(_, _, 0) { 'ok }
+fn actor_more(client, s, n) {
+    ${'ok, 'ok} = counterclient.call(client, s, ${'add, 1}, 5000000000);
+    actor_more(client, s, n - 1)
+}
+
+fn batch_local(_, files) { batch_drop(files, 'local) }
+fn batch_client(_, files) { batch_drop(files, 'lan) }
+fn batch_drop(files, mode) {
+    ${'ready, id, 1, 'ok} = counterclient.status(files);
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    ${'error, 'bad_batch} = counterclient.run_batch(files, s, 'compact, 0, 0);
+    ${'error, 'bad_batch} = counterclient.run_batch(files, s, 'compact, 0, 33);
+    ${'ok, ${'error, "missing previous operation"}} =
+        node.call(s, "durable", ${"add", ${id, 3}, 1}, 5000000000);
+    ${'error, 'bad_batch} = counterclient.start(files, 33);
+    ${'ok, client, watch} = counterclient.start(files, 8);
+    ${'ready, id, 1, 'ok} = counterclient.inspect(client);
+    ${'error, 'bad_timeout} = counterclient.call(client, s, ${'add, 1}, -1);
+    actor_more(client, s, 8);
+    ${'ready, id, 9, 'ok} = counterclient.inspect(client);
+    // A failed retirement must leave the next sequence unissued.
+    ${'error, ${'retirement, ${'error, 'bad_pid}}} =
+        counterclient.call(client, 'none, ${'add, 1}, 5000000000);
+    ${'ready, id, 9, 'ok} = counterclient.inspect(client);
+    ${'ok, ${'error, "retire previous operation"}} =
+        node.call(s, "durable", ${"add", ${id, 10}, 1}, 5000000000);
+    // Two callers race across the compaction boundary. Only the
+    // outbox owner may assign their sequences and replace the file.
+    a = spawn actor_add(self, client, s);
+    b = spawn actor_add(self, client, s);
+    joined(a);
+    joined(b);
+    ${'ready, id, 11, 'ok} = counterclient.inspect(client);
+    child = spawn actor_add(self, client, s);
+    confirm(s, child);
+    if mode == 'local { node.disconnect(s) } else { 'ok };
+    lost(s, child);
+    ${'pending, id, 12, 1} = counterclient.inspect(client);
+    ${'error, 'pending} = counterclient.call(client, s, ${'add, 3}, 5000000000);
+    'ok = counterclient.stop(client, watch);
+    ${'pending, id, 12, 1} = counterclient.status(files);
+    'ok
+}
+fn batch_retry(_, files) {
+    ${'ok, client, watch} = counterclient.start(files, 8);
+    ${'pending, id, 12, 1} = counterclient.inspect(client);
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    ${'ok, ${12, 12}} = node.call(s, "durable", "read", 5000000000);
+    ${'error, 'pending} = counterclient.call(client, s, 'compact, 5000000000);
+    ${'ok, 'ok} = counterclient.call(client, s, 'resume, 5000000000);
+    ${'ready, id, 12, 'ok} = counterclient.inspect(client);
+    ${'error, 'nothing_pending} = counterclient.call(client, s, 'resume, 5000000000);
+    'ok = counterclient.stop(client, watch);
+    ${'ready, id, 12, 'ok} = counterclient.status(files);
+    ${'ok, ${'error, "operation ID retired"}} =
+        node.call(s, "durable", ${"add", ${id, 9}, 1}, 5000000000);
+    ${'ok, 'ok} = node.call(s, "durable", ${"add", ${id, 10}, 1}, 5000000000);
+    ${'ok, ${'error, "operation ID conflict"}} =
+        node.call(s, "durable", ${"add", ${id, 12}, 2}, 5000000000);
+    ${'ok, ${12, 12}} = node.call(s, "durable", "read", 5000000000);
+    eprint(${'batch_recovered, id, 12});
+    node.disconnect(s);
+    'ok
+}
+fn submit_lane(owner, pid, s, action) {
+    owner ! ${self, counterclient.call(pid, s, action, 'infinity)}
+}
+fn launch(_, _, 0, _) { [] }
+fn launch(files, s, id, mode) {
+    box = counterclient.named(files, id);
+    if mode == 'new { 'ok = counterclient.init(box, id) } else { 'ok };
+    ${'ok, pid, watch} = counterclient.start(box, 32);
+    action = if mode == 'new { ${'add, id} } else {
+        ${'pending, id, 1, id} = counterclient.inspect(pid);
+        'resume
+    };
+    ${'ok, ch} = node.channel(s, "durable", 5000000000);
+    child = spawn submit_lane(self, pid, ch, action);
+    [${child, pid, watch, id, ch} | launch(files, s, id - 1, mode)]
+}
+fn collect([], _) { 'ok }
+fn collect([${child, pid, watch, id, ch} | tail], expected) {
+    receive {
+        ${child, expected} => 'ok;
+        ${child, other} => exit ${'unexpected_result, id, other};
+        after 5000000000 => exit 'missing_result
+    };
+    match expected {
+        ${'error, 'noconnection} => {
+            ${'pending, id, 1, id} = counterclient.inspect(pid);
+            ${'error, 'pending} = counterclient.compact_group([pid], ch, 1000000000);
+            ${'error, 'noconnection} = node.call(ch, "durable", "read", 1000000000)
+        };
+        ${'ok, 'ok} => {
+            ${'ready, id, 1, 'ok} = counterclient.inspect(pid);
+            ${'ok, 'ok} = node.call(ch, "durable", ${"add", ${id, 1}, id}, 5000000000);
+            'ok = node.close_channel(ch)
+        }
+    };
+    'ok = counterclient.stop(pid, watch);
+    collect(tail, expected)
+}
+fn pipeline_local(_, files) { pipeline_drop(files, 'local) }
+fn pipeline_client(_, files) { pipeline_drop(files, 'lan) }
+fn pipeline_drop(files, mode) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    jobs = launch(files, s, 4, 'new);
+    ${'ok, 'true} = node.call(s, "durable", "committed", 10000000000);
+    eprint('rpc_pending);
+    if mode == 'local { node.disconnect(s) } else { 'ok };
+    collect(jobs, ${'error, 'noconnection});
+    eprint('four_pending);
+    'ok
+}
+fn duplicates(_, 0) { 'ok }
+fn duplicates(s, id) {
+    ${'ok, 'ok} = node.call(s, "durable", ${"add", ${id, 1}, id}, 5000000000);
+    duplicates(s, id - 1)
+}
+fn pipeline_retry(_, files) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    ${'ok, ${3, 2}} = node.call(s, "durable", "read", 5000000000);
+    jobs = launch(files, s, 4, 'recover);
+    collect(jobs, ${'ok, 'ok});
+    ${'ok, ${10, 4}} = node.call(s, "durable", "read", 5000000000);
+    duplicates(s, 4);
+    ${'ok, ${10, 4}} = node.call(s, "durable", "read", 5000000000);
+    eprint(${'pipeline_recovered, 10, 4});
+    node.disconnect(s);
+    'ok
+}
+fn boxes(_, _, 0, _) { [] }
+fn boxes(files, ch, id, mode) {
+    box = counterclient.named(files, id);
+    if mode == 'new { 'ok = counterclient.init(box, id) } else { 'ok };
+    ${'ok, pid, w} = counterclient.start(box, 32);
+    if mode == 'new {
+        ${'ok, 'ok} = counterclient.call(pid, ch, ${'add, id}, 5000000000)
+    } else {
+        ${'ok, ${'error, "operation ID retired"}} =
+            node.call(ch, "durable", ${"add", ${id, 1}, id}, 5000000000)
+    };
+    ${'ready, id, 1, 'ok} = counterclient.inspect(pid);
+    [${pid, w} | boxes(files, ch, id - 1, mode)]
+}
+fn members([]) { [] }
+fn members([${pid, _} | rest]) { [pid | members(rest)] }
+fn stop_boxes([]) { 'ok }
+fn stop_boxes([${pid, watch} | rest]) {
+    'ok = counterclient.stop(pid, watch);
+    stop_boxes(rest)
+}
+fn group_barrier(s, mode) {
+    ${'ok, 'true} = node.call(s, "durable", "committed", 10000000000);
+    eprint('rpc_pending);
+    if mode == 'local { node.disconnect(s) } else { 'ok }
+}
+fn group_client(_, files) { group_drop(files, 'lan) }
+fn group_local(_, files) { group_drop(files, 'local) }
+fn group_drop(files, mode) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    ${'ok, ch} = node.channel(s, "durable", 5000000000);
+    actors = boxes(files, ch, 8, 'new);
+    clients = members(actors);
+    [first | _] = clients;
+    ${'error, 'duplicate_client} = counterclient.compact_group([first, first], ch, 5000000000);
+    ${'error, 'bad_group} = counterclient.compact_group([], ch, 5000000000);
+    ${'ok, ${'error, "invalid group"}} =
+        node.call(ch, "durable", ${"done_group", <<1:8>>}, 5000000000);
+    ${'ok, ${'error, "duplicate client"}} =
+        node.call(ch, "durable", ${"done_group", <<1:32, 1:32, 1:32, 1:32>>}, 5000000000);
+    ${'ok, ${'error, "unknown operation ID"}} =
+        node.call(ch, "durable", ${"done_group", <<1:32, 1:32, 2:32, 2:32>>}, 5000000000);
+    ${'ok, 'ok} = node.call(ch, "durable", ${"add", ${1, 1}, 1}, 5000000000);
+    spawn group_barrier(s, mode);
+    ${'error, ${'retirement, ${'error, 'noconnection}}} =
+        counterclient.compact_group(clients, ch, 'infinity);
+    stop_boxes(actors);
+    eprint('group_lost);
+    'ok
+}
+fn group_retry(_, files) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    ${'ok, ch} = node.channel(s, "durable", 5000000000);
+    actors = boxes(files, ch, 8, 'recover);
+    clients = members(actors);
+    ${'ok, 'ok} = counterclient.compact_group(clients, ch, 5000000000);
+    ${'ok, ${36, 8}} = node.call(ch, "durable", "read", 5000000000);
+    stop_boxes(actors);
+    'ok = node.close_channel(ch);
+    node.disconnect(s);
+    eprint('group_recovered);
+    'ok
+}
+fn wrong_outbox(files) {
+    ${'error, ${'down, 'exit, 'wrong_outbox}} = counterclient.start(counterclient.named(files, 1), 32);
+    'ok
+}
+
+fn many_client(_, files) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    more(files, s, 32);
+    ${'ok, ${26, 34}} = node.call(s, "durable", "read", 5000000000);
+    node.disconnect(s);
+    'ok
+}
+fn other_client(_, files) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    ${'ok, ${'error, "operation ID retired"}} =
+        node.call(s, "durable", ${"add", ${39, 34}, 1}, 5000000000);
+    ${'ok, 'ok} = node.call(s, "durable", ${"add", ${40, 1}, 10}, 5000000000);
+    ${'ok, ${36, 35}} = node.call(s, "durable", "read", 5000000000);
+    ${'ok, client, watch} = counterclient.start(files, 4);
+    ${'ok, ${'error, "counter overflow"}} =
+        counterclient.call(client, s, ${'add, 9223372036854775807}, 5000000000);
+    ${'ready, 39, 35, 'overflow} = counterclient.inspect(client);
+    ${'ok, 'ok} = counterclient.call(client, s, 'compact, 5000000000);
+    ${'ready, 39, 35, 'overflow} = counterclient.inspect(client);
+    'ok = counterclient.stop(client, watch);
+    node.disconnect(s);
+    'ok
+}
+fn verify_other(_, files) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    ${'ok, 'ok} = node.call(s, "durable", ${"add", ${40, 1}, 10}, 5000000000);
+    ${'ok, ${36, 35}} = node.call(s, "durable", "read", 5000000000);
+    node.disconnect(s);
+    'ok
 }
 fn wrong_server(_, files) {
     ${'error, 'wrong_node} = node.stream(files, "/fd/0", "/fd/1", "jobs@zombie", "client@limb", []);
@@ -49,6 +750,7 @@ fn exchange(files, input, output) {
     start = now(clock); trips(a, 50);
     eprint(${'rtt50_ns, now(clock) - start});
     eprint('both_replies);
+    calls(s);
     io.ioclose(clock);
     ${s, a, aw, b, bw}
 }
@@ -68,9 +770,12 @@ fn await_transport(files, gate_path, ready) {
 }
 
 // This actor owns every session and also observes the refused stream.
-fn listener_client(_, files) {
+fn listener_client(_, files) { reconnect(files, 'false) }
+fn reconnect(files, durable) {
     ${old, a, aw, b, bw} = exchange(files, "cut.pipe/data", "cut.pipe/data");
+    child = if durable { pending_write(old) } else { pending(old) };
     finish(a, aw, b, bw);
+    lost(old, child);
     eprint('old_proxies_down);
 
     await_transport(files, "reconnect.gate/data", 'ready_reconnect);
@@ -78,7 +783,10 @@ fn listener_client(_, files) {
     if fresh == old or x == a or x == b or y == a or y == b or x == y {
         exit 'reused_proxy
     } else { 'ok };
-    x ! ${"add", 5}; y ! ${"add", 8};
+    ${'ok, 42} = node.call(fresh, "counter", ${"add", 5}, 5000000000);
+    if durable { retry(fresh) } else { 'ok };
+    eprint('rpc_reconnected);
+    x ! ${"add", 0}; y ! ${"add", 8};
     receive { ${'remote, x, 42} => 'ok; after 5000000000 => exit 'counter_timeout };
     receive { ${'remote, y, 109} => 'ok; after 5000000000 => exit 'second_timeout };
     eprint(${'fresh_counters, 42, 109});
@@ -87,7 +795,7 @@ fn listener_client(_, files) {
 }
 
 fn reconnect_client(_, files) {
-    listener_client('none, files);
+    reconnect(files, 'true);
     await_transport(files, "oldhost.gate/data", 'ready_oldhost);
     ${'error, 'noconnection} = node.stream(files, "oldhost.pipe/data", "oldhost.pipe/data",
         "client@limb", "jobs@zombie", []);

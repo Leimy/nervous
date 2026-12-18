@@ -1,0 +1,30 @@
+#!/bin/rc
+# Run from the project root. Only add, compact and resume need an authenticated stream.
+rfork e
+fn usage {
+    echo 'usage: rc examples/durable_client.rc directory (init client-id | status | add delta | resume | compact)' >[1=2]
+    exit usage
+}
+if(! ~ $#* 2 3) usage
+root=`{pwd}
+state=$1
+entry=$2
+args=()
+flags=(-D)
+switch($entry){
+case init add
+    if(! ~ $#* 3) usage
+    args=($3)
+case status resume compact
+    if(! ~ $#* 2) usage
+case *
+    usage
+}
+if(~ $entry init) {
+    mkdir -m 700 $state && cd $state && touch client.lock client.outbox || exit init
+}
+if not cd $state || exit state
+# Pre-compaction clients have only client.outbox. touch never truncates.
+if(! test -e client.pending){touch client.pending || exit staging}
+if(~ $entry add resume compact) flags=(-O -D)
+exec lock client.lock $root/nervous $flags -L $root/lib -r $root/examples/durable_counter.nv $entry $args

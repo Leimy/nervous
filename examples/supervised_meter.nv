@@ -1,0 +1,70 @@
+// M41. Restart one meter and keep the other one's reading. Prints 42.
+import supervisor;
+import server;
+import rpc;
+
+fn meter(parent) {
+	watch = monitor(parent);
+	server.ready(parent);
+	loop(parent, watch, 0)
+}
+
+fn loop(parent, watch, n) {
+	match server.next() {
+		${'cast, ${'add, k}} when is_int(k) => loop(parent, watch, n + k);
+		${'call, from, 'read} => {
+			server.reply(from, n);
+			loop(parent, watch, n)
+		}
+		${'info, 'reset} => exit 'reset;
+		${'info, ${'stop, parent}} => 'ok;
+		${'info, ${'down, watch, parent, _, _}} => 'ok;
+		_ => loop(parent, watch, n);
+	}
+}
+
+fn pair(owner) {
+	// Allow two replacements across both meters in ten seconds.
+	drive(owner, supervisor.new(owner, ['left, 'right], 2, 10000000000))
+}
+
+fn drive(owner, state) {
+	match supervisor.next(state) {
+		${'start, _, _, ticket} => {
+			child = spawn_monitor meter(self);
+			drive(owner, supervisor.started(ticket, child))
+		}
+		${'ready, name, gen, pid, s} => {
+			owner ! ${name, gen, pid};
+			drive(owner, s)
+		}
+		${'down, _, _, _, _, _, s} => drive(owner, s);
+		${'renewed, s} => drive(owner, s);
+		${'info, _, s} => drive(owner, s);
+		'stopped => 'ok;
+	}
+}
+
+fn main() {
+	${sup, watch} = spawn_monitor pair(self);
+	left = receive {
+		${'left, 0, p} => p;
+	};
+	right = receive {
+		${'right, 0, p} => p;
+	};
+	server.cast(left, ${'add, 42});
+	server.cast(right, ${'add, 7});
+	${'ok, 7} = rpc.call(right, 'read, 1000000000);
+	right ! 'reset;
+	fresh = receive {
+		${'right, 1, p} => p;
+	};
+	'true = fresh != right;
+	${'ok, 0} = rpc.call(fresh, 'read, 1000000000);
+	${'ok, value} = rpc.call(left, 'read, 1000000000);
+	sup ! 'shutdown;
+	receive {
+		${'down, watch, sup, 'normal, 'none} => value;
+	}
+}

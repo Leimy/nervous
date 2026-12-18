@@ -1,0 +1,172 @@
+import rpc;
+import server;
+
+fn empty() {
+	receive {
+		stray => exit ${'leak, stray};
+		after 0 => 'ok;
+	}
+}
+
+fn init_fail() {
+	exit ${'init, 17}
+}
+
+fn worker(parent) {
+	server.ready(parent);
+	serve(0)
+}
+
+fn serve(n) {
+	match server.next() {
+		${'cast, 'increment} => serve(n + 1);
+		${'info, 'increment} => serve(n + 1);
+		${'call, from, 'read} => {
+			server.reply(from, n);
+			serve(n)
+		}
+		${'call, from, 'fail} => {
+			server.reply(from, ${'error, 'timeout});
+			serve(n)
+		}
+		${'call, from, 'twice} => {
+			server.reply(from, 'first);
+			server.reply(from, 'second);
+			serve(n)
+		}
+		${'call, from, ${'hold, owner}} => {
+			${address, _} = from;
+			owner ! ${'held, address};
+			receive {
+				'release => 'ok;
+			}
+			server.reply(from, 'late);
+			server.reply(from, 'duplicate);
+			serve(n + 1)
+		}
+		${'call, _, 'crash} => 1 / 0;
+		${'call, _, 'quit} => exit ${'shutting_down, n};
+		${'call, _, 'return} => 'ok;
+		${'call, from, 'stop} => server.reply(from, 'stopped);
+	}
+}
+
+// Hold the reply until the caller observes the timeout and the reply
+// address is dead. A subsequent read fences both delayed sends.
+fn delayed(pid, duration, expected) {
+	${'error, 'timeout} = rpc.call(pid, ${'hold, self}, duration);
+	address = receive {
+		${'held, p} => p;
+	};
+	w = monitor(address);
+	receive {
+		${'down, w, address, 'noproc, 'none} => 'ok;
+	}
+	pid ! 'release;
+	${'ok, expected} = rpc.call(pid, 'read, 1000000000);
+	'ok
+}
+
+fn lifecycle() {
+	'timeout = server.next(0);
+	// A malformed call is an ordinary message, never a reply address.
+	self ! ${'call, self, 0, 'bad};
+	${'info, ${'call, _, 0, 'bad}} = server.next(0);
+	${'error, ${'down, 'exit, ${'init, 17}}} = server.await_ready(spawn_monitor init_fail());
+	${'ok, pid, watch} = server.await_ready(spawn_monitor worker(self));
+	${'error, 'bad_pid} = rpc.call(3, 'read, 0);
+	${'error, 'calling_self} = rpc.call(self, 'read, 'infinity);
+	${'error, 'bad_timeout} = rpc.call(pid, 'crash, -1);
+	${'error, 'bad_timeout} = rpc.call(pid, 'crash, 'invalid);
+	${'error, 'bad_timeout} = rpc.call(pid, 'crash, 1000000000000000001);
+	server.cast(pid, 'increment);
+	pid ! 'increment;
+	other = mkref;
+	self ! ${other, 123};
+	self ! 'unrelated;
+	${'ok, 2} = rpc.call(pid, 'read, 'infinity);
+	${'ok, ${'error, 'timeout}} = rpc.call(pid, 'fail, 1000000000);
+	${'ok, 'first} = rpc.call(pid, 'twice, 1000000000);
+	delayed(pid, 0, 3);
+	delayed(pid, 1000000, 4);
+	${'ok, 'stopped} = rpc.call(pid, 'stop, 'infinity);
+	receive {
+		${'down, watch, pid, 'normal, 'none} => 'ok;
+	}
+	${'error, ${'down, 'noproc, 'none}} = rpc.call(pid, 'read, 'infinity);
+	${other, 123} = receive {
+		a => a;
+	};
+	'unrelated = receive {
+		b => b;
+	};
+	empty()
+}
+
+fn failure(request, kind, reason) {
+	${'ok, pid, watch} = server.await_ready(spawn_monitor worker(self));
+	${'error, ${'down, kind, reason}} = rpc.call(pid, request, 'infinity);
+	receive {
+		${'down, watch, pid, kind, reason} => 'ok;
+	}
+	empty()
+}
+
+fn once(parent) {
+	receive {
+		${'legacy, parent, ref, n} => parent ! ${ref, n};
+	}
+}
+
+fn direct(0) {
+	empty()
+}
+
+fn direct(left) {
+	pid = spawn once(self);
+	${'ok, left} = rpc.request(pid, 'legacy, left);
+	direct(left - 1)
+}
+
+// Hold two independent From values and answer in reverse order.
+fn reverse() {
+	${'call, first, x} = server.next();
+	${'call, second, y} = server.next();
+	server.reply(second, y);
+	server.reply(first, x)
+}
+
+fn client(parent, pid, value) {
+	${'ok, value} = rpc.call(pid, value, 1000000000);
+	empty();
+	parent ! ${'result, value}
+}
+
+fn concurrent() {
+	pid = spawn reverse();
+	spawn client(self, pid, 41);
+	spawn client(self, pid, 42);
+	receive {
+		${'result, 41} => 'ok;
+	}
+	receive {
+		${'result, 42} => 'ok;
+	}
+	empty()
+}
+
+fn main() {
+	lifecycle();
+	failure('crash, 'fault, 'divide_by_zero);
+	failure('quit, 'exit, ${'shutting_down, 0});
+	failure('return, 'normal, 'none);
+	// Stale PIDs in the direct protocol must also complete.
+	${gone, w} = spawn_monitor init_fail();
+	receive {
+		${'down, w, gone, _, _} => 'ok;
+	}
+	${'error, ${'down, 'noproc, 'none}} = rpc.request(gone, 'legacy, 42);
+	direct(64);
+	concurrent();
+	41
+}

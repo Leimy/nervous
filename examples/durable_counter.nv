@@ -1,0 +1,29 @@
+// M41. Run over an authenticated stream with one locked state directory.
+// The client launcher keeps pending operations in a separate directory.
+import counterclient;
+import counterservice;
+import node;
+
+fn server(_, files) {
+    ${service, watch, _} = counterservice.start(files);
+    ${'ok, session} = node.stream(files, "/fd/0", "/fd/1", "jobs@zombie", "client@limb",
+        [${"durable", service}]);
+    sw = monitor(session);
+    receive {
+        ${'down, sw, session, _, _} => counterservice.stop(service, watch);
+        ${'down, watch, service, _, why} => { node.disconnect(session); exit why }
+    }
+}
+
+fn init(files, id) { counterclient.init(files, id) }
+fn status(files) { counterclient.status(files) }
+fn add(_, files, delta) { run(files, ${'add, delta}) }
+fn compact(_, files) { run(files, 'compact) }
+fn resume(_, files) { run(files, 'resume) }
+
+fn run(files, action) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    result = counterclient.run(files, s, action, 5000000000);
+    node.disconnect(s);
+    result
+}

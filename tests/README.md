@@ -1,5 +1,48 @@
 # Tests
 
+[Actor service checks](../milestones/41-actor-services.md#acceptance-on-limb)
+run under `tests/run.rc`. The focused driver covers both source and saved
+bytecode at one, two and four schedulers, including late replies after
+timeout and monitored failure during initialization.
+The [supervisor checks](service/supervisor.rc) also cover startup
+timeouts, budget exhaustion and renewal, sibling isolation, owner loss
+and shutdown during initialization.
+
+The [stream fixture](io/node-stream.rc) tests named RPC from source
+and saved bytecode, including stalled lookup, full sessions, delayed
+and overlapping replies, actor exit and disconnection. The TCP pair
+fixture checks refusal on a plain session. The separate [LAN run](../milestones/41-actor-services.md#authenticated-named-node-rpc)
+cuts a real SSH connection while a call is pending and reconnects
+from the same VM. The [durable counter check](../milestones/41-actor-services.md#durable-counter-recovery)
+holds a committed reply, replaces the writer, restarts the backend
+and compares the journal after retry. The local stream fixture also
+runs both launchers and checks torn intents, torn acknowledgments and
+corruption. A [second LAN trial](../milestones/41-actor-services.md#restarting-both-vms)
+waits for both VMs to exit before a fresh client retries from disk.
+It then [compacts both logs](../milestones/41-actor-services.md#receipt-retirement),
+restarts both VMs again and verifies rejection of the original request.
+The pipe test also checks bounded sizes over 34 adds, interrupted
+installation, a repeated retirement, overflow and another client's receipt.
+Both fixtures drop a reply in the middle of an eight-operation window,
+restart both VMs and check retired, live and conflicting retries.
+The client actor tests race two callers across compaction, check
+startup rejection of corruption, verify shutdown on owner loss and compare
+in-memory state with replay after a lost reply. The paired [outbox benchmark](../bench/runs/m41-outbox/README.md)
+uses `-actor` on the LAN driver.
+The [grouped retirement test](../milestones/41-actor-services.md#grouped-retirement)
+drops the acknowledgment after one checkpoint, restarts both VMs and
+checks all eight retired IDs. The local run also resumes partially
+installed outboxes. Use `-groups` for the separate paired benchmark.
+The [persistent RPC checks](../milestones/41-actor-services.md#persistent-rpc-channels)
+exercise crossed replies, timeouts, overlap, owner loss, service exit
+and connection loss. The `-channels` LAN run times both channel modes.
+The [pipeline check](../milestones/41-actor-services.md#independent-writes)
+drops a connection with four pending intents, restarts both VMs and
+retries a mixture of committed and uncommitted writes. Pass `-pipeline`
+to the LAN driver for the separate throughput comparison.
+The [retirement benchmark](../bench/runs/m41-retirement/README.md)
+runs separately with the LAN driver's optional `-batch` argument.
+
 Run `mk jit-check` separately on AMD64 or on ARM64 with the
 [required kernel fix](../tools/jit/README.md). Both backends
 exercise the [shared code arena](../tools/jit/README.md#shared-code-arena)

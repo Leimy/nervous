@@ -2,7 +2,7 @@
 rfork e
 root=$1
 work=$2
-mkdir $work || exit mkdir
+mkdir $work && cd $work || exit mkdir
 bin=$root/nervous
 src=$root/tests/io/node-stream.nv
 $bin -L $root/lib -c $src >$work/stream.nvb || exit compile
@@ -11,10 +11,14 @@ fn exchange {
     right=$2
     shift 2
     echo pending >$work/client.status
-    @{alarm 20 $bin -O -D $* $left <[0=3] >[1=3] >[3=] >[2]$work/client
+    @{if(~ $left cut_client retry_client compact_client retired_client batch_local batch_retry pipeline_local pipeline_retry many_client other_client) cd $work/outbox || exit directory
+      if(~ $left group_local group_retry) cd $work/retire || exit directory
+      alarm 20 $bin -O -D $* $left <[0=3] >[1=3] >[3=] >[2]$work/client
       echo $status >$work/client.status} |[3=3] alarm 20 $bin -O -D $* $right <[0=3] >[1=3] >[3=] >[2]$work/server || exit server
     if(~ $left client) {
-        grep -s both_replies $work/client && grep -s both_down $work/client || exit channels
+        grep -s both_replies $work/client && grep -s both_down $work/client &&
+            grep -s channel_isolated $work/client &&
+            grep -s rpc_isolated $work/client && grep -s rpc_disconnected $work/client || exit channels
     }
     cmp $work/success $work/client.status && grep -s '^''ok$' $work/server &&
         grep -s '^''ok$' $work/client || exit client
@@ -22,5 +26,124 @@ fn exchange {
 echo >$work/success
 exchange client server -L $root/lib -r $src || exit source
 exchange client server -X $work/stream.nvb || exit bytecode
+exchange client server -p 4 -X $work/stream.nvb || exit concurrent
 exchange wrong_client wrong_server -X $work/stream.nvb || exit identity
-echo ok - inherited node stream, two actors, monitor shutdown and peer name checks
+@{cd $root && rc examples/durable_client.rc $work/outbox init 39} >init || exit init
+echo -n >counter.journal
+echo -n >counter.pending
+exchange cut_client cut_server -L $root/lib -r $src || exit cut
+grep -s write_committed client && grep -s rpc_disconnected client &&
+    ~ `{wc -c <counter.journal} 25 && cp counter.journal before || exit committed
+exchange retry_client restarted_server -p 4 -X $work/stream.nvb || exit retry
+grep -s durable_retry_once client && cmp before counter.journal || exit duplicate
+# Recover the same acknowledged sequence without another network send.
+fn statuscheck {
+    @{cd $root && rc examples/durable_client.rc $work/outbox status} >actual || exit status
+    echo $1 >expected
+    cmp expected actual || exit wrong-state
+}
+statuscheck '${''ready, 39, 1, ''ok}'
+# A torn acknowledgment must leave the same write pending. A corrupt
+# complete record must fail closed, never reset the sequence to zero.
+log=$work/outbox/client.outbox
+cp $log saved && dd -if saved -of $log -bs 1 -count 54 >[2]/dev/null || exit tear
+statuscheck '${''pending, 39, 1, 1}'
+# Exercise the standalone launchers, including recovery with no CLI delta.
+fn demo {
+    @{cd $root && alarm 20 rc examples/durable_client.rc $work/outbox $* <[0=3] >[1=3] >[3=] >[2]$work/example.client
+      echo $status >$work/example.exit} |[3=3] @{cd $root && alarm 20 rc examples/durable_counter.rc $work <[0=3] >[1=3] >[3=] >[2]$work/example.server} || exit example
+    echo '${''ok, ''ok}' >expected
+    cmp success example.exit && cmp expected example.client || exit example-reply
+}
+demo resume
+cmp saved $log && cmp before counter.journal || exit example-retry
+# Retire after the result is durable. One record on limb and one
+# sealed NVS3 snapshot with just a client prefix on the server.
+fn sizes {
+    ~ `{wc -c <$log} $1 && ~ `{wc -c <counter.journal} $2 &&
+        ! test -s outbox/client.pending && ! test -s counter.pending || exit sizes
+}
+exchange compact_client restarted_server -X $work/stream.nvb || exit compact
+sizes 25 51
+cp $log checkpoint && cp counter.journal sealed || exit snapshot
+exchange retired_client restarted_server -L $root/lib -r $src || exit retired
+grep -s retired_retry_rejected client && cmp counter.journal sealed && cmp $log checkpoint || exit replay
+fn offline {
+    @{cd $work/outbox && alarm 15 $bin -D -X $work/stream.nvb $1} >offline.log >[2=1] &&
+        grep -s '^''ok$' offline.log || exit $1
+}
+offline actor_owner
+exchange batch_local batch_cut_server -X $work/stream.nvb || exit batch-cut
+sizes 150 126
+cp counter.journal partial || exit partial
+exchange batch_retry batch_server -p 4 -X $work/stream.nvb || exit batch-retry
+sizes 175 126
+cmp counter.journal partial && grep -s batch_recovered client || exit replayed-batch
+demo compact
+sizes 25 51
+cp sealed counter.journal || exit restore
+echo ok - partial batch recovered after restart, retired and live retries distinguished
+# Restore the last acknowledged outbox, as if done lost its reply.
+# An incomplete staging file cannot replace it.
+cp saved $log && echo -n NVB1 >outbox/client.pending || exit staging
+statuscheck '${''ready, 39, 1, ''ok}'
+cmp saved $log || exit torn-stage
+demo compact
+cmp counter.journal sealed && cmp checkpoint $log || exit repeated-done
+# A complete pending checkpoint must repair a torn installation.
+cp checkpoint outbox/client.pending && echo -n NVB1 >$log || exit install
+statuscheck '${''ready, 39, 1, ''ok}'
+cmp checkpoint $log || exit recovery
+sizes 25 51
+echo -n NVB1 >>$log
+statuscheck '${''ready, 39, 1, ''ok}'
+demo add -7
+statuscheck '${''ready, 39, 2, ''ok}'
+sizes 75 76
+exchange many_client restarted_server -p 4 -X $work/stream.nvb || exit automatic
+statuscheck '${''ready, 39, 34, ''ok}'
+sizes 75 76
+demo compact
+sizes 25 51
+exchange other_client restarted_server -X $work/stream.nvb || exit other
+statuscheck '${''ready, 39, 35, ''overflow}'
+sizes 25 68
+exchange verify_other restarted_server -X $work/stream.nvb || exit other-retry
+echo ok - bounded outbox, durable prefixes, interrupted compaction and independent receipts
+echo -n xxxxxxxxxxxxxxxxxxxxxxxxx >>$log
+if(@{cd $root && rc examples/durable_client.rc $work/outbox status} >bad >[2=1]) exit accepted-corruption
+grep -s invalid_outbox bad || exit wrong-failure
+offline actor_invalid
+echo ok - outbox actor serialized callers, recovered a pending add, exited with owner and rejected corruption
+# A new journal and four separate sequences in the same locked directory.
+echo -n >counter.journal
+for(i in 1 2 3 4) touch outbox/$i.client.outbox || exit lane
+exchange pipeline_local pipeline_cut_server -L $root/lib -r $src || exit pipe-cut
+grep -s four_pending client && ~ `{wc -c <counter.journal} 50 || exit missing-commit
+for(i in 1 2 3 4) ~ `{wc -c <outbox/$i.client.outbox} 50 || exit missing-intent
+cp outbox/1.client.outbox saved1 && cp outbox/2.client.outbox outbox/1.client.outbox || exit swap
+offline wrong_outbox
+cp saved1 outbox/1.client.outbox || exit restore
+exchange pipeline_retry batch_server -p 4 -X $work/stream.nvb || exit pipe-retry
+grep -s pipeline_recovered client && ~ `{wc -c <counter.journal} 100 || exit replay
+for(i in 1 2 3 4) ~ `{wc -c <outbox/$i.client.outbox} 75 || exit missing-result
+echo ok - four in flight, two committed before disconnect, four after restart and replay
+echo -n >counter.journal
+mkdir retire || exit retire
+for(i in 1 2 3 4 5 6 7 8) touch retire/$i.client.outbox || exit box
+exchange group_local group_cut_server -L $root/lib -r $src || exit group-cut
+grep -s group_lost client && ~ `{wc -c <counter.journal} 114 &&
+    ! test -s counter.pending && cp counter.journal group.sealed || exit group-commit
+for(i in 1 2 3 4 5 6 7 8) ~ `{wc -c <retire/$i.client.outbox} 75 || exit premature
+cp retire/1.client.outbox acknowledged || exit backup
+exchange group_retry group_server -p 4 -X $work/stream.nvb || exit group-retry
+grep -s group_recovered client && cmp group.sealed counter.journal || exit group-replay
+for(i in 1 2 3 4 5 6 7 8)
+    ~ `{wc -c <retire/$i.client.outbox} 25 && ! test -s retire/$i.client.pending || exit group-result
+# Simulate stopping after only seven of the local installations.
+cp acknowledged retire/1.client.outbox || exit interrupted
+exchange group_retry group_server -X $work/stream.nvb || exit mixed-retry
+cmp group.sealed counter.journal && ~ `{wc -c <retire/1.client.outbox} 25 || exit mixed-repair
+echo ok - eight prefixes, one checkpoint, lost retirement reply and both VMs restarted
+echo ok - supervised counter, lost reply, both VMs restarted, durable client and one increment
+echo ok - inherited node stream, concurrent RPC, late replies, disconnect and peer name checks

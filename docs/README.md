@@ -13,6 +13,9 @@ The numbered [design decisions](decisions.md) settle conflicts between contracts
 | Canonical source style | [Source format](format.md) |
 | Byte formatting and device writes | [Formatted output](formatted-output.md) |
 | Collections and integer map API | [Collections](collections.md) |
+| Local and named-node calls, replies and service lifetimes | [Actor services](actor-services.md) |
+| Durable RPC and retrying an operation ID | [Distributed counter](actor-services.md#a-durable-distributed-counter) |
+| Child readiness, shutdown and restart budgets | [One-for-one supervision](supervision.md) |
 | Serving a flat 9P2000 file tree | [9P services](ninep.md) |
 
 ## Active operational
@@ -26,7 +29,7 @@ The numbered [design decisions](decisions.md) settle conflicts between contracts
 
 - [Accepted baseline](CURRENT-STATE.md) for shipped behavior and its evidence.
 - [Architecture](architecture.md) and [scheduler lock map](sharding.md) for runtime design and ownership.
-- [Distribution](distribution.md) for node sessions, discovery and remote actors. [Supervision](supervision.md) describes the design used in the M28 experiment.
+- [Distribution](distribution.md) for node sessions, discovery and remote actors.
 - [Examples](../examples/README.md) and [command manual](../man/1/nervous) for running programs. The [loop and AVL JIT guide](../tools/jit/README.md) covers the experimental ARM64 and AMD64 builds.
 
 ## History

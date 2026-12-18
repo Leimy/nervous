@@ -1,8 +1,11 @@
+import rpc;
+import server;
 import io;
 import dist;
 import port;
 import node_table;
 import node_session;
+import node_channel;
 import node_watch;
 
 fn valid(s) when is_binary(s) {n=port.packet_size(s); n>0 and n<=127}
@@ -12,33 +15,35 @@ fn compare(<<>>,b) {0-1}
 fn compare(a,<<>>) {1}
 fn compare(<<x:8,a/binary>>,<<x:8,b/binary>>) {compare(a,b)}
 fn compare(<<x:8,_/binary>>,<<y:8,_/binary>>) {if x<y {0-1} else {1}}
-fn request(pid,msg) {
-    r=mkref; w=monitor(pid);
-    pid ! ${'call,self,r,msg};
-    receive {
-        ${r,result} => {
-            if demonitor(w)=='false {receive {${'down,w,pid,_,_} => 'ok}} else {'ok};
-            result
-        };
-        ${'down,w,pid,_,_} => ${'error,'noconnection}
+fn request(pid, msg) {
+    match rpc.request(pid, 'call, msg) {
+        ${'ok, result} => result;
+        ${'error, _} => ${'error, 'noconnection}
     }
 }
 fn directory(t) {
-    receive {
-        'shutdown => 'ok;
-        ${'call,p,r,${'publish,name,target}} => {
+    match server.next() {
+        ${'info, 'shutdown} => 'ok;
+        ${'call, from, ${'publish, name, target}} => {
             if valid(name) and is_pid(target) {
-                match node_table.get(t,name) {
-                    'none => {w=monitor(target); p ! ${r,'ok}; directory(node_table.put(t,name,${target,w}))};
-                    _ => {p ! ${r,${'error,'in_use}}; directory(t)}
+                match node_table.get(t, name) {
+                    'none => {
+                        w = monitor(target);
+                        server.reply(from, 'ok);
+                        directory(node_table.put(t, name, ${target, w}))
+                    };
+                    _ => { server.reply(from, ${'error, 'in_use}); directory(t) }
                 }
-            } else {p ! ${r,${'error,'bad_name}}; directory(t)}
+            } else { server.reply(from, ${'error, 'bad_name}); directory(t) }
         };
-        ${'resolve,p,r,name} => {
-            v=match node_table.get(t,name){${target,_} => target; _ => 'none};
-            p ! ${r,v}; directory(t)
+        ${'info, ${'resolve, p, r, name}} => {
+            v = match node_table.get(t, name) { ${target, _} => target; _ => 'none };
+            server.reply(${p, r}, v);
+            directory(t)
         };
-        ${'down,w,p,_,_} => directory(node_table.drop(t,node_table.key(t,${p,w})))
+        ${'info, ${'down, w, p, _, _}} =>
+            directory(node_table.drop(t, node_table.key(t, ${p, w})));
+        _ => directory(t)
     }
 }
 fn pinned('discover,result){result}
@@ -99,7 +104,7 @@ fn admit(cfg,peers,pending,name,id,wire,dialer) {
     ${_,local,boot,dir}=cfg;
     key=mkref;
     first=if dialer=='none {2} else {1};
-    ${s,w}=spawn_monitor node_session.run(wire,dir,self,key,first);
+    ${s,w}=spawn_monitor node_session.run(wire,dir,self,key,first,'tcp);
     if dialer=='none {wire ! ${"welcome",local,boot}} else {dialer ! ${'adopt,s,key}};
     match node_table.get(pending,name){
         ${p,pw,waiters} => {
@@ -200,6 +205,32 @@ export fn peer(${m,_,_,_,_,_},name){request(m,${'peer,name})}
 export fn lookup(session,name,target){
     if valid(name) {node_session.lookup(session,name,target)} else {${'error,'bad_name}}
 }
+// The launcher authenticates the stream. Never dial or retry here.
+// A channel reserves one route until close, owner exit or disconnect.
+export fn channel(session, name, timeout) {
+    if not is_pid(session) { ${'error, 'bad_pid} }
+    else if session == self { ${'error, 'calling_self} }
+    else if not valid(name) { ${'error, 'bad_name} }
+    else if not rpc.duration(timeout) { ${'error, 'bad_timeout} }
+    else { node_channel.open(session, name, timeout) }
+}
+export fn close_channel(${'channel, p, _}) when is_pid(p) { node_channel.close(p) }
+
+export fn call(${'channel, p, bound}, name, message, timeout) when is_pid(p) {
+    if bound != name { ${'error, 'bad_name} }
+    else { node_channel.call(p, message, timeout) }
+}
+fn call(session, name, message, timeout) {
+    if not is_pid(session) { ${'error, 'bad_pid} }
+    else if session == self { ${'error, 'calling_self} }
+    else if not valid(name) { ${'error, 'bad_name} }
+    else if not rpc.duration(timeout) { ${'error, 'bad_timeout} }
+    else {
+        ticket = mkref;
+        ${p, w} = spawn_monitor node_session.call(self, ticket, session, name, message, timeout);
+        rpc.join(ticket, p, w)
+    }
+}
 export fn disconnect(session){session ! 'disconnect; 'ok}
 
 export fn connect_pinned(${m,_,_,_,_,_},name,addr,<<id:16/binary>>){request(m,${'connect,name,addr,id})}
@@ -261,7 +292,7 @@ fn stream_owner(files, input, output, local, expected, exports, caller, ref) {
     };
     key = mkref;
     first = if compare(local, expected) < 0 { 1 } else { 2 };
-    ${s, sw} = spawn_monitor node_session.run(wire, dir, self, key, first);
+    ${s, sw} = spawn_monitor node_session.run(wire, dir, self, key, first, 'stream);
     caller ! ${ref, s};
     stream_loop(s, sw, wire, ww, key, caller, callerwatch);
     dir ! 'shutdown;

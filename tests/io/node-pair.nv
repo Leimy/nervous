@@ -90,6 +90,7 @@ fn client(input,output,files) {
     h=node.start(files,"client@limb",localbind(files),output);
     'ok=node.publish(h,"client-service",spawn counter(0));
     s=identities(h,addr);
+    ${'error, 'stream_required} = node.call(s, "counter", ${"add", 1}, 5000000000);
     cancelled(s);
     broken_channel(s);
     ${'error,'noproc}=node.lookup_monitor(s,"missing");

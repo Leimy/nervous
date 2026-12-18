@@ -1,0 +1,154 @@
+// A stable stream export supervises one writer. Only the writer opens
+// the journal and it completes replay before accepting a call.
+import counterstate;
+import counterlog;
+import intmap;
+import counterseq;
+import io;
+import rpc;
+import server;
+import supervisor;
+
+fn apply(state, "read", _, _) {
+    ${value, version, _} = state;
+    ${state, ${value, version}}
+}
+fn apply(state, ${"add", ${client, seq}, delta}, fd, limit)
+        when is_int(client) and is_int(seq) and is_int(delta) {
+    if counterseq.valid(client, seq) {
+        id = counterseq.key(client, seq);
+        ${_, _, seen} = state;
+        // Always allow replay, even after lowering the window. New
+        // operations must be consecutive and inside the configured cap.
+        through = counterseq.through(seen, client);
+        fresh = seq > through + 1 and intmap.get(seen, id) == 'none;
+        if fresh and seq - through > limit {
+            ${state, ${'error, "retire previous operation"}}
+        } else if fresh and intmap.get(seen, id - 1) == 'none {
+            ${state, ${'error, "missing previous operation"}}
+        } else { counterstate.update(state, ${'ok, id, ${'add, delta}}, fd) }
+    } else { ${state, ${'error, "invalid operation ID"}} }
+}
+fn apply(state, _, _, _) { ${state, ${'error, "bad request"}} }
+
+// Never allow done to skip an unseen operation. The common path checks
+// just one receipt. Older append-only clients can retire a longer run.
+fn recorded(_, _, seq, last) when seq > last { 'true }
+fn recorded(seen, client, seq, last) {
+    match intmap.get(seen, counterseq.key(client, seq)) {
+        'none => 'false;
+        _ => recorded(seen, client, seq + 1, last)
+    }
+}
+fn prefix(state, client, seq, changed) {
+    if not counterseq.valid(client, seq) { ${'error, "invalid operation ID"} } else {
+        ${_, _, seen} = state;
+        through = counterseq.through(seen, client);
+        if seq <= through { ${'ok, state, changed} }
+        else if not recorded(seen, client, through + 1, seq) {
+            ${'error, "unknown operation ID"}
+        } else {
+            ${next, 'ok} = counterstate.update(state, ${'done, client, seq}, 'none);
+            ${'ok, next, 'true}
+        }
+    }
+}
+
+// Build a tentative map. No disk writes until the entire group validates.
+fn prefixes(state, <<>>, _, left, changed) when left < 8 { ${'ok, state, changed} }
+fn prefixes(state, <<client:32, seq:32, rest/binary>>, ids, left, changed) when left > 0 {
+    if intmap.get(ids, client) != 'none { ${'error, "duplicate client"} } else {
+        match prefix(state, client, seq, changed) {
+            ${'ok, next, dirty} =>
+                prefixes(next, rest, intmap.put(ids, client, 1), left - 1, dirty);
+            err => err
+        }
+    }
+}
+fn prefixes(_, _, _, _, _) { ${'error, "invalid group"} }
+
+fn commit(files, fd, _, ${'ok, next, 'true}) {
+    ${counterlog.compact(files, fd, next), next, 'ok}
+}
+fn commit(_, fd, state, ${'ok, _, 'false}) { ${fd, state, 'ok} }
+fn commit(_, fd, state, err) { ${fd, state, err} }
+fn execute(${files, _}, state, ${"done", client, seq}, fd) when is_int(client) and is_int(seq) {
+    commit(files, fd, state, prefix(state, client, seq, 'false))
+}
+fn execute(${files, _}, state, ${"done_group", data}, fd) when is_binary(data) {
+    commit(files, fd, state, prefixes(state, data, intmap.new(), 8, 'false))
+}
+fn execute(${_, limit}, state, request, fd) {
+    ${next, answer} = apply(state, request, fd, limit);
+    ${fd, next, answer}
+}
+
+fn writer(parent, config) {
+    ${files, _} = config;
+    watch = monitor(parent);
+    ${fd, state} = counterstate.open(files);
+    server.ready(parent);
+    serve(parent, watch, config, fd, state)
+}
+fn serve(parent, watch, config, fd, state) {
+    match server.next() {
+        ${'call, from, request} => {
+            ${log, next, answer} = execute(config, state, request, fd);
+            server.reply(from, answer);
+            serve(parent, watch, config, log, next)
+        };
+        ${'cast, 'close} => io.ioclose(fd);
+        ${'info, ${'stop, parent}} => io.ioclose(fd);
+        ${'info, ${'down, watch, parent, _, _}} => io.ioclose(fd);
+        _ => serve(parent, watch, config, fd, state)
+    }
+}
+
+fn request('none, _) { ${'error, "unavailable"} }
+fn request(pid, message) {
+    match rpc.call(pid, message, 'infinity) {
+        ${'ok, answer} => answer;
+        ${'error, _} => ${'error, "unknown outcome"}
+    }
+}
+
+fn supervise(owner, config) {
+    drive(owner, config, supervisor.new(owner, ['writer], 2, 10000000000))
+}
+fn drive(owner, config, state) {
+    match supervisor.next(state) {
+        ${'start, 'writer, _, ticket} => {
+            child = spawn_monitor writer(self, config);
+            drive(owner, config, supervisor.started(ticket, child))
+        };
+        ${'ready, 'writer, gen, pid, next} => {
+            owner ! ${'running, self, gen, pid};
+            drive(owner, config, next)
+        };
+        ${'info, ${'remote, channel, message}, next} => {
+            channel ! request(supervisor.child(next, 'writer), message);
+            drive(owner, config, next)
+        };
+        ${'down, _, _, _, _, _, next} => drive(owner, config, next);
+        ${'renewed, next} => drive(owner, config, next);
+        ${'info, _, next} => drive(owner, config, next);
+        'stopped => 'ok
+    }
+}
+
+export fn start(files) { start_batch(files, 1) }
+export fn start_batch(files, limit) {
+    if not counterseq.valid_batch(limit) { exit 'bad_batch } else { 'ok };
+    ${pid, w} = spawn_monitor supervise(self, ${files, limit});
+    receive {
+        ${'running, pid, _, writer} => ${pid, w, writer};
+        ${'down, w, pid, _, reason} => exit reason
+    }
+}
+export fn stop(pid, w) {
+    pid ! 'shutdown;
+    receive {
+        ${'down, w, pid, 'normal, _} => 'ok;
+        ${'down, w, pid, _, reason} => exit reason
+    }
+}

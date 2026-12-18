@@ -1,5 +1,15 @@
 # Benchmarks
 
+[Grouped retirement](runs/m41-group/README.md) compares one server checkpoint with eight on the same persistent channels.
+
+[Persistent RPC channels](runs/m41-channels/README.md) compare fresh and reusable routes at four pipeline depths over one authenticated connection.
+
+[Independent counter writes](runs/m41-pipeline/README.md) vary concurrent calls on one SSH connection with eight fixed outboxes and one writer.
+
+[Long-lived counter client](runs/m41-outbox/README.md) compares a single outbox actor with per-call replay across a local pipe and the authenticated LAN.
+
+[Counter retirement over SSH](runs/m41-retirement/README.md) compares one to 32 writes per checkpoint, including the last drain and both log sizes.
+
 Verified early-exit loops are enabled. On limb, prime-count through 250,000 took 59.41 ms and a bounded square-threshold search took 12.59 ms. The disabled-path medians were 157.68 ms and 96.76 ms with identical bytecode and scheduler accounting. [Measurements and regression coverage](runs/early-exit/README.md)
 
 With zero hoisted, the divisor search accounted for about 127 ms of a 156 ms prime count on limb. A budgeted C-local loop control took 60 ms on the same bytecode with identical scheduler accounting. [Attribution, native Erlang comparison and JIT criteria](runs/prime-counted-loops/post-hoist-profile/README.md)

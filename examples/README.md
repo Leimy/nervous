@@ -6,6 +6,35 @@ M28 demonstrates local one-for-one supervision with a remote observer. [Experime
 
 Keep examples small and assign each to the earliest milestone that can execute it. Each one should demonstrate a stated runtime goal, not just syntax; the comment at the top of the file says which goal and what output to expect.
 
+## Calling a stateful actor
+
+[M41 meter](meter.nv) starts a monitored actor, sends an update, reads
+the result with a one-second timeout and waits for shutdown. It prints
+`42`. [How calls, casts and late replies work](../docs/actor-services.md)
+
+```rc
+./nervous -L lib -r examples/meter.nv main
+```
+
+## Supervising two meters
+
+```rc
+./nervous -L lib -r examples/supervised_meter.nv main
+```
+
+The [supervised meter](supervised_meter.nv) prints 42 after replacing
+one actor and checking that its sibling kept its state. The [journaled
+counter](supervised_counter.nv) uses the same library to start two
+different services. [Supervisor API and restart policy](../docs/supervision.md)
+
+## Durable RPC counter
+
+The [distributed counter](durable_counter.nv) has a [server launcher](durable_counter.rc)
+and a [client launcher](durable_client.rc). Each uses its own locked state
+directory. Use `add N` for a new operation, `status` to inspect the outbox
+and `resume` for a pending write. A new add retires the previous confirmed
+operation. Use `compact` to retire the last one and shrink the outbox. [Run the example](../docs/actor-services.md#a-durable-distributed-counter)
+
 ## Streams and duplex peers
 
 ### Standard input and output

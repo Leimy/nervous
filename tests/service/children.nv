@@ -1,0 +1,299 @@
+import supervisor;
+import server;
+import rpc;
+
+fn worker(parent, mode, generation) {
+	w = monitor(parent);
+	if mode == 'fail {
+		exit ${'init_failed, generation}
+	} else if mode == 'early {
+		'ok
+	} else if mode == 'stall and generation == 0 {
+		// Force a readiness race. The timed-out child must be joined
+		// before its replacement starts, even if it sends ready now.
+		receive {
+			${'stop, parent} => {
+				server.ready(parent);
+				receive {
+					'finish => 'ok;
+					${'down, w, parent, _, _} => 'ok;
+				}
+			}
+			${'down, w, parent, _, _} => 'ok;
+		}
+	} else {
+		server.ready(parent);
+		count(parent, w, 0)
+	}
+}
+
+fn count(parent, w, n) {
+	match server.next() {
+		${'cast, 'tick} => count(parent, w, n + 1);
+		${'call, from, 'read} => {
+			server.reply(from, n);
+			count(parent, w, n)
+		}
+		${'info, 'fault} => 1 / 0;
+		${'info, 'leave} => 'ok;
+		${'info, ${'stop, parent}} => 'ok;
+		${'info, ${'down, w, parent, _, _}} => 'ok;
+	}
+}
+
+fn run(parent, mode, limit, period, startup) {
+	state = supervisor.new(parent, ['a, 'b], limit, period, startup);
+	drive(parent, mode, state)
+}
+
+fn drive(parent, mode, state) {
+	match supervisor.next(state) {
+		${'start, name, gen, ticket} => {
+			'none = supervisor.child(state, name);
+			how = if name == 'a {
+				'healthy
+			} else {
+				mode
+			};
+			child = spawn_monitor worker(self, how, gen);
+			${pid, _} = child;
+			s = supervisor.started(ticket, child);
+			'none = supervisor.child(s, name);
+			parent ! ${'launch, self, name, gen, pid};
+			drive(parent, mode, s)
+		}
+		${'ready, name, gen, pid, s} => {
+			pid = supervisor.child(s, name);
+			parent ! ${'up, self, name, gen, pid};
+			drive(parent, mode, s)
+		}
+		${'down, name, gen, phase, kind, detail, s} => {
+			'none = supervisor.child(s, name);
+			parent ! ${'lost, self, name, gen, phase, kind, detail};
+			drive(parent, mode, s)
+		}
+		${'renewed, s} => {
+			parent ! ${'credit, self};
+			drive(parent, mode, s)
+		}
+		${'info, ${'inspect, name}, s} => {
+			parent ! ${'visible, self, supervisor.child(s, name)};
+			drive(parent, mode, s)
+		}
+		'stopped => 'ok;
+	}
+}
+
+// Receive expected events in order, so an extra launch or readiness
+// signal fails the test instead of hiding behind a selective receive.
+fn event(s) {
+	receive {
+		${'launch, s, name, gen, pid} => ${'launch, name, gen, pid};
+		${'up, s, name, gen, pid} => ${'up, name, gen, pid};
+		${'lost, s, name, gen, phase, kind, why} => ${'lost, name, gen, phase, kind, why};
+		${'visible, s, value} => ${'visible, value};
+		after 3000000000 => exit 'missing_event;
+	}
+}
+
+fn up(s, name, gen) {
+	${'launch, name, gen, pid} = event(s);
+	${'up, name, gen, pid} = event(s);
+	pid
+}
+
+fn ended(pid, w, kind, why) {
+	receive {
+		${'down, w, pid, kind, why} => 'ok;
+		after 3000000000 => exit 'missing_exit;
+	}
+}
+
+fn gone(pid) {
+	ended(pid, monitor(pid), 'noproc, 'none)
+}
+
+fn empty() {
+	receive {
+		msg => exit ${'unexpected, msg};
+		after 0 => 'ok;
+	}
+}
+
+fn credit(s) {
+	receive {
+		${'credit, s} => 'ok;
+		after 3000000000 => exit 'no_credit;
+	}
+}
+
+fn independent() {
+	${s, w} = spawn_monitor run(self, 'healthy, 2, 30000000000, 'infinity);
+	a = up(s, 'a, 0);
+	b = up(s, 'b, 0);
+	server.cast(a, 'tick);
+	b ! 'fault;
+	${'lost, 'b, 0, 'running, 'fault, 'divide_by_zero} = event(s);
+	b1 = up(s, 'b, 1);
+	'true = b != b1;
+	gone(b);
+	${'ok, 1} = rpc.call(a, 'read, 1000000000);
+	a ! 'leave;
+	${'lost, 'a, 0, 'running, 'normal, 'none} = event(s);
+	a1 = up(s, 'a, 1);
+	'true = a != a1;
+	${'ok, 0} = rpc.call(b1, 'read, 1000000000);
+	// Both siblings have used one credit. A third failure ends the tree.
+	aw = monitor(a1);
+	b1 ! 'fault;
+	${'lost, 'b, 1, 'running, 'fault, 'divide_by_zero} = event(s);
+	ended(s, w, 'exit, 'restart_limit);
+	ended(a1, aw, 'normal, 'none);
+	gone(a1);
+	empty()
+}
+
+fn startup_failures() {
+	${s, w} = spawn_monitor run(self, 'fail, 2, 30000000000, 'infinity);
+	a = up(s, 'a, 0);
+	failures(s, 0);
+	ended(s, w, 'exit, 'restart_limit);
+	gone(a);
+	empty();
+	${z, zw} = spawn_monitor run(self, 'early, 0, 30000000000, 'infinity);
+	sibling = up(z, 'a, 0);
+	${'launch, 'b, 0, _} = event(z);
+	${'lost, 'b, 0, 'starting, 'normal, 'none} = event(z);
+	ended(z, zw, 'exit, 'restart_limit);
+	gone(sibling);
+	empty()
+}
+
+fn failures(_, 3) {
+	'ok
+}
+
+fn failures(s, g) {
+	${'launch, 'b, g, _} = event(s);
+	${'lost, 'b, g, 'starting, 'exit, ${'init_failed, g}} = event(s);
+	failures(s, g + 1)
+}
+
+fn recovery() {
+	${s, w} = spawn_monitor run(self, 'healthy, 1, 25000000, 'infinity);
+	a = up(s, 'a, 0);
+	b = up(s, 'b, 0);
+	b ! 'fault;
+	${'lost, 'b, 0, _, _, _} = event(s);
+	b1 = up(s, 'b, 1);
+	credit(s);
+	b1 ! 'fault;
+	${'lost, 'b, 1, _, _, _} = event(s);
+	b2 = up(s, 'b, 2);
+	credit(s);
+	s ! 'shutdown;
+	ended(s, w, 'normal, 'none);
+	gone(a);
+	gone(b2);
+	empty()
+}
+
+fn hung() {
+	${s, w} = spawn_monitor run(self, 'stall, 1, 30000000000, 100000000);
+	a = up(s, 'a, 0);
+	${'launch, 'b, 0, b} = event(s);
+	b ! 'finish;
+	${'lost, 'b, 0, 'starting, 'timeout, 'none} = event(s);
+	b1 = up(s, 'b, 1);
+	gone(b);
+	${'ok, 0} = rpc.call(a, 'read, 1000000000);
+	s ! 'shutdown;
+	ended(s, w, 'normal, 'none);
+	gone(a);
+	gone(b1);
+	empty()
+}
+
+fn pending() {
+	${s, w} = spawn_monitor run(self, 'stall, 1, 30000000000, 'infinity);
+	a = up(s, 'a, 0);
+	${'launch, 'b, 0, b} = event(s);
+	s ! ${'inspect, 'b};
+	${'visible, 'none} = event(s);
+	s ! 'shutdown;
+	b ! 'finish;
+	ended(s, w, 'normal, 'none);
+	gone(a);
+	gone(b);
+	empty()
+}
+
+// Give the test process time to install independent watches before
+// the intermediate owner exits. No explicit shutdown reaches the tree.
+fn owner(root) {
+	s = spawn run(self, 'healthy, 1, 30000000000, 'infinity);
+	a = up(s, 'a, 0);
+	b = up(s, 'b, 0);
+	root ! ${'tree, self, s, a, b};
+	receive {
+		'leave => 'ok;
+	}
+}
+
+fn owner_exit() {
+	parent = spawn owner(self);
+	receive {
+		${'tree, parent, s, a, b} => {
+			sw = monitor(s);
+			aw = monitor(a);
+			bw = monitor(b);
+			parent ! 'leave;
+			ended(s, sw, 'normal, 'none);
+			gone(a);
+			gone(b);
+			ended(a, aw, 'normal, 'none);
+			ended(b, bw, 'normal, 'none)
+		}
+	}
+	empty()
+}
+
+// Every replacement must return its own credit, even when several
+// timers expire before the application handles the first renewal.
+fn renewals() {
+	${s, w} = spawn_monitor run(self, 'healthy, 2, 100000000, 'infinity);
+	a = up(s, 'a, 0);
+	b = up(s, 'b, 0);
+	a ! 'fault;
+	${'lost, 'a, 0, _, _, _} = event(s);
+	a1 = up(s, 'a, 1);
+	b ! 'fault;
+	${'lost, 'b, 0, _, _, _} = event(s);
+	b1 = up(s, 'b, 1);
+	credit(s);
+	credit(s);
+	s ! 'shutdown;
+	ended(s, w, 'normal, 'none);
+	gone(a1);
+	gone(b1);
+	empty()
+}
+
+fn invalid(parent, names, limit) {
+	supervisor.new(parent, names, limit, 1000000)
+}
+
+fn main() {
+	${p, w} = spawn_monitor invalid(self, ['a, 'a], 1);
+	ended(p, w, 'exit, 'duplicate_child);
+	${q, v} = spawn_monitor invalid(self, ['a], -1);
+	ended(q, v, 'exit, 'bad_supervisor);
+	independent();
+	startup_failures();
+	recovery();
+	renewals();
+	owner_exit();
+	hung();
+	pending();
+	41
+}

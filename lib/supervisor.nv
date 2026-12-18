@@ -1,0 +1,280 @@
+// Drive next from one dedicated actor. The application supplies the
+// statically named spawn_monitor expression for each start ticket.
+export fn new(owner, names, limit, period) {
+	new(owner, names, limit, period, 'infinity)
+}
+
+fn new(owner, names, limit, period, startup) {
+	if is_pid(owner) and owner != self and is_int(limit) and limit >= 0 and duration(period) and (startup == 'infinity or duration(startup)) {
+		pending = plan(names);
+		${owner, monitor(owner), pending, [], 'none, ${limit, period, []}, startup}
+	} else {
+		exit 'bad_supervisor
+	}
+}
+
+fn duration(n) {
+	is_int(n) and n > 0 and n <= 1000000000000000000
+}
+
+fn plan([]) {
+	[]
+}
+
+fn plan([name | rest]) when is_atom(name) or is_binary(name) {
+	if contains(rest, name) {
+		exit 'duplicate_child
+	} else {
+		[${name, 0} | plan(rest)]
+	}
+}
+
+fn plan(_) {
+	exit 'bad_children
+}
+
+fn contains([], _) {
+	'false
+}
+
+fn contains([name | _], name) {
+	'true
+}
+
+fn contains([_ | rest], name) {
+	contains(rest, name)
+}
+
+fn contains(_, _) {
+	exit 'bad_children
+}
+
+// One monitored alarm per outstanding restart, plus at most one for
+// initialization. A normal down notice is the expiry token.
+fn alarm(parent, duration) {
+	watch = monitor(parent);
+	receive {
+		${'stop, parent} => 'ok;
+		${'down, watch, parent, _, _} => 'ok;
+		after duration => 'ok;
+	}
+}
+
+fn timer('infinity) {
+	'none
+}
+
+fn timer(ns) {
+	spawn_monitor alarm(self, ns)
+}
+
+fn join(pid, watch) {
+	receive {
+		${'down, watch, pid, _, _} => 'ok;
+	}
+}
+
+fn cancel(${pid, watch}) {
+	pid ! ${'stop, self};
+	join(pid, watch)
+}
+
+fn cancel(_) {
+	'ok
+}
+
+fn cancel_all([]) {
+	'ok
+}
+
+fn cancel_all([timer | rest]) {
+	cancel(timer);
+	cancel_all(rest)
+}
+
+fn signal([]) {
+	'ok
+}
+
+fn signal([${_, _, pid, _} | rest]) {
+	pid ! ${'stop, self};
+	signal(rest)
+}
+
+fn drain([]) {
+	'ok
+}
+
+fn drain([${_, _, pid, watch} | rest]) {
+	join(pid, watch);
+	drain(rest)
+}
+
+// Terminal operation. Signal everyone before joining any one child.
+export fn stop(${_, owner_watch, _, live, init, ${_, _, timers}, _}) {
+	demonitor(owner_watch);
+	signal(live);
+	match init {
+		${_, t} => cancel(t);
+		_ => 'ok;
+	}
+	cancel_all(timers);
+	drain(live);
+	'stopped
+}
+
+export fn child(${_, _, _, live, init, _, _}, name) {
+	find(live, init, name)
+}
+
+fn find([], _, _) {
+	'none
+}
+
+fn find([${name, _, pid, _} | _], ${pid, _}, name) {
+	'none
+}
+
+fn find([${name, _, pid, _} | _], _, name) {
+	pid
+}
+
+fn find([_ | rest], init, name) {
+	find(rest, init, name)
+}
+
+// Generation zero costs nothing. Only replacement starts reserve credit.
+fn launch(state) {
+	${owner, w, [${name, gen} | rest], live, _, budget, startup} = state;
+	${free, period, timers} = budget;
+	if gen > 0 and free == 0 {
+		stop(state);
+		exit 'restart_limit
+	}
+	remaining = if gen == 0 {
+		budget
+	} else {
+		${free - 1, period, [timer(period) | timers]}
+	};
+	ticket = ${name, gen, owner, w, rest, live, remaining, startup};
+	${'start, name, gen, ticket}
+}
+
+export fn started(${name, gen, owner, w, rest, live, budget, startup}, ${pid, watch}) when is_pid(pid) and is_ref(watch) {
+	entry = ${name, gen, pid, watch};
+	${owner, w, rest, [entry | live], ${pid, timer(startup)}, budget, startup}
+}
+
+fn ready(state, pid) {
+	${owner, w, rest, live, init, budget, startup} = state;
+	match init {
+		${pid, t} when t != 'expired => {
+			cancel(t);
+			// No other child can start until this one signals readiness.
+			[${name, gen, pid, _} | _] = live;
+			${'ready, name, gen, pid, ${owner, w, rest, live, 'none, budget, startup}}
+		}
+		_ => next(state);
+	}
+}
+
+fn remove([], _, _) {
+	'none
+}
+
+fn remove([${name, gen, pid, watch} | rest], pid, watch) {
+	${name, gen, rest}
+}
+
+fn remove([entry | rest], pid, watch) {
+	match remove(rest, pid, watch) {
+		'none => 'none;
+		${name, gen, kept} => ${name, gen, [entry | kept]};
+	}
+}
+
+fn retire([], _) {
+	'none
+}
+
+fn retire([token | rest], token) {
+	rest
+}
+
+fn retire([t | rest], token) {
+	match retire(rest, token) {
+		'none => 'none;
+		kept => [t | kept];
+	}
+}
+
+fn failed(${owner, w, pending, _, init, budget, startup}, name, gen, kept, pid, kind, detail) {
+	queue = [${name, gen + 1} | pending];
+	match init {
+		${pid, t} => {
+			cancel(t);
+			state = ${owner, w, queue, kept, 'none, budget, startup};
+			if t == 'expired {
+				${'down, name, gen, 'starting, 'timeout, 'none, state}
+			} else {
+				${'down, name, gen, 'starting, kind, detail, state}
+			}
+		}
+		_ => ${'down, name, gen, 'running, kind, detail, ${owner, w, queue, kept, init, budget, startup}};
+	}
+}
+
+fn renewal(state, pid, ref, kind, detail) {
+	${owner, w, pending, live, init, ${free, period, timers}, startup} = state;
+	match retire(timers, ${pid, ref}) {
+		'none => ${'info, ${'down, ref, pid, kind, detail}, state};
+		kept => {
+			budget = ${free + 1, period, kept};
+			updated = ${owner, w, pending, live, init, budget, startup};
+			if kind != 'normal {
+				stop(updated);
+				exit 'timer_failed
+			}
+			${'renewed, updated}
+		}
+	}
+}
+
+fn down(state, ref, pid, kind, detail) {
+	${owner, w, pending, live, init, budget, startup} = state;
+	if ref == w and pid == owner {
+		stop(state)
+	} else {
+		match init {
+			${child, ${pid, ref}} => {
+				// Wait for the child to exit. Ignore readiness after expiry.
+				child ! ${'stop, self};
+				next(${owner, w, pending, live, ${child, 'expired}, budget, startup})
+			}
+			_ => match remove(live, pid, ref) {
+				${name, gen, kept} => failed(state, name, gen, kept, pid, kind, detail);
+				'none => renewal(state, pid, ref, kind, detail);
+			}
+		}
+	}
+}
+
+// Check queued deaths and shutdown before spending another credit.
+// Only one child initializes at a time. Ready siblings keep running.
+export fn next(state) {
+	${_, _, pending, _, init, _, _} = state;
+	if pending != [] and init == 'none {
+		receive {
+			'shutdown => stop(state);
+			${'down, ref, pid, kind, detail} => down(state, ref, pid, kind, detail);
+			after 0 => launch(state);
+		}
+	} else {
+		receive {
+			'shutdown => stop(state);
+			${'ready, pid} => ready(state, pid);
+			${'down, ref, pid, kind, detail} => down(state, ref, pid, kind, detail);
+			message => ${'info, message, state};
+		}
+	}
+}

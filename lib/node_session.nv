@@ -1,6 +1,8 @@
+import rpc;
 import node_table;
 import dist_wire;
 import node_watch;
+import node_channel;
 import dist;
 import port;
 
@@ -40,7 +42,7 @@ fn waiting(ctx) {
         ${k,'ack} => ready(ctx);
         ${k,'data,b} => {dispatch(ctx,b); waiting(ctx)};
         ${k,'closed} => exit 'channel_closed;
-        ${k,'end,n} => exit ${'remote_down,outcome(n)};
+        ${k,'end,n} => exit ${'remote_down,n};
         ${'down,sw,session,_,_} => exit 'noconnection;
         ${'down,fw,_,_,_} => exit 'mailbox_full;
         ${'down,tw,target,why,_} => exit ${'target_down,kind(why)}
@@ -51,17 +53,19 @@ fn ready(ctx) {
     receive {
         ${k,'data,b} => {dispatch(ctx,b); ready(ctx)};
         ${k,'closed} => exit 'channel_closed;
-        ${k,'end,n} => exit ${'remote_down,outcome(n)};
+        ${k,'end,n} => exit ${'remote_down,n};
         ${'down,sw,session,_,_} => exit 'noconnection;
         ${'down,fw,_,_,_} => exit 'mailbox_full;
         ${'down,tw,target,why,_} => exit ${'target_down,kind(why)};
-        msg => {
-            bytes=dist_wire.encode(msg);
-            if port.packet_size(bytes)>4000 {exit 'message_too_large} else {
-                wire ! ${"data",id,bytes};
-                waiting(ctx)
-            }
-        }
+        msg => sendframe(ctx, msg)
+    }
+}
+fn sendframe(ctx, msg) {
+    ${wire, id, _, _, _, _, _, _} = ctx;
+    bytes = dist_wire.encode(msg);
+    if port.packet_size(bytes) > 4000 {exit 'message_too_large} else {
+        wire ! ${"data", id, bytes};
+        waiting(ctx)
     }
 }
 fn accepting(wire,id,target,session,k) {
@@ -71,26 +75,51 @@ fn accepting(wire,id,target,session,k) {
         ${'down,sw,session,_,_} => exit 'noconnection
     }
 }
-fn requesting(session,name,target,caller,ref) {
-    sw=monitor(session);
-    k=mkref;
-    ${inbox,fw}=spawn_monitor forward(self);
-    session ! ${'lookup,self,inbox,k,name};
+// A call starts its proxy asynchronously. Watch the reply address even
+// before 'found so a stalled open cannot outlive its deadline.
+fn requesting(session, name, target, action) {
+    sw = monitor(session);
+    k = mkref;
+    ${inbox, fw} = spawn_monitor forward(self);
+    tw = match action {
+        ${'invoke, _} => { w = monitor(target); session ! ${'invoke, self, inbox, k, name}; w };
+        _ => { session ! ${'lookup, self, inbox, k, name}; 'none }
+    };
     receive {
-        ${k,'found,wire,id} => {
-            caller ! ${ref,'ready};
-            ready(${wire,id,target,monitor(target),session,sw,k,fw})
+        ${k, 'found, wire, id} => match action {
+            ${'invoke, message} => sendframe(${wire, id, target, tw, session, sw, k, fw}, message);
+            ${'lookup, caller, ref} => {
+                caller ! ${ref, 'ready};
+                ready(${wire, id, target, monitor(target), session, sw, k, fw})
+            }
         };
-        ${k,'closed} => exit 'channel_closed;
-        ${k,'end,n} => exit ${'remote_down,outcome(n)};
-        ${k,'busy} => exit 'busy;
-        ${'down,fw,_,_,_} => exit 'mailbox_full;
-        ${'down,sw,session,_,_} => exit 'noconnection
+        ${k, 'stream_required} => exit 'stream_required;
+        ${k, 'closed} => exit 'channel_closed;
+        ${k, 'end, n} => exit ${'remote_down, n};
+        ${k, 'busy} => exit 'busy;
+        ${'down, tw, target, _, _} => exit 'cancelled;
+        ${'down, fw, _, _, _} => exit 'mailbox_full;
+        ${'down, sw, session, _, _} => exit 'noconnection
     }
+}
+
+// One receive covers the open and the response. Once this actor exits,
+// the proxy retires its channel. Only the first reply crosses to owner.
+export fn call(owner, ticket, session, name, message, timeout) {
+    parent = monitor(owner);
+    ${p, w} = spawn_monitor requesting(session, name, self, ${'invoke, message});
+    receive {
+        ${'remote, p, answer} => owner ! ${ticket, ${'ok, answer}};
+        ${'down, w, p, 'exit, reason} => owner ! ${ticket, ${'error, reason}};
+        ${'down, w, p, kind, detail} => owner ! ${ticket, ${'error, ${'proxy, kind, detail}}};
+        ${'down, parent, owner, _, _} => 'ok;
+        after timeout => owner ! ${ticket, ${'error, 'timeout}}
+    };
+    'ok
 }
 export fn lookup(session,name,target) {
     r=mkref;
-    ${p,w}=spawn_monitor requesting(session,name,target,self,r);
+    ${p,w}=spawn_monitor requesting(session,name,target,${'lookup,self,r});
     receive {
         ${r,'ready} => ${'ok,p,w};
         ${'down,w,p,'exit,reason} => ${'error,reason};
@@ -115,21 +144,16 @@ fn tell(routes,id,op,v) {
 }
 // Only a native target monitor can report actor death. Codec failures
 // or a rejected local mailbox delivery retire this route, not its actor.
+fn finish(wire,id,'exit,${'service_down,why}) {wire ! ${"end",id,kind(why)}}
 fn finish(wire,id,'exit,${'target_down,n}) {wire ! ${"end",id,n}}
 fn finish(wire,id,'exit,${'remote_down,_}) {'ok}
 fn finish(wire,id,'exit,'watch_finished) {'ok}
 fn finish(wire,id,'exit,'channel_closed) {'ok}
 fn finish(wire,id,k,d) {wire ! ${"closed",id}}
-fn service(dir,name) {
-    r=mkref;
-    w=monitor(dir);
-    dir ! ${'resolve,self,r,name};
-    receive {
-        ${r,p} => {
-            if demonitor(w)=='false {receive {${'down,w,dir,_,_} => 'ok}} else {'ok};
-            p
-        };
-        ${'down,w,dir,_,_} => exit 'noconnection
+fn service(dir, name) {
+    match rpc.request(dir, 'resolve, name) {
+        ${'ok, pid} => pid;
+        ${'error, _} => exit 'noconnection
     }
 }
 fn resolve(dir,routes,name) when is_binary(name) {service(dir,name)}
@@ -152,20 +176,34 @@ fn watchroute(ctx,routes,id,name) {
         }
     }
 }
-fn openroute(ctx,routes,id,name) {
+fn openroute(ctx,routes,id,name,mode) {
     ${wire,_,dir,_,_,_}=ctx;
     if node_table.size(routes)>=8 {wire ! ${"busy",id}; routes} else {
         match resolve(dir,routes,name) {
             'none => {wire ! ${"end",id,3}; routes};
             target => {
                 k=mkref;
-                ${p,w}=spawn_monitor accepting(wire,id,target,self,k);
-                inbox=spawn forward(p);
-                p ! ${k,'attach,inbox};
+                route = if mode == 'channel {
+                    ${p,w} = spawn_monitor node_channel.serve(wire,id,target,self,k);
+                    ${p,w,k,p}
+                } else {
+                    ${p,w}=spawn_monitor accepting(wire,id,target,self,k);
+                    inbox=spawn forward(p);
+                    p ! ${k,'attach,inbox};
+                    ${p,w,k,inbox}
+                };
                 wire ! ${"found",id};
-                node_table.put(routes,id,${p,w,k,inbox})
+                node_table.put(routes,id,route)
             }
         }
+    }
+}
+fn wiremessage(ctx,next,last,routes,${"rpc",id,name})
+        when is_int(id) and is_binary(name) and id>last and id%2!=next%2 {
+    ${wire,_,_,_,_,${_,transport}}=ctx;
+    if transport != 'stream {dist.disconnect(wire); exit 'protocol} else {
+        updated=openroute(ctx,routes,id,name,'channel);
+        loop(ctx,next,id,updated)
     }
 }
 fn wiremessage(ctx,next,last,routes,${"watch",id,name}) when is_int(id) and is_binary(name) and id>last and id%2!=next%2 {
@@ -183,12 +221,12 @@ fn channelmessage(ctx,next,last,routes,msg) {
     ${wire,_,_,_,_,_}=ctx;
     match msg {
         ${"open",id,name} when is_int(id) and (is_binary(name) or is_int(name)) and id>last and id%2!=next%2 => {
-            updated=openroute(ctx,routes,id,name);
+            updated=openroute(ctx,routes,id,name,'proxy);
             loop(ctx,next,id,updated)
         };
         ${"found",id} => {tell(routes,id,'found,wire); loop(ctx,next,last,routes)};
         ${"end",id,n} when is_int(n) and n>=0 and n<=4 => {
-            tell(routes,id,'end,n); loop(ctx,next,last,routes)
+            tell(routes,id,'end,outcome(n)); loop(ctx,next,last,routes)
         };
         ${"busy",id} => {
             match entry(routes,id){${_,_,k,p} => p ! ${k,'busy}; _ => 'none};
@@ -201,7 +239,7 @@ fn channelmessage(ctx,next,last,routes,msg) {
     }
 }
 fn loop(ctx,next,last,routes) {
-    ${wire,ww,dir,owner,ow,secret}=ctx;
+    ${wire,ww,dir,owner,ow,${secret,transport}}=ctx;
     receive {
         ${'down,ww,wire,_,_} => exit 'noconnection;
         ${'down,ow,owner,_,_} => {dist.disconnect(wire); exit 'noconnection};
@@ -211,12 +249,20 @@ fn loop(ctx,next,last,routes) {
         };
         ${'watch,p,k,name} => initiate(ctx,next,last,routes,p,p,k,"watch",name);
         ${'lookup,p,inbox,k,name} => initiate(ctx,next,last,routes,p,inbox,k,"open",name);
+        ${'channel,p,k,name} => {
+            if transport == 'stream { initiate(ctx,next,last,routes,p,p,k,"rpc",name) }
+            else { p ! ${k,'stream_required}; loop(ctx,next,last,routes) }
+        };
+        ${'invoke,p,inbox,k,name} => {
+            if transport == 'stream { initiate(ctx,next,last,routes,p,inbox,k,"open",name) }
+            else { p ! ${k,'stream_required}; loop(ctx,next,last,routes) }
+        };
         ${secret,msg} => wiremessage(ctx,next,last,routes,msg);
         'disconnect => {dist.disconnect(wire); exit 'noconnection}
     }
 }
-export fn run(wire,dir,owner,key,first) {
-    loop(${wire,monitor(wire),dir,owner,monitor(owner),key},first,0,'none)
+export fn run(wire,dir,owner,key,first,transport) {
+    loop(${wire,monitor(wire),dir,owner,monitor(owner),${key,transport}},first,0,'none)
 }
 
 fn initiate(ctx,next,last,routes,p,inbox,k,op,name) {

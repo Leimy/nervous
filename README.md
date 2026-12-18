@@ -12,6 +12,8 @@ From the project root on 9front, build the interpreter with `mk nervous` if need
 
 It prints `51`. Start `./nervous -i` for an interactive actor shell. [REPL walkthrough](milestones/30-repl.md) · [Command manual](man/1/nervous) · [Runnable examples](examples/README.md)
 
+Build your first [stateful actor service](docs/actor-services.md) with calls, casts, deadlines and monitored shutdown. [Runnable meter](examples/meter.nv)
+
 For compute-heavy list traversals, the optional native build precompiles eligible loops in selected modules. [Build and run native loops](tools/native/README.md)
 
 The [experimental JIT](tools/jit/README.md) supports ARM64 and AMD64. Check the ARM64 kernel prerequisite before running it or its tests.

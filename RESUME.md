@@ -4,6 +4,28 @@ The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M35 covers the 
 
 ## Last acceptance
 
+- **M41 grouped retirement.** [One checkpoint for eight clients](milestones/41-actor-services.md#grouped-retirement) survived a dropped reply and restarts on both hosts. The full limb suite and SSH regression passed. [Two LAN runs](bench/runs/m41-group/README.md) cut median retirement from 91.62 to 15.03 ms and improved throughput in 62 of 64 pairs.
+
+- **M41 persistent RPC channels.** [Explicit channel reuse](docs/actor-services.md#persistent-rpc-channels) passed timeout, duplicate, disconnect and restart checks on limb and zombie. [Paired LAN samples](bench/runs/m41-channels/README.md) at depth eight rose from 349.2 to 695.6 adds/s, with busy retries down from 49 to zero. Use the original session API for older peers.
+
+- **M41 independent requests.** [Four pending writes](milestones/41-actor-services.md#independent-writes) survived a TCP cut and restarts on limb and zombie. Two were already committed. Retrying all four left exactly four receipts. [Depth eight](bench/runs/m41-pipeline/README.md) reached 364.6 adds/s (4.25x). Depth four reached 235.9 without busy retries.
+
+- **M41 long-lived client.** The [outbox actor](docs/actor-services.md#keeping-the-outbox-open) recovered pending operation `73:12` across restarts on limb and zombie. At 32 writes per retirement it won all ten [matched LAN pairs](bench/runs/m41-outbox/README.md) with a 12.0% median throughput gain. At 8 the result was inconclusive. The one-shot default is unchanged.
+
+- **M41 batched retirement.** A [window of eight](bench/runs/m41-retirement/README.md) reached 76.2 adds/s against 40.2 at one. The default remains one. [Restart coverage](milestones/41-actor-services.md#batched-retirement) checks retries on either side of a retired prefix.
+
+- **M41 receipt retirement.** The [LAN test](milestones/41-actor-services.md#receipt-retirement) compacted limb's outbox to 25 bytes and zombie's state to a 51-byte checkpoint. After both VMs restarted, zombie rejected retired operation `73:1` with value and version still 1. [When to compact](docs/actor-services.md#retiring-acknowledged-operations)
+
+- **M41 durable client.** The [two-VM restart test](milestones/41-actor-services.md#restarting-both-vms) recovered pending operation `73:1` on limb and retried it against the restarted service on zombie. Value and version stayed at 1. [Client commands and outbox](docs/actor-services.md#a-durable-distributed-counter)
+
+- **M41 durable RPC counter.** The [two-host test](milestones/41-actor-services.md#durable-counter-recovery) dropped a committed reply, replaced the backend on zombie and retried operation `17:1` from limb. The value and version stayed at 1 with one unchanged record. [Run the example](docs/actor-services.md#a-durable-distributed-counter)
+
+- **M41 named-node RPC.** The limb suite and [limb-to-zombie SSH checks](milestones/41-actor-services.md#authenticated-named-node-rpc) passed. Use [node.call](docs/actor-services.md#named-node-calls) on an authenticated stream. One timeout covers lookup and reply. A dropped session ends the call with `'noconnection`.
+
+- **M41 supervision on limb.** The full suite and focused checks passed. Run `./nervous -L lib -r examples/supervised_meter.nv main` and expect 42. [Restart budget and child protocol](docs/supervision.md)
+
+- **M41 started on limb.** The ordinary suite passed. The [service checks](milestones/41-actor-services.md) also passed with forced inline and offloaded GC. Run `./nervous -L lib -r examples/meter.nv main` and expect 42. [Library guide](docs/actor-services.md)
+
 - **M40 complete.** Limb and zombie passed both full suites and `mk jit-check`. With `nervous_loopjit=1` run `./nervous-jit -p 1 -s -r tests/jit/selector.nv pair_fair`. Expect 35840 on both hosts. Only ARM64 should record paired entries. [Usage](tools/jit/README.md#paired-register-calls) and [replay](bench/runs/m40-calls/README.md)
 
 - **M39 complete.** Limb and zombie passed both full suites and `mk jit-check`. The ARM64 loop JIT now selects between native paths per actor. Leave child saving opt-in. Check `tests/jit/selector.nv` with `small` and `large` and expect 489216 and 27482112. The selector grant checks should report caches on limb and zero on zombie. [Usage](tools/jit/README.md#adaptive-path-selection) · [Two-host replay](bench/runs/m39-integrated/README.md)
@@ -49,6 +71,8 @@ mk nervous && rc tests/puzzles/run.rc /usr/dave/work/nervous /tmp/nervous-puzzle
 For the full ordinary suite run `mk tests && rc tests/run.rc`. For a runtime change, `rc tests/checkpoint.rc` builds the tree, runs the ordinary, forced inline-GC and forced offload-GC suites, and saves benchmark logs. Zombie queue jobs run the submitted revision. [Test guide](tests/README.md) · [Queue and worker setup](milestones/29-build-queue.md)
 
 ## Open work
+
+The RPC counter checkpoints on every retirement. Measure that cost before choosing a larger bounded window for batching. Client numbers are assigned by agreement among trusted peers.
 
 Refresh the Erlang comparison with matching cold and warm timing boundaries. The JIT remains single-scheduler. Any multicore design needs to address publication, actor migration and code lifetime. [M39 scope](milestones/39-native-path-selection.md)
 
