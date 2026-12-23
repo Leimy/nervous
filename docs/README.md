@@ -2,6 +2,8 @@
 
 New to Nervous? [Build and run an example](../README.md#try-it). Returning to the project? [Resume from the latest acceptance](../RESUME.md).
 
+[Build the macOS saved-bytecode runner](../platform/darwin/README.md) · [M42 interpreter](../bench/runs/m42-darwin/README.md) · [Apple Silicon JIT](../bench/runs/m42-jit/README.md)
+
 ## Normative
 
 The numbered [design decisions](decisions.md) settle conflicts between contracts. Use the document for the interface you are changing.

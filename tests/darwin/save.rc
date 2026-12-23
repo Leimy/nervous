@@ -1,0 +1,21 @@
+#!/bin/rc
+rfork e
+if(! ~ $#* 1) exit usage
+out=$1
+mkdir $out || exit fresh
+fn save {
+    ./nervous -L lib -c $1 >$out/$2.nvb || exit compile
+}
+save bench/cpubound.nv arithmetic
+save examples/prime_pool.nv prime
+save examples/foggy_forest.nv forest
+save bench/runs/independent-rings/manyrings.nv rings
+save examples/ring.nv ring
+cp bench/runs/independent-rings/manyrings.erl $out || exit reference
+save tests/darwin/smoke.nv smoke
+for(f in loops lookup child boxed selector)
+    save tests/jit/$f.nv $f
+cat tests/jit/lookup.nv >$out/pressure.nv &&
+    awk -f tests/jit/pressure.awk >>$out/pressure.nv || exit pressure
+save $out/pressure.nv pressure
+rm $out/pressure.nv || exit cleanup

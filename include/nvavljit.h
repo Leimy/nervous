@@ -1,6 +1,20 @@
 void nvavlstart(NvModule*, int);
 void nvavlstop(int);
 uvlong nvavlwalk(NvExec*, NvFunc*, NvTerm*, uvlong);
+/* One byte per function in the active single-scheduler loop JIT.
+ * A bit permits a probe. Only the slow path can authorize execution. */
+enum {
+	JitTryLoop = 1, JitTryEntry = 2, JitTryCall = 4,
+	JitTryPost = 8, JitLiveCall = 16, JitPairTail = 32,
+	JitAfterReturn = JitTryPost | JitPairTail,
+};
+typedef struct NvJitProbes NvJitProbes;
+struct NvJitProbes {
+	NvModule *image;
+	uchar *flags;
+};
+extern NvJitProbes nvjitprobes;
+
 void nvloopstart(NvModule*, int);
 void nvloopstop(int);
 /* A negative resume PC returns r[1] to a real caller. */

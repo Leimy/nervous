@@ -1,0 +1,50 @@
+#!/bin/rc
+# Run from limb's project root with a fresh /tmp/nervous subdirectory,
+# the trusted CPU host and the original Forest input path.
+rfork en
+if(! ~ $#* 3)exit usage
+d=$1
+host=$2
+grid=$3
+echo $d | grep -s '^/tmp/nervous/([a-zA-Z0-9_]|-)+$' || exit path
+base=bf0e37a11840e120cf72e1b3f1f119ac7f09628c
+if(! test -d .git/fs/object/$base/tree){
+    git/fs || exit gitfs
+}
+tree=.git/fs/object/$base/tree
+files=(include/^(nvvm.h nvavljit.h) lib/^(sched.c jitarm64.c exec.c loopjit.c) tests/jit/^(grants.c loop.rc loops.nv))
+before=(include/nvavljit.h lib/exec.c lib/loopjit.c)
+p=bench/runs/m42-probes/amd64
+mkdir -p /tmp/nervous && mkdir $d && mkdir $d/stage $d/saved || exit exists
+@{cd $tree && tar cf $d/base.tar cmd lib tools include mkfile tests examples queue man bench/*.nv &&
+    tar cf $d/old.tar $before && sha1sum $before >$d/previous} || exit base
+tar cf $d/overlay.tar $files && sha1sum $files >$d/expected &&
+@{cd $d/stage && tar xf ../base.tar && tar xf ../overlay.tar &&
+    tar cf ../integrated.tar cmd lib tools include mkfile tests examples queue man bench/*.nv} || exit stage
+sed '/^sha1sum /c\
+sha1sum include/^(nvvm.h nvavljit.h) lib/^(sched.c jitarm64.c exec.c loopjit.c) tests/jit/^(grants.c loop.rc loops.nv) >../saved/source && cmp ../saved/source ../expected || exit hash
+' bench/runs/m40-calls/checkall.rc >$d/checkall.rc || exit checks
+cp $p/^(timer.patch build.rc run.rc cli.rc) $d/ &&
+./nervous -L lib -c examples/foggy_forest.nv >$d/forest.nvb &&
+./nervous -L lib -c examples/prime_pool.nv >$d/prime.nvb &&
+cp $grid $d/forest.txt || exit fixtures
+cd $d && sha1sum forest.nvb prime.nvb forest.txt >inputs &&
+tar cf payload.tar checkall.rc integrated.tar old.tar forest.nvb prime.nvb forest.txt expected previous inputs timer.patch build.rc run.rc cli.rc &&
+gzip <payload.tar >payload.gz || exit pack
+cd /tmp || exit cwd
+rcpu -h $host -c 'd='^$d^'
+    if(! ~ $objtype amd64)exit architecture
+    mkdir -p /tmp/nervous && mkdir $d && cd $d && mkdir saved &&
+    cp /mnt/term^$d/payload.gz . && gunzip <payload.gz >payload.tar && tar xf payload.tar &&
+    sha1sum forest.nvb prime.nvb forest.txt >saved/inputs && cmp inputs saved/inputs &&
+    rc checkall.rc && grep checksum jit.log >>saved/checks &&
+    rc build.rc && rc run.rc first 0 1 2 3 4 5 6 7 8 9 &&
+    rc run.rc repeat 9 8 7 6 5 4 3 2 1 0 &&
+    rc cli.rc &&
+    cp saved/* /mnt/term^$d/saved/ || exit remote
+    for(f in saved/*){cmp $f /mnt/term^$d/$f || exit copy}
+    cd /tmp && rm -r $d || exit cleanup' || exit zombie
+cd $d && cmp saved/inputs inputs && cmp saved/source expected && cmp saved/previous previous || exit verify
+rm -r stage base.tar old.tar overlay.tar integrated.tar payload.tar payload.gz &&
+rm forest.txt forest.nvb prime.nvb expected previous inputs checkall.rc timer.patch build.rc run.rc cli.rc || exit cleanup
+echo results in $d/saved

@@ -1,10 +1,12 @@
 # Experimental ARM64 and AMD64 JIT
 
-On ARM64, enable the JIT or run `mk jit-check` only on a kernel containing the upstream segflush rounding fix (9front commit `4caf6c1b` or equivalent). An older kernel can panic during code publication. The opt-in assumes this prerequisite; rebuilding a fixed kernel needs no Nervous change.
+For Apple Silicon, see the [macOS launcher and JIT checks](../../platform/darwin/README.md#arm64-jit). It uses the same ARM64 emitter with a Darwin executable mapping.
+
+On 9front ARM64, enable the JIT or run `mk jit-check` only on a kernel containing the upstream segflush rounding fix (9front commit `4caf6c1b` or equivalent). An older kernel can panic during code publication. The opt-in assumes this prerequisite; rebuilding a fixed kernel needs no Nervous change.
 
 On AMD64 the emitter reserves a 4 KiB page before the code. This keeps
 the entire flush inside the segment even on the older kernel tested on
-zombie. Both backends call segflush before the first invocation.
+zombie. Both 9front backends call segflush before the first invocation.
 
 From the project root on 9front:
 
@@ -191,6 +193,21 @@ pointer crosses a yield. Tracing, forced collection, explicit heap or work
 limits and multiple schedulers bypass this compiler.
 
 [Implementation and measurements](../../milestones/35-arm64-loop-jit.md)
+
+## Skipping exhausted probes
+
+The single-scheduler loop JIT keeps one byte per function beside its
+site table. A failed one-shot compilation retires further checks for
+that path. A temporary guard, GC or budget failure keeps the site
+eligible. A published call chain or paired return has its own bit.
+All flags expire with the loaded module.
+
+The JIT build can keep an ordinary register call in the fast interpreter
+when the whole frame fits, no GC or limit check is pending and neither
+native call nor entry can apply. A return to an ordinary caller stays
+there too. The general executor handles stack growth, root completion
+and possible native continuations. See the [Mac comparison](../../bench/runs/m42-probes/README.md)
+and [grant test](../../tests/jit/grants.c).
 
 ## Direct calls on ARM64
 

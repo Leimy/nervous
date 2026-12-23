@@ -295,3 +295,22 @@ fn arm_fair() {
     n = tally(grid, 0, 0, 128, [], 0);
     receive { 'ran => warm + n; after 0 => exit 'starved }
 }
+
+// Division and remainder keep both loops in the interpreter. The caller
+// also has a non-compilable suffix after the register call.
+fn digit_sum(n, total) {
+    if n <= 0 { total } else { digit_sum(n / 10, total + n % 10) }
+}
+fn checksums(n, total) {
+    if n <= 0 { total } else {
+        sum = digit_sum(n + 123, 0);
+        checksums(n - 1, (total + sum) % 97)
+    }
+}
+fn checksum_probe() { checksums(3, 0) }
+fn checksum_fair() {
+    peer = spawn contender();
+    peer ! self;
+    answer = checksums(4096, 0);
+    receive { 'ran => answer; after 0 => exit 'starved }
+}

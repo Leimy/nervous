@@ -1,0 +1,3 @@
+1078ace15ecfc53a88c86a4159b8334efce950a2	include/nvavljit.h
+89c1709897e8becf1b5fc82a54803b6ca702c632	lib/exec.c
+e59ea8a5ce3854be5969171240887fce6b9b5fb9	lib/loopjit.c

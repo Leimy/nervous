@@ -28,7 +28,7 @@ fn compare {
 			native=0
 			if(~ $mode on && ~ $p 1 && ~ $"* '' '-o 1')native=1
 			want='0 batches, 0 reductions'
-			if(~ $native 1 && ! ~ $entry boxed)
+			if(~ $native 1 && ! ~ $entry boxed checksum_fair)
 				want='[1-9][0-9]* batches, [1-9][0-9]* reductions'
 			grep -s '^stats: loop JIT .*sites, '^$want^'$' $work/$mode.stats || fail activity $entry $mode
 			if(~ $entry main && ~ $native 1)
@@ -62,6 +62,9 @@ fn compare {
 }
 p=1
 compare arithmetic 200010000
+compare checksum_fair 93
+compare checksum_fair 93 -G
+compare checksum_fair 93 -H 100000
 compare multiply 333283335000
 compare scan 15000
 compare fair 15000
@@ -151,6 +154,8 @@ for(mode in 0 1){
 image=$work/sonar.nvb
 nervous_loopjit=1 $work/grants $work/loops.nvb slices done >[2]$work/grants.stats || fail slices
 grep -s '^stats: JIT slices .* [1-9][0-9]* resumed' $work/grants.stats || fail no-resume
+nervous_loopjit=1 $work/grants $work/loops.nvb checksum_probe done >[2]$work/grants.stats || fail retired-probes
+grep -s '^stats: loop JIT 0 sites, 0 batches, 0 reductions' $work/grants.stats || fail checksum-fallback
 for(entry in swap_probe product_probe scan_probe boundary widen bad_index nested nested_fault nested_rows tagged allocate singleton broken_tail bad_field binary_slot wide_probe grid_probe grid_column grid_short choice_probe choice_boxed choice_fault through_call through_tail through_fault grid_arms grid_other grid_truncated){
 	stop=done
 	if(~ $entry bad_index nested_fault broken_tail bad_field grid_short choice_fault through_fault grid_truncated)stop=fault

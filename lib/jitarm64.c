@@ -1,6 +1,9 @@
 #include <u.h>
 #include <libc.h>
 #include "jitcode.h"
+#ifdef NVDARWIN
+#include "../platform/darwin/jitmem.h"
+#endif
 
 /* One word per op. Leaf registers map directly onto X0..X17. */
 static u32int
@@ -70,7 +73,13 @@ nvjitroom(void)
 static void
 releasecode(void)
 {
-	if(live == 0 && arena != nil && segdetach(arena) == 0){
+	if(live != 0 || arena == nil)
+		return;
+#ifdef NVDARWIN
+	if(darwinjitfree(arena, Codebytes) == 0){
+#else
+	if(segdetach(arena) == 0){
+#endif
 		arena = nil;
 		top = navl = 0;
 	}
@@ -99,17 +108,27 @@ nvjitgenerate(JitOp *ops, int n, int kind)
 	}else if(kind != JitLoop || span > nvjitroom())
 		return nil;
 	if(arena == nil){
+#ifdef NVDARWIN
+		text = darwinjitalloc(Codebytes);
+		if(text == nil)
+			return nil;
+#else
 		text = segattach(SG_CEXEC, "memory", nil, Codebytes);
 		if(text == (void*)-1)
 			return nil;
+#endif
 		arena = text;
 	}
 	text = arena+top;
+#ifdef NVDARWIN
+	darwinjitpublish(text, words, size);
+#else
 	memmove(text, words, size);
 	if(segflush(text, size) < 0){
 		releasecode();
 		return nil;
 	}
+#endif
 	top += span;
 	if(kind == JitAvl)
 		navl++;

@@ -1,0 +1,64 @@
+--- cmd/nervous/main.c
++++ cmd/nervous/main.c
+@@ -316,7 +316,15 @@
+ 	int rc, state;
+ 	vlong start;
+ 	uintptr brk0;
+-
++	vlong t0, elapsed;
++	int trial;
++
++	if(!stats || nsched != 1 || gcstress || gcoffload)
++		sysfatal("benchmark requires -s -p 1 and ordinary inline GC");
++	trial = 0;
++again:
++	if(trial && input && seek(0, 0, 0) < 0)
++		sysfatal("rewind: %r");
+ 	start = 0;
+ 	brk0 = 0;
+ 	entry = argv[0];
+@@ -415,19 +423,28 @@
+ 	}
+ 	/* D087: N=1 runs the same loop on this proc alone; -p N forks the rest. */
+ #ifdef NVAVLJIT
+-	nvavlstart(m, nsched);
+-	nvloopstart(m, nsched);
++	if(trial == 0){
++		nvavlstart(m, nsched);
++		nvloopstart(m, nsched);
++	}
+ #endif
+ 	nvmachineprepare(sched);
+ 	machine = sched;
+ 	atnotify(interrupt, 1);
++	t0 = nsec();
+ 	state = nvmachinerun(sched, err, sizeof err);
++	elapsed = nsec() - t0;
+ 	atnotify(interrupt, 0);
+ 	machine = nil;
+ #ifdef NVAVLJIT
+-	nvloopstop(stats);
+-	nvavlstop(stats);
+-#endif
++	if(trial == 4){
++		nvloopstop(stats);
++		nvavlstop(stats);
++	}
++#endif
++	fprint(2, "trial %d %lld %llud %llud %llud %llud %llud\n", trial, elapsed,
++		sched->sched[0]->reductions, sched->sched[0]->dispatches,
++		sched->runtime.nsent, sched->sched[0]->collections, sched->sched[0]->gcfailed);
+ 	if(stats){
+ 		Bflush(bout);
+ 		Bflush(berr);
+@@ -467,6 +484,10 @@
+ 	Bterm(berr);
+ 	nvschedfree(sched);
+ 	free(sched);
++	free(bout);
++	free(berr);
++	if(++trial < 5)
++		goto again;
+ 	nvmodulefree(m);
+ 	exits(nil);
+ }

@@ -1,0 +1,68 @@
+#!/bin/rc
+# $1 is the series name. Each remaining argument is a block number.
+rfork e
+if(! ~ $objtype amd64 || ~ $#* 0 1)exit usage
+out=saved/$1.tsv
+shift
+echo 'case	block	build	trial	answer	ns	reductions	dispatches	sent	gc	sites	batches	native' >$out
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+nervous_direct=1
+nervous_nested=1
+nervous_pairs=1
+nervous_child=0
+fn run {
+    workload=$1
+    answer=$2
+    shift 2
+    for(mode in $order){
+        nervous_avljit=0
+        nervous_loopjit=0
+        if(~ $mode old-on new-on){
+            nervous_avljit=1
+            nervous_loopjit=1
+        }
+        switch($mode){
+        case old-*
+            exe=old.jit
+        case new-*
+            exe=new.jit
+        case stock
+            exe=new/nervous
+        }
+        ./$exe -s -p 1 $* <forest.txt >answer >[2]stats || {tail -10 stats; exit execution}
+        awk -v 'w='^$workload -v 'b='^$block -v 'm='^$mode -v 'a='^$answer '
+            FILENAME=="answer" {if($0!=a)bad=1; n++; next}
+            /^trial / {if($2!=k || $3<=0 || $4<=0 || $8!=0)bad=1
+                       timing[$2]=$3 FS $4 FS $5 FS $6 FS $7; k++}
+            /^stats: loop JIT / {s=$4; t=$6; r=$8; loop++}
+            /^stats: AVL JIT / {if($4 || $6)bad=1; avl++}
+            /^stats: JIT (pairs|direct|child) / {if($4)bad=1}
+            END {
+                want=(m~/on$/ && (w=="one" || w=="two"))
+                if(n!=5 || k!=5 || bad || loop+0!=(m!="stock") || avl+0!=loop+0 ||
+                   (want && (!s || !t || !r)) || (!want && (s || t || r)))exit 1
+                for(i=0;i<5;i++){
+                    line=w FS b FS m FS i FS a FS timing[i] FS (s+0) FS (t+0) FS (r+0)
+                    gsub(/ /,"\t",line)
+                    print line
+                }
+            }
+        ' answer stats >>$out || {echo failed $workload $mode $block; cat answer; tail -18 stats; exit mismatch}
+    }
+}
+for(block in $*){
+    # Five rotations and their reversals balance position and predecessor.
+    order=`{awk -v 'b='^$block 'BEGIN{
+        split("stock old-off old-on new-off new-on",m)
+        split("0 1 4 2 3",s)
+        for(i=1;i<=5;i++)print m[(b+s[b<5?i:6-i])%5+1]
+    }'}
+    if(! ~ $#order 5)exit order
+    run prime250 22044 -X prime.nvb count 2 250000 0
+    run one 327 -I -X forest.nvb main
+    run prime1m 78498 -X prime.nvb count 2 1000000 0
+    run two 1242 -I -X forest.nvb part2
+    echo completed $block
+}

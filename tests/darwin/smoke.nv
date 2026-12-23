@@ -1,0 +1,11 @@
+// M42. No host services beyond the scheduler.
+fn reply(parent) { parent ! 42 }
+fn watch() {
+    ${pid, ref} = spawn_monitor reply(self);
+    receive { 42 => receive { ${'down, ref, pid, 'normal, _} => 42 } }
+}
+fn timer() { receive { 'unexpected => 0; after 1000000 => 42 } }
+fn wait() { receive { 'unexpected => 0 } }
+fn crash() { exit 'intentional }
+fn plus(x, y) { x + y }
+fn float_sum() { 1.5 + 2.25 }

@@ -4,6 +4,8 @@ The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M35 covers the 
 
 ## Last acceptance
 
+- **M42 in progress.** [Build the native macOS runner and ARM64 JIT](platform/darwin/README.md#arm64-jit). Both passed optimized and sanitizer checks. [Two matched runs](bench/runs/m42-jit/README.md) put warm Forest at 0.250 and 4.163 ms. The [follow-up](bench/runs/m42-probes/README.md) reduced prime-count checks from 6,927,433 to 258 on the first task. [Zombie](bench/runs/m42-probes/amd64/README.md) passed the unmodified ordinary and JIT-enabled suites and JIT checks. See the [limb regression caveat](milestones/42-darwin.md#validation) before rerunning the suite.
+
 - **M41 grouped retirement.** [One checkpoint for eight clients](milestones/41-actor-services.md#grouped-retirement) survived a dropped reply and restarts on both hosts. The full limb suite and SSH regression passed. [Two LAN runs](bench/runs/m41-group/README.md) cut median retirement from 91.62 to 15.03 ms and improved throughput in 62 of 64 pairs.
 
 - **M41 persistent RPC channels.** [Explicit channel reuse](docs/actor-services.md#persistent-rpc-channels) passed timeout, duplicate, disconnect and restart checks on limb and zombie. [Paired LAN samples](bench/runs/m41-channels/README.md) at depth eight rose from 349.2 to 695.6 adds/s, with busy retries down from 49 to zero. Use the original session API for older peers.
@@ -74,7 +76,7 @@ For the full ordinary suite run `mk tests && rc tests/run.rc`. For a runtime cha
 
 The RPC counter checkpoints on every retirement. Measure that cost before choosing a larger bounded window for batching. Client numbers are assigned by agreement among trusted peers.
 
-Refresh the Erlang comparison with matching cold and warm timing boundaries. The JIT remains single-scheduler. Any multicore design needs to address publication, actor migration and code lifetime. [M39 scope](milestones/39-native-path-selection.md)
+The [first and warm Mac tasks](bench/runs/m42-jit/README.md) exclude VM launch and module loading. The JIT remains single-scheduler. Any multicore design needs to address publication, actor migration and code lifetime. [M39 scope](milestones/39-native-path-selection.md)
 
 Investigate the [small AMD64 fallback regressions](bench/runs/m39-integrated/README.md#amd64-fallback). The timed builds performed zero direct calls, so isolate shared executor and code layout costs. Also investigate the [M37](milestones/37-native-function-calls.md) AMD64 cold slowdown of roughly 1% on Forest and 0.6% on mixed spans. Consider limiting repeated speculation on long helpers before widening eligibility.
 

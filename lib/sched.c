@@ -215,6 +215,7 @@ hostdemonitor(NvExec *e, NvTerm ref, char *err, int nerr)
 enum { DevInput, DevOutput, DevFiles, DevHandle, DevDuplex, DevPorts, DevPort, DevEvent };
 enum { IoRead, IoWrite, IoOpen, IoClose, IoCreate, IoPacket, IoEvent, IoRewind };
 
+#ifndef NVDARWIN
 /* A write to a closed Plan 9 pipe also posts this note to the writer.
  * Let the syscall return its error so the scheduler can publish it. */
 static void
@@ -303,6 +304,17 @@ bad:
 	snprint(err,nerr,"io_error");
 	return -1;
 }
+
+#else
+static int
+starthelper(NvScheduler *s, NvDevice *dev, int exclude, int exclude2, char *err, int nerr)
+{
+	if(dev->kind == DevInput && dev->op == IoRead)
+		return 0;
+	snprint(err, nerr, "unsupported device");
+	return -1;
+}
+#endif
 
 static void
 stophelper(NvDevice *dev)
@@ -797,7 +809,14 @@ devicerequest(NvScheduler *s, NvDevice *dev, NvExec *e, NvTerm msg, char *err, i
 		memmove(dev->bytes,nvbinbytes(v[3]),count);
 	if(op==IoOpen || op==IoCreate)
 		dev->bytes[count] = 0;
+#ifdef NVDARWIN
+	/* M42 accepts regular files only. Publish on the next step through
+	 * the normal reserved-reply path. No asynchronous I/O on this port. */
+	dev->transferred = read(dev->fd,dev->bytes,dev->count);
+	aswapl(&dev->ready,1);
+#else
 	semrelease(&dev->requestsem,1);
+#endif
 	return 0;
 fail:
 	if(op==IoOpen || op==IoCreate)
@@ -2135,6 +2154,7 @@ nvschedstepkeep(NvScheduler *s, NvTerm pid, char *err, int nerr)
 	return step(s, s->sched[0], pid, 0, err, nerr);
 }
 
+#ifndef NVDARWIN
 /* Dedicated R4 regression object only; production has no probe calls. */
 #ifdef NVSTOPTEST
 extern void nvstoptestpublish(int, int);
@@ -2506,3 +2526,4 @@ nvmachinerun(NvScheduler *s, char *err, int nerr)
 		return NvSchedError;
 	}
 }
+#endif /* !NVDARWIN */

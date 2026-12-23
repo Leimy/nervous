@@ -75,6 +75,7 @@ static void freepairs(int);
 static void initpairs(void);
 static uvlong pairtail(NvExec*, NvFunc*, NvTerm*, int, uvlong, int*);
 static NvModule *module;
+NvJitProbes nvjitprobes;
 static LoopSite *sites, *posts;
 static uvlong entries, returned, continued, tails, handoffs, rematches;
 static CallSite *calls;
@@ -108,7 +109,8 @@ nvloopstart(NvModule *m, int schedulers)
 		return;
 	flag = getenv("nervous_loopjit");
 	if(flag != nil && strcmp(flag, "1") == 0){
-		sites = mallocz(m->nfunc * sizeof *sites, 1);
+		/* Keep probe state with the sites, outside the immutable module. */
+		sites = mallocz(m->nfunc * (sizeof *sites + 1), 1);
 		if(sites != nil){
 			module = m;
 			direct = nvjitcanlink() && enabled("nervous_direct");
@@ -124,6 +126,10 @@ nvloopstart(NvModule *m, int schedulers)
 			calls = mallocz(m->nfunc * sizeof *calls, 1);
 			if(direct && calls && enabled("nervous_pairs"))
 				initpairs();
+			nvjitprobes.flags = (uchar*)(sites+m->nfunc);
+			memset(nvjitprobes.flags, JitTryLoop | JitTryEntry |
+				(calls ? JitTryCall : 0) | (posts ? JitTryPost : 0), m->nfunc);
+			nvjitprobes.image = m;
 		}
 	}
 	free(flag);
@@ -134,6 +140,8 @@ nvloopstop(int stats)
 {
 	int i;
 
+	nvjitprobes.image = nil;
+	nvjitprobes.flags = nil;
 	freepairs(stats);
 	if(stats && sites != nil)
 		fprint(2, "stats: JIT direct %llud completed, %llud grid, %llud retries\n",
@@ -2145,8 +2153,10 @@ nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resum
 		return 0;
 	site = &sites[f-module->func];
 	if(site->text == nil){
-		if(site->hits >= Hot || ++site->hits < Hot || !trycompile())
+		if(site->hits >= Hot || ++site->hits < Hot)
 			return 0;
+		if(!trycompile())
+			goto rejected;
 		site->pc = in->a;
 		site->keep = in->b;
 		for(i = 1; i <= site->keep; i++)
@@ -2159,7 +2169,7 @@ nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resum
 				site->tagged = 1;
 		compile(site, f, nil);
 		if(site->text == nil)
-			return 0;
+			goto rejected;
 	}
 	cost = execute(site, e, f, in, r, budget, resume, e->nframe > 1);
 	if(retry && cost)
@@ -2169,6 +2179,12 @@ nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resum
 	if(entering == 2 && cost)
 		tails++;
 	return cost;
+
+rejected:
+	/* Hot has already consumed the only attempt. Never remember a
+	 * temporary budget, GC, trace or operand guard failure here. */
+	nvjitprobes.flags[f-module->func] &= ~(JitTryLoop | JitTryEntry);
+	return 0;
 }
 
 /* A verified register call starts just beyond the unpack prologue.
@@ -2193,8 +2209,10 @@ nvloopentry(NvExec *e, NvFunc *f, int arity)
 			}
 		}
 	}
-	if(site->entry < 0)
+	if(site->entry < 0){
+		nvjitprobes.flags[f-module->func] &= ~JitTryEntry;
 		return nil;
+	}
 	in = f->insn+site->entry-1;
 	if(in->b != arity || nvloopready(e, f, in))
 		return nil;
@@ -2257,7 +2275,11 @@ nvloopafter(NvExec *e, NvFunc *f, NvTerm *r, int pc, int dst, uvlong budget, int
 		return cost;
 	site = &posts[f-module->func];
 	if(!site->post){
-		if(site->hits >= Hot || ++site->hits < Hot || !trycompile())
+		if(site->hits >= Hot || ++site->hits < Hot)
+			return 0;
+		/* A pair can still publish independently of this suffix. */
+		nvjitprobes.flags[f-module->func] &= ~JitTryPost;
+		if(!trycompile())
 			return 0;
 		site->post = pc;
 		for(i = pc; i < f->ninsn && i-pc < 64; i++){
@@ -2268,6 +2290,8 @@ nvloopafter(NvExec *e, NvFunc *f, NvTerm *r, int pc, int dst, uvlong budget, int
 				site->keep = in->b;
 				site->tagged = 1;
 				compile(site, f, nil);
+				if(site->text)
+					nvjitprobes.flags[f-module->func] |= JitTryPost;
 				break;
 			}
 		}
@@ -2406,11 +2430,13 @@ nvloopcall(NvExec *e, NvInsn *in, NvTerm *args, uvlong budget, NvJitCall *state)
 	if(site->text == nil){
 		if(site->hits >= Hot || ++site->hits < Hot)
 			return 0;
-		if(keepdirect(chain, sites+fn, arity) || !trycompile())
+		if(!keepdirect(chain, sites+fn, arity) && trycompile())
+			compilecall(chain, fn, arity);
+		if(site->text == nil){
+			nvjitprobes.flags[fn] &= ~JitTryCall;
 			return 0;
-		compilecall(chain, fn, arity);
-		if(site->text == nil)
-			return 0;
+		}
+		nvjitprobes.flags[fn] |= JitLiveCall;
 	}
 	if(arity != site->keep || e->nframe+chain->depth-live > e->maxframe ||
 	   (live ? e->fp : e->sp)+chain->words > e->nstack)
@@ -2611,8 +2637,10 @@ compilepair(Pair *p, NvFunc *f)
 	emit(c, Jload, 19, 19, Base);
 	emit(c, Jret, 0, 0, 0);
 	p->text = nvjitgenerate(c->code, c->n, JitLoop);
-	if(p->text)
+	if(p->text){
+		nvjitprobes.flags[f-module->func] |= JitPairTail;
 		published++;
+	}
 	free(c);
 }
 

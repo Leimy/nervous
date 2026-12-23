@@ -1,0 +1,34 @@
+#!/bin/rc
+# From the root, pass a fresh scratch directory, the saved cases and Forest input.
+rfork e
+if(! ~ $#* 3) exit usage
+work=$1
+cases=$2
+grid=$3
+mkdir $work || exit work
+nervous_gcstress=0
+nervous_gcoffload=0
+fn sample {
+    name=$1
+    answer=$2
+    shift 2
+    ./nervous -s -p 1 $* <$grid >$work/out >[2]$work/stats || exit $name
+    ~ `{cat $work/out} $answer || exit wrong-answer
+    awk -v 'b='^$i -v 'n='^$name -v 'a='^$answer '
+        $2=="wall" {t=$3; sub(/s$/, "", t)}
+        $2=="dispatches" {r=$5}
+        $2=="messages" {s=$3}
+        END {if (!t || !r) exit 1; printf "%s\t%d\t%d\t%s\t%d\t%d\n", n,b,a,t,r,s}
+    ' $work/stats || exit stats
+}
+echo 'case	trial	answer	seconds	reductions	sent'
+for(i in 0 1 2 3 4 5 6 7 8){
+    sample arith7 14000000 -X $cases/arithmetic.nvb main 1 7000000
+    sample arith70 140000000 -X $cases/arithmetic.nvb main 1 70000000
+    sample prime250 22044 -X $cases/prime.nvb count 2 250000 0
+    sample prime1m 78498 -X $cases/prime.nvb count 2 1000000 0
+    sample one 327 -I -X $cases/forest.nvb main
+    sample two 1242 -I -X $cases/forest.nvb part2
+    sample ring 400000 -X $cases/ring.nvb main 10 40000
+    sample rings 400000 -X $cases/rings.nvb run
+}

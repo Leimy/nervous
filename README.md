@@ -16,7 +16,9 @@ Build your first [stateful actor service](docs/actor-services.md) with calls, ca
 
 For compute-heavy list traversals, the optional native build precompiles eligible loops in selected modules. [Build and run native loops](tools/native/README.md)
 
-The [experimental JIT](tools/jit/README.md) supports ARM64 and AMD64. Check the ARM64 kernel prerequisite before running it or its tests.
+The [experimental JIT](tools/jit/README.md) supports ARM64 and AMD64. On 9front, check the ARM64 kernel prerequisite before running it or its tests.
+
+On Apple Silicon, the experimental [macOS runner](platform/darwin/README.md) executes saved bytecode on a single scheduler with an [optional JIT](platform/darwin/README.md#arm64-jit). [Comparison with Erlang](bench/runs/m42-jit/README.md)
 
 ## Find your way
 

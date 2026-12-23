@@ -1,0 +1,16 @@
+#!/bin/rc
+# Run in the fresh CPU-host scratch directory, after unpacking payload.tar.
+rfork e
+if(! ~ $objtype amd64)exit architecture
+for(build in old new){
+    mkdir $build && cd $build && tar xf ../integrated.tar || exit unpack
+    if(~ $build old){
+        tar xf ../old.tar &&
+        sha1sum include/nvavljit.h lib/exec.c lib/loopjit.c >../saved/previous &&
+        cmp ../saved/previous ../previous || exit baseline
+    }
+    patch -p 0 <../timer.patch || exit patch
+    mk jit >../$build.log >[2=1] || {tail -10 ../$build.log; exit build}
+    cp nervous-jit ../$build.jit || exit save
+    cd .. || exit root
+}

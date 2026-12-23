@@ -14,8 +14,8 @@
  *   ..11  PID: generation<<(2+NvPidslotbits) | slot<<2 | 3. The split is
  *         an implementation constant (D061); NvLimits.maxprocess may not
  *         exceed NvMaxslot+1, and D041's slot retirement keys off
- *         NvMaxgeneration, which equals ~0UL exactly because generation
- *         is a 32-bit ulong.
+ *         NvMaxgeneration. The generation payload stays 32 bits even
+ *         when the host ulong is wider.
  *
  * A boxed header is NvHdr(kind, n): kind in the low 3 bits, one reserved
  * bit (the stage-3 collector's forwarding mark), body length in words
@@ -91,7 +91,7 @@ enum {
 #define NvMinsmall (-(1LL<<61))
 #define NvMaxsmall ((1LL<<61)-1)
 #define NvMaxslot ((1UL<<NvPidslotbits)-1)
-#define NvMaxgeneration (~0UL)
+#define NvMaxgeneration ((ulong)((1ULL<<NvPidgenbits)-1))
 
 /* Boxed header kinds. 0 is deliberately unused so a zero word is never a header. */
 enum {

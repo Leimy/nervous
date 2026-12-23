@@ -6,6 +6,7 @@
 #include "../include/nvexec.h"
 #ifdef NVAVLJIT
 #include "../include/nvavljit.h"
+#define Probe(e, idx, bits) ((e)->module == nvjitprobes.image && (nvjitprobes.flags[idx] & (bits)))
 #endif
 #ifdef NVNATIVE
 #include "../include/nvnative.h"
@@ -897,6 +898,20 @@ countedrun(NvFunc *f, NvTerm *r, uvlong budget)
 }
 
 #ifdef NVAVLJIT
+/* Only for non-root returns. The caller may have moved since entry. */
+static int
+popresult(NvExec *e, ulong caller, NvTerm value)
+{
+	int dst;
+
+	dst = e->stack[e->fp+NvFramedst];
+	e->stack[caller+NvFramehdr+dst] = value;
+	e->sp = e->fp;
+	e->fp = caller;
+	e->nframe--;
+	return dst;
+}
+
 /* Use the real caller frame. It may have moved since the call, and
  * the current callee may have replaced itself with a tail call. */
 static uvlong
@@ -923,11 +938,7 @@ loopstep(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resume
 	used = nvlooprun(e, f, in, r, budget, resume, entering);
 	if(*resume < 0){
 		caller = e->stack[e->fp+NvFramecaller];
-		dst = e->stack[e->fp+NvFramedst];
-		e->stack[caller+NvFramehdr+dst] = r[1];
-		e->sp = e->fp;
-		e->fp = caller;
-		e->nframe--;
+		dst = popresult(e, caller, r[1]);
 		used += afterreturn(e, dst, budget-used);
 	}
 	return used;
@@ -937,9 +948,10 @@ loopstep(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resume
 /*
  * At a backedge, execute nonallocating instructions in this frame
  * with one local PC. Stop before the first instruction needing the general
- * executor. An optional compiled backedge can allocate or pop a frame,
- * in which case a pop ends this dispatch immediately. Every completed
- * instruction still consumes its ordinary reduction.
+ * executor. The JIT build can follow non-growing register calls and
+ * plain returns. A compiled backedge can allocate or pop a frame,
+ * ending this dispatch on a pop.
+ * Every completed instruction still consumes its ordinary reduction.
  */
 static uvlong
 smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
@@ -951,9 +963,12 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 	vlong a, b, v;
 	int j;
 
+	used = 0;
+#ifdef NVAVLJIT
+reenter:
+#endif
 	in = f->insn + curpc(e);
 	header = e->countedloops && f->loop.cost ? f->insn+f->loop.pc : nil;
-	used = 0;
 	if(in == header){
 	batch:
 		if(used == budget)
@@ -966,6 +981,52 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 	for(; used < budget; used++){
 		switch(in->op){
 #ifdef NVAVLJIT
+		case Ocallregs:
+			{
+				int fn;
+				ulong caller;
+
+				/* Only the zero-charge case of prepare: the whole frame
+				 * fits, there is no heap pressure and no retry or limit
+				 * to handle. Fall through to general dispatch otherwise.
+				 * A verified callregs target has an exact unpack prologue. */
+				fn = e->module->konst[in->b].call.index;
+				if(!e->countedloops || fn < 0 || Probe(e, fn, JitTryCall | JitTryEntry) ||
+				   e->gcstress || e->gcretry || e->heap.maxwords ||
+				   e->nframe >= e->maxframe || !e->heap.cur ||
+				   e->heap.words > e->heap.cur->cap ||
+				   NvFramehdr+e->module->func[fn].nreg > e->nstack-e->sp)
+					goto done;
+				caller = e->fp;
+				if(pushframe(e, fn, NvNil, caller, in->a) < 0)
+					goto done;
+				e->stack[caller+NvFramepc] = in-f->insn+1;
+				e->nframe++;
+				/* No growth, so the caller's register window is still valid. */
+				memmove(curregs(e)+1, r+in->c, in->d*sizeof(NvTerm));
+				setpc(e, in->d+1);
+				used++;
+				f = curfunc(e);
+				r = curregs(e);
+				goto reenter;
+			}
+		case Oreturn:
+			{
+				ulong caller;
+
+				/* A plain return cannot allocate. Keep root completion
+				 * and any possible native continuation in run(). */
+				caller = e->stack[e->fp+NvFramecaller];
+				if(caller == NvNoframe || Probe(e, e->stack[caller+NvFramefunc], JitAfterReturn))
+					goto done;
+				popresult(e, caller, r[in->a]);
+				used++;
+				if(used == budget)
+					return used; /* caller PC was saved by the call */
+				f = curfunc(e);
+				r = curregs(e);
+				goto reenter;
+			}
 		case Otestint:
 			if((r[in->a]&NvTagmask) != NvTagint)
 				goto done;
@@ -1109,14 +1170,14 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 			continue;
 		case Orecur:
 #ifdef NVAVLJIT
-			if(nvloopready(e, f, in))
+			if(Probe(e, f-e->module->func, JitLiveCall) && nvloopready(e, f, in))
 				goto done;
 #endif
 			r[0] = NvNil;
 			for(j = 1+in->b; j < f->nreg; j++)
 				r[j] = NvNil;
 #ifdef NVAVLJIT
-			{
+			if(Probe(e, f-e->module->func, JitTryLoop)){
 				int resume;
 
 				used += loopstep(e, f, in, r, budget-used-1, &resume, 0);
@@ -1128,10 +1189,9 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 					return used+1;
 				}
 				in = f->insn + resume;
-			}
-#else
-			in = f->insn + in->a;
+			}else
 #endif
+				in = f->insn + in->a;
 			/* Frame entry can reach a verified loop from its preheader. */
 			if(in == header){
 				used++; /* charge recur before offering the remaining quantum */
@@ -1172,10 +1232,7 @@ compiledcall(NvExec *e, NvInsn *in, NvTerm *r, ulong pc, uvlong budget)
 	if(depth == 0){
 		if(live){
 			caller = e->stack[e->fp+NvFramecaller];
-			e->stack[caller+NvFramehdr+e->stack[e->fp+NvFramedst]] = state.r[0][1];
-			e->sp = e->fp;
-			e->fp = caller;
-			e->nframe--;
+			popresult(e, caller, state.r[0][1]);
 		}else
 			r[in->a] = state.r[0][1];
 		return charge;
@@ -1318,7 +1375,7 @@ run(NvExec *e, uvlong quantum, uvlong used)
 			goto called;
 		case Ocallregs:
 #ifdef NVAVLJIT
-			{
+			if(Probe(e, e->module->konst[insn->b].call.index, JitTryCall)){
 				uvlong charge;
 
 				charge = compiledcall(e, insn, regs, pc, quantum-used);
@@ -1348,7 +1405,8 @@ run(NvExec *e, uvlong quantum, uvlong used)
 				int resume;
 				uvlong charge;
 
-				entry = nvloopentry(e, curfunc(e), insn->d);
+				entry = Probe(e, e->stack[e->fp+NvFramefunc], JitTryEntry) ?
+					nvloopentry(e, curfunc(e), insn->d) : nil;
 				if(entry != nil && used < quantum){
 					charge = loopstep(e, curfunc(e), entry, curregs(e), quantum-used, &resume, 1);
 					if(resume >= 0)
@@ -1369,7 +1427,7 @@ run(NvExec *e, uvlong quantum, uvlong used)
 				regs[j] = NvNil;
 			setpc(e, insn->a);
 #ifdef NVAVLJIT
-			{
+			if(Probe(e, func-e->module->func, JitTryLoop | JitLiveCall)){
 				uvlong charge;
 				int resume;
 
@@ -1463,7 +1521,7 @@ run(NvExec *e, uvlong quantum, uvlong used)
 			e->fp = callerfp;
 			e->nframe--;
 #ifdef NVAVLJIT
-			{
+			if(Probe(e, e->stack[callerfp+NvFramefunc], JitAfterReturn)){
 				uvlong charge;
 
 				charge = afterreturn(e, dstreg, quantum-used);

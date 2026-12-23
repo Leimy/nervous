@@ -2,7 +2,9 @@
 
 ## Current position
 
-[M41 actor services](milestones/41-actor-services.md) is in progress. Local calls and [one-for-one supervision](docs/supervision.md) passed on limb. [Authenticated named-node RPC](milestones/41-actor-services.md#authenticated-named-node-rpc) passed between limb and zombie. The [durable counter](milestones/41-actor-services.md#durable-counter-recovery) recovered a committed update across a dropped reply and restarts of both client and backend. [Receipt retirement](milestones/41-actor-services.md#receipt-retirement) bounded both logs and prevented replay after another restart. [Batched retirement](milestones/41-actor-services.md#batched-retirement) keeps one unresolved intent and bounds the number of live receipts. [Retire eight clients together](docs/actor-services.md#grouped-retirement), [reuse RPC channels](docs/actor-services.md#persistent-rpc-channels), [pipeline independent writes](bench/runs/m41-pipeline/README.md), [keep the outbox open](docs/actor-services.md#keeping-the-outbox-open), [write a server](docs/actor-services.md) and [run the meter](examples/meter.nv).
+[M42 native macOS runner](milestones/42-darwin.md) is in progress. The [interpreter](bench/runs/m42-darwin/README.md) and [opt-in ARM64 JIT](bench/runs/m42-jit/README.md) run saved bytecode on one scheduler and passed optimized and sanitizer checks. The [prime-count follow-up](bench/runs/m42-probes/README.md) avoids repeated checks for rejected sites. [AMD64 verification](bench/runs/m42-probes/amd64/README.md) covers the suites, prime-count and both Forest parts.
+
+[M41 actor services](milestones/41-actor-services.md) is complete. Local calls and [one-for-one supervision](docs/supervision.md) passed on limb. [Authenticated named-node RPC](milestones/41-actor-services.md#authenticated-named-node-rpc) passed between limb and zombie. The [durable counter](milestones/41-actor-services.md#durable-counter-recovery) recovered a committed update across a dropped reply and restarts of both client and backend. [Receipt retirement](milestones/41-actor-services.md#receipt-retirement) bounded both logs and prevented replay after another restart. [Batched retirement](milestones/41-actor-services.md#batched-retirement) keeps one unresolved intent and bounds the number of live receipts. [Retire eight clients together](docs/actor-services.md#grouped-retirement), [reuse RPC channels](docs/actor-services.md#persistent-rpc-channels), [pipeline independent writes](bench/runs/m41-pipeline/README.md), [keep the outbox open](docs/actor-services.md#keeping-the-outbox-open), [write a server](docs/actor-services.md) and [run the meter](examples/meter.nv).
 
 [M40 paired register calls](milestones/40-five-reports.md) is complete on limb and zombie. The opt-in ARM64 JIT can run two eligible calls and the moves between them in one block. [Five reports and mixed services](bench/runs/m40-calls/README.md)
 
@@ -75,7 +77,8 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 | 38 Native execution | complete | M37 | [Collector, shared arenas and resumable calls](milestones/38-native-execution.md) |
 | 39 Native path selection | complete | M38 | [Byte admission, per-actor selection and two-host validation](milestones/39-native-path-selection.md) |
 | 40 Paired register calls | complete | M39 | [Profile, implementation and acceptance](milestones/40-five-reports.md) |
-| 41 Actor services | in progress | M40 | [Local calls, supervision, named-node RPC and durable retries](milestones/41-actor-services.md) |
+| 41 Actor services | complete | M40 | [Local calls, supervision, named-node RPC and durable retries](milestones/41-actor-services.md) |
+| 42 Native macOS runner | in progress | M41 | [Build, validation and limits](milestones/42-darwin.md) |
 
 ## Task ledger
 

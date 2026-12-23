@@ -1,5 +1,11 @@
 # Benchmarks
 
+[Skipping exhausted JIT checks](runs/m42-probes/README.md) measures prime-count, both Forest parts, arithmetic and rings with the same saved images.
+
+[Apple Silicon JIT](runs/m42-jit/README.md) compares the stock interpreter, the JIT binary with compilation off and on, and Erlang at one scheduler.
+
+[Native Mac interpreter](runs/m42-darwin/README.md) compares saved bytecode on macOS and 9front with native Erlang on the same Mac.
+
 [Grouped retirement](runs/m41-group/README.md) compares one server checkpoint with eight on the same persistent channels.
 
 [Persistent RPC channels](runs/m41-channels/README.md) compare fresh and reusable routes at four pipeline depths over one authenticated connection.

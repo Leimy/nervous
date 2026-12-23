@@ -1,0 +1,41 @@
+#!/bin/rc
+# Sanity check with normal CLI binaries and single invocations.
+rfork e
+if(! ~ $objtype amd64)exit architecture
+mkdir before && @{cd before && tar xf ../integrated.tar && tar xf ../old.tar &&
+    mk jit >../before.log >[2=1]} || exit rebuild
+nervous_loopjit=1
+nervous_avljit=1
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+echo 'case	pair	build	answer	seconds	reductions	sites	attempts' >saved/cli.tsv
+fn check {
+    name=$1
+    answer=$2
+    shift 2
+    for(build in $order){
+        exe=tree/nervous-jit
+        if(~ $build old)exe=before/nervous-jit
+        ./$exe -p 1 -s $* <forest.txt >answer >[2]stats || exit run
+        awk -v 'w='^$name -v 'p='^$pair -v 'm='^$build -v 'a='^$answer '
+            BEGIN {OFS="\t"}
+            FILENAME=="answer" {if($0!=a)bad=1; n++; next}
+            /^stats: wall / {time=$3; sub(/s$/, "", time)}
+            /^stats: dispatches / {reds=$5}
+            /^stats: JIT admission / {tries=$4}
+            /^stats: loop JIT / {sites=$4}
+            END {
+                if(n!=1 || bad || !time || !tries || sites!=(w=="prime1m"?0:5))exit 1
+                print w,p,m,a,time,reds,sites,tries
+            }
+        ' answer stats >>saved/cli.tsv || {cat answer stats; exit check}
+    }
+}
+for(pair in 1 2 3 4 5 6 7 8 9 10){
+    order=(old new)
+    if(~ $pair 2 4 6 8 10)order=(new old)
+    check prime1m 78498 -X prime.nvb count 2 1000000 0
+    check one 327 -I -X forest.nvb main
+    check two 1242 -I -X forest.nvb part2
+}

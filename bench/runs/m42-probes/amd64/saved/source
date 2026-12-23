@@ -1,0 +1,9 @@
+205c826fa5516e221142b955c2922d0295075f6a	include/nvvm.h
+8eecbc04cd12c38f84b33e418b5dbb58dd431cec	include/nvavljit.h
+46ce55b61e39d721b890bf74ae6712233bad7db0	lib/sched.c
+d140058cd5a2cdab79198db785a54470a8c81693	lib/jitarm64.c
+600ff3d6c7762bbfdc1798e5786c148d06196c06	lib/exec.c
+55313d611fec3cf47afb34f619c55878a56863aa	lib/loopjit.c
+d8ac9a3af53ab33e27765b2d49a6b3a8dfe8d780	tests/jit/grants.c
+2f392b12117d2fa936b523fb8f242596996aafc3	tests/jit/loop.rc
+bb1f355a34103e59967da53e8023fd3e5427f55f	tests/jit/loops.nv

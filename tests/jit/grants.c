@@ -226,6 +226,8 @@ main(int argc, char **argv)
 			if((through || build) && (a.heap.words!=b.heap.words || a.heap.cur->top!=b.heap.cur->top))
 				sysfatal("heap cursor mismatch at grant %d", q);
 			collect=s==NvYield && b.nframe>=4 && q==63;
+			if(s==NvYield && q==7 && strcmp(argv[2],"checksum_probe")==0)
+				collect=1;
 			if(s==NvYield && b.nframe>=3 && q==17 && strcmp(argv[2],"nested_rows")==0)
 				collect=1;
 			if(s==NvYield && q==127 && (grid || wide))
@@ -275,6 +277,16 @@ main(int argc, char **argv)
 		sysfatal("missing collection in caller or callee");
 	if((structured || grid || wide) && !collections)
 		sysfatal("no collection with tagged roots");
+	if(strcmp(argv[2],"checksum_probe")==0){
+		int leaf, parent;
+
+		leaf = nvfuncindex(m, "digit_sum");
+		parent = nvfuncindex(m, "checksums");
+		if(!collections || nvjitprobes.image != m || leaf < 0 || parent < 0 ||
+		   (nvjitprobes.flags[leaf] & (JitTryCall|JitTryEntry|JitTryLoop|JitLiveCall)) ||
+		   (nvjitprobes.flags[parent] & (JitTryLoop|JitAfterReturn)))
+			sysfatal("rejected call, loop or return still probing");
+	}
 	if(collections)
 		print("ok - %llud collections in %s\n",collections,argv[2]);
 	nvloopstop(1);

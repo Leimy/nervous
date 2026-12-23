@@ -1,0 +1,74 @@
+case block engine sites batches native_reductions avl_sites descents
+arith7 0 jit 0 0 0 0 0
+arith7 0 off 0 0 0 0 0
+arith7 1 jit 0 0 0 0 0
+arith7 1 off 0 0 0 0 0
+arith7 2 jit 0 0 0 0 0
+arith7 2 off 0 0 0 0 0
+arith7 3 jit 0 0 0 0 0
+arith7 3 off 0 0 0 0 0
+arith70 0 jit 0 0 0 0 0
+arith70 0 off 0 0 0 0 0
+arith70 1 jit 0 0 0 0 0
+arith70 1 off 0 0 0 0 0
+arith70 2 jit 0 0 0 0 0
+arith70 2 off 0 0 0 0 0
+arith70 3 jit 0 0 0 0 0
+arith70 3 off 0 0 0 0 0
+one 0 jit 5 10960 8655814 0 0
+one 0 off 0 0 0 0 0
+one 1 jit 5 10960 8655814 0 0
+one 1 off 0 0 0 0 0
+one 2 jit 5 10960 8655814 0 0
+one 2 off 0 0 0 0 0
+one 3 jit 5 10960 8655814 0 0
+one 3 off 0 0 0 0 0
+prime1m 0 jit 0 0 0 0 0
+prime1m 0 off 0 0 0 0 0
+prime1m 1 jit 0 0 0 0 0
+prime1m 1 off 0 0 0 0 0
+prime1m 2 jit 0 0 0 0 0
+prime1m 2 off 0 0 0 0 0
+prime1m 3 jit 0 0 0 0 0
+prime1m 3 off 0 0 0 0 0
+prime250 0 jit 0 0 0 0 0
+prime250 0 off 0 0 0 0 0
+prime250 1 jit 0 0 0 0 0
+prime250 1 off 0 0 0 0 0
+prime250 2 jit 0 0 0 0 0
+prime250 2 off 0 0 0 0 0
+prime250 3 jit 0 0 0 0 0
+prime250 3 off 0 0 0 0 0
+ring 0 jit 0 0 0 0 0
+ring 0 off 0 0 0 0 0
+ring 1 jit 0 0 0 0 0
+ring 1 off 0 0 0 0 0
+ring 2 jit 0 0 0 0 0
+ring 2 off 0 0 0 0 0
+ring 3 jit 0 0 0 0 0
+ring 3 off 0 0 0 0 0
+rings 0 jit 0 0 0 0 0
+rings 0 off 0 0 0 0 0
+rings 1 jit 0 0 0 0 0
+rings 1 off 0 0 0 0 0
+rings 2 jit 0 0 0 0 0
+rings 2 off 0 0 0 0 0
+rings 3 jit 0 0 0 0 0
+rings 3 off 0 0 0 0 0
+two 0 jit 5 193674 169421446 0 0
+two 0 off 0 0 0 0 0
+two 1 jit 5 193674 169421446 0 0
+two 1 off 0 0 0 0 0
+two 2 jit 5 193674 169421446 0 0
+two 2 off 0 0 0 0 0
+two 3 jit 5 193674 169421446 0 0
+two 3 off 0 0 0 0 0
+case darwin off jit otp last_nervous/otp
+arith7        4.894    5.005    5.157   16.070  0.32x
+arith70      48.541   49.520   50.794  162.140  0.31x
+prime250     16.511   19.320   21.718   29.442  0.74x
+prime1m      81.999   94.273  105.065  212.669  0.49x
+one           5.378    5.269    0.253    0.363  0.70x
+two          62.451   64.983    4.158    6.210  0.67x
+ring         53.510   54.077   54.272  310.154  0.17x
+rings        53.715   54.765   55.084  312.136  0.18x
