@@ -82,6 +82,12 @@ funcname(char *s)
 	char *dot;
 	int ok;
 
+	/* Lifted functions use a namespace outside source identifiers. */
+	if(strncmp(s, "$lambda", 7) == 0 && s[7] != 0){
+		for(s += 7; *s; s++)
+			if(*s < '0' || *s > '9') return 0;
+		return 1;
+	}
 	dot = strchr(s,'.');
 	if(dot==nil) return ident(s);
 	*dot = 0;
@@ -208,14 +214,14 @@ noperand(int op)
 	case Oguardlt: case Oguardle: case Oguardgt: case Oguardge:
 	case Oguardeq: case Oguardne:
 	case Otestlt: case Otestle: case Otestgt: case Otestge:
-	case Oeqpair: case Ocons: case Otestlist: case Olistget:
+	case Otailapply: case Otermcmp: case Oeqpair: case Ocons: case Otestlist: case Olistget:
 	case Otuple: case Ocall: case Otestatom: case Otestint: case Otestfloat:
 	case Otesteq: case Otestarity: case Ogetelem:
 	case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
 	case Osend: case Ospawn: case Ospawnmonitor: case Oistype:
 	case Obinappend: case Obinintget: case Obinbinget: return 3;
-	case Obinbyteat: case Ocallregs: case Obinappint: case Obinappbin: return 4;
+	case Oclosure: case Oapply: case Obinbyteat: case Ocallregs: case Obinappint: case Obinappbin: return 4;
 	}
 	return -1;
 }

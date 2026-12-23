@@ -13,6 +13,8 @@ save bench/runs/independent-rings/manyrings.nv rings
 save examples/ring.nv ring
 cp bench/runs/independent-rings/manyrings.erl $out || exit reference
 save tests/darwin/smoke.nv smoke
+save tests/process/collections.nv collections
+save tests/process/functions.nv functions
 for(f in loops lookup child boxed selector)
     save tests/jit/$f.nv $f
 cat tests/jit/lookup.nv >$out/pressure.nv &&

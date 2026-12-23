@@ -1,0 +1,197 @@
+import lists;
+import maps;
+import sets;
+
+// Each element is strictly below all remaining elements.
+fn before(_, []) { 'ok }
+fn before(x, [y | ys]) {
+    -1 = term_compare(x, y);
+    1 = term_compare(y, x);
+    'false = x == y;
+    before(x, ys)
+}
+fn ordered([]) { 'ok }
+fn ordered([x | xs]) {
+    0 = term_compare(x, x);
+    before(x, xs);
+    ordered(xs)
+}
+
+fn order() {
+    ref = mkref;
+    low = -9223372036854775807 - 1;
+    xs = [low, -3.5, -1, -1.0, 0, 0.0, 1, 1.0,
+          9007199254740992.0, 9007199254740993, 9223372036854775807,
+          9223372036854775808.0, 'alpha, 'none, 'normal, 'z, ref, self,
+          ${}, ${9}, ${0, 1}, [], [1], [1, 0], [2], "", <<0:8>>, <<255:8>>];
+    'ok = ordered(xs);
+    xs = lists.sort(lists.reverse(xs));
+    xs = sets.to_list(sets.from_list(lists.append(xs, xs)));
+    0 = term_compare([0.0, ${"a", 'none}], [-0.0, ${"a", 'none}]);
+    2 = sets.size(sets.from_list([0, 0.0, -0.0]));
+    'false = term_compare(mkref, ref) == 0;
+    'ok
+}
+
+fn bindings() {
+    m0 = maps.new();
+    'true = maps.is_empty(m0);
+    'end = maps.next(maps.iterator(m0));
+    'none = maps.get(m0, 'missing);
+    'fallback = maps.get(m0, 'missing, 'fallback);
+    m1 = maps.from_list([${"key", 1}, ${[1, 2], 2}, ${"key", 'none}]);
+    2 = maps.size(m1);
+    ${'ok, 'none} = maps.get(m1, "key");
+    'none = maps.get(m1, "key", 'fallback);
+    it = maps.iterator(m1);
+    m2 = maps.put(m1, "key", 9);
+    m3 = maps.remove(m2, [1, 2]);
+    'true = maps.has(m2, [1, 2]);
+    'false = maps.has(m3, [1, 2]);
+    1 = maps.size(maps.remove(m3, "other"));
+    ${[1, 2], 2, rest} = maps.next(it);
+    ${"key", 'none, last} = maps.next(rest);
+    'end = maps.next(last);
+    9 = maps.get(maps.merge(m1, m3), "key", 0);
+    'false = maps.equal(m1, m2);
+    [[1, 2], "key"] = maps.keys(m1);
+    [2, 'none] = maps.values(m1);
+    [${"key", 9}] = maps.to_list(m3);
+    'ok
+}
+
+fn algebra() {
+    a = sets.from_list([1, 2, 3, 4, 2]);
+    b = sets.from_list([4, 3, 5]);
+    'true = sets.equal(a, sets.from_list([4, 3, 2, 1]));
+    'false = sets.equal(a, b);
+    [1, 2, 3, 4, 5] = sets.to_list(sets.union(a, b));
+    [3, 4] = sets.to_list(sets.intersection(a, b));
+    [1, 2] = sets.to_list(sets.difference(a, b));
+    [5] = sets.to_list(sets.difference(b, a));
+    'true = sets.is_subset(sets.new(), a);
+    'false = sets.is_subset(b, a);
+    'true = sets.is_disjoint(sets.difference(a, b), b);
+    'false = sets.is_disjoint(a, b);
+    ${'none, end} = sets.next(sets.iterator(sets.add(sets.new(), 'none)));
+    'end = sets.next(end);
+    'true = sets.is_empty(sets.difference(a, a));
+    'false = sets.member(sets.remove(a, 2), 2);
+    'true = sets.member(a, 2);
+    'ok
+}
+
+fn sequences() {
+    xs = [1, 2, 3];
+    3 = lists.length(xs);
+    [3, 2, 1, 4] = lists.reverse(xs, [4]);
+    'true = lists.member(xs, 2);
+    'false = lists.member(xs, 2.0);
+    ${'ok, 1} = lists.at(xs, 0);
+    'none = lists.at(xs, 3);
+    'none = lists.at(xs, -1);
+    ${[1], [2, 3]} = lists.split(xs, 1);
+    xs = lists.take(xs, 9);
+    [] = lists.take(xs, 0);
+    [] = lists.drop(xs, 9);
+    [3] = lists.drop(xs, 2);
+    [1, 3, 2] = lists.delete([1, 2, 3, 2], 2);
+    xs = lists.delete(xs, 9);
+    [1, [2], 3] = lists.concat([[1], [], [[2], 3]]);
+    xs = lists.seq(1, 3);
+    [] = lists.seq(3, 1);
+    low = -9223372036854775807 - 1;
+    [low] = lists.seq(low, low);
+    6 = lists.sum(xs);
+    0 = lists.sum([]);
+    ${'ok, 1} = lists.min(xs);
+    ${'ok, 3} = lists.max(xs);
+    'none = lists.min([]);
+    [1, 2, 2, 3] = lists.merge([1, 2], [2, 3]);
+    [1, 1.0, 2, 3] = lists.usort([2, 3, 1.0, 3, 1, 2]);
+    [${1, 4}, ${2, 5}] = lists.zip([1, 2], [4, 5]);
+    ${xs, xs} = lists.unzip(lists.zip(xs, xs));
+    'ok
+}
+
+fn main() {
+    'ok = order();
+    'ok = bindings();
+    'ok = algebra();
+    sequences()
+}
+
+// Verify cached sizes, heights and AVL balance after every deletion.
+fn audit('empty_map) { ${0, 0} }
+fn audit(${_, _, h, n, l, r}) {
+    ${a, ln} = audit(l);
+    ${b, rn} = audit(r);
+    'true = a - b <= 1 and b - a <= 1;
+    n = 1 + ln + rn;
+    h = if a > b { a + 1 } else { b + 1 };
+    ${h, n}
+}
+
+fn fill(0, tree) { tree }
+fn fill(i, tree) {
+    k = (i * 53) % 257;
+    fill(i - 1, maps.put(tree, k, k + 1))
+}
+fn drain(0, tree) { 'true = maps.is_empty(tree); 'ok }
+fn drain(n, tree) {
+    k = (n * 71) % 257;
+    ${'ok, v} = maps.get(tree, k);
+    v = k + 1;
+    smaller = maps.remove(tree, k);
+    ${_, count} = audit(smaller);
+    count = n - 1;
+    drain(n - 1, smaller)
+}
+fn churn() {
+    tree = fill(257, maps.new());
+    ${_, 257} = audit(tree);
+    keys = lists.seq(0, 256);
+    keys = maps.keys(tree);
+    'ok = drain(257, tree);
+    again = maps.from_list(lists.zip(keys, lists.seq(1, 257)));
+    'true = maps.equal(again, tree);
+    keys = maps.keys(tree);
+    'ok
+}
+
+fn echo(parent) {
+    receive {
+        ${ref, m} => {
+            ${'ok, parent} = maps.get(m, ${ref, "id"});
+            ${'ok, ref} = maps.get(m, parent);
+            parent ! ${ref, maps.put(m, self, 'child)}
+        }
+    }
+}
+fn mailbox() {
+    ref = mkref;
+    p = spawn echo(self);
+    m = maps.from_list([${${ref, "id"}, self}, ${self, ref}]);
+    p ! ${ref, m};
+    receive {
+        ${ref, changed} => {
+            ${'ok, 'child} = maps.get(changed, p);
+            'none = maps.get(m, p);
+            'true = maps.equal(m, maps.remove(changed, p));
+            'ok
+        }
+    }
+}
+fn contender(parent) { parent ! 'ran }
+fn large() {
+    spawn contender(self);
+    xs = lists.seq(1, 4096);
+    xs = lists.sort(lists.reverse(xs));
+    0 = term_compare(xs, lists.seq(1, 4096));
+    receive { 'ran => 'ok; after 0 => exit 'starved }
+}
+fn bad_zip() { lists.zip([1], []) }
+fn comparison_limit() { term_compare(lists.seq(1, 300), lists.seq(1, 300)) }
+fn nest(0, x) { x }
+fn nest(n, x) { nest(n - 1, [x]) }
+fn depth_limit() { term_compare(nest(270, 1), nest(270, 2)) }

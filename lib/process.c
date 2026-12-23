@@ -756,7 +756,7 @@ toodeep(NvTerm t, int depth, int maxdepth)
 		if(toodeep(nvtupleelem(t, 0), depth+1, maxdepth)) return 1;
 		t = nvtupleelem(t, 1);
 	}
-	if(nvtermkind(t) != Vtuple)
+	if(nvtermkind(t) != Vtuple && nvtermkind(t) != Vfun)
 		return 0;
 	n = nvtuplelen(t);
 	for(i = 0; i < n; i++)

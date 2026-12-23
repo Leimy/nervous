@@ -1,0 +1,59 @@
+import maps;
+
+// Membership is a binding with a constant value. Keep the map private.
+export fn new() { ${'set, maps.new()} }
+export fn size(${'set, m}) { maps.size(m) }
+export fn is_empty(${'set, m}) { maps.is_empty(m) }
+export fn member(${'set, m}, x) { maps.has(m, x) }
+export fn add(${'set, m}, x) { ${'set, maps.put(m, x, 'true)} }
+export fn remove(${'set, m}, x) { ${'set, maps.remove(m, x)} }
+export fn equal(${'set, a}, ${'set, b}) { maps.equal(a, b) }
+
+export fn from_list(xs) { build(xs, new()) }
+fn build([], set) { set }
+fn build([x | rest], set) { build(rest, add(set, x)) }
+export fn to_list(${'set, m}) { maps.keys(m) }
+
+export fn iterator(${'set, m}) { maps.iterator(m) }
+export fn next(it) {
+    match maps.next(it) {
+        'end => 'end;
+        ${x, _, rest} => ${x, rest}
+    }
+}
+
+export fn union(${'set, a}, ${'set, b}) {
+    merged = if maps.size(a) >= maps.size(b) { maps.merge(a, b) } else { maps.merge(b, a) };
+    ${'set, merged}
+}
+
+export fn intersection(a, b) {
+    if size(a) <= size(b) { select(iterator(a), b, 'true, new()) }
+    else { select(iterator(b), a, 'true, new()) }
+}
+export fn difference(a, b) { select(iterator(a), b, 'false, new()) }
+
+fn select(it, other, keep, acc) {
+    match next(it) {
+        'end => acc;
+        ${x, rest} => {
+            updated = if member(other, x) == keep { add(acc, x) } else { acc };
+            select(rest, other, keep, updated)
+        }
+    }
+}
+
+export fn is_subset(a, b) {
+    size(a) <= size(b) and check(iterator(a), b, 'true)
+}
+export fn is_disjoint(a, b) {
+    if size(a) <= size(b) { check(iterator(a), b, 'false) }
+    else { check(iterator(b), a, 'false) }
+}
+
+fn check(it, other, want) {
+    match next(it) {
+        'end => 'true;
+        ${x, rest} => if member(other, x) == want { check(rest, other, want) } else { 'false }
+    }
+}

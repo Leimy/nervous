@@ -18,7 +18,7 @@ Bindings produced while trying a pattern are committed only after the complete p
 
 Different tuple arities are disjoint, but same-shape patterns can overlap. Function, match, and receive clauses retain source order within overlapping cases.
 
-## D005 - Named functions first (superseded in part by D019)
+## D005 - Named functions first (superseded by D019 and D108)
 
 The early language has statically named functions and no closures. The former source-level arity identity rule is superseded by D019.
 
@@ -671,6 +671,11 @@ Binary opcodes may not run in guard mode: the frontend's guard check rejects a b
 
 ## D080 - Traversal work is charged as reductions and may be capped
 
+**M43 implementation note.** [The executor](../lib/exec.c) checks the
+visit ceiling on terminal copies. It returns before converting those
+last visits to reductions, so the observed terminal charge differs from
+the original accounting rule below. [Current counters and examples](reductions.md)
+
 Amends D030 ("every dispatched bytecode instruction consumes one reduction") for the instructions that traverse a term. Settles R3's latency-isolation leg from the M09-T05 measurement (`bench/README.md`, "The R3 finding"): a process evaluating `==` on two independently built 16-deep `${x,x}` chains stalled every peer's round trip by 27 ms median and 58 ms worst case against a 0.5 us baseline, and the reduction quantum bounded none of it, because `testeq` walks 2^(d+1)-1 nodes for one reduction. The same shape reaches `print`/`eprint` (5-6x more per node, and a blocking host write), the root `return`/`exit` fragment copy, and `spawn`'s argument copy; each is an ordinary-looking instruction whose cost is exponential in a data property.
 
 **Charging (mandatory, unconditional).** The four traversals -- `nvtermequal`, `nvtermprint`, `nvfragcopy`, `nvheapcopy` -- gain an `NvWork` form that counts node visits (every term examined, immediates included) into a per-process accumulator, `NvExec.work.count`. After each instruction the interpreter drains whole multiples of `NvWorkunit` (8) visits into `used` and `e->reductions` and keeps the remainder. So one 16-deep equality (131071 visits) costs ~16K reductions and ends its quantum; the hog measured in T05 runs one equality per dispatch instead of fifty, and its peers' loaded p50 falls from ~27 ms to about one equality (~0.6 ms) at that depth. The unit is 8 because an equality visit is ~3.5 ns against ~12 ns per ordinary reduction: slightly generous to the traversal, and small enough that a 10-element tuple equality costs one extra reduction, not zero. The charged sites are `testeq`; `print`/`eprint` (the scheduler's host callbacks print through `nvtermprintw` with the calling exec's work); the root `return` and `exit` copies; and `spawn`, whose child-argument copy is charged to the *spawner* (the host callback threads the spawner's `NvWork` through `nvexecinitw`). `send` is deliberately not charged: `nvprocsend`'s copy already stops at `maxmessage` words, so its work is bounded by an existing limit and charging it would perturb the message-passing hot path (and every recorded `reductions/dispatch` benchmark figure) for no isolation gain. Host-initiated traversals (a host `nvschedspawn`, `nvtermprint` from the CLI's result printer, the benchmarks) pass nil and are uncounted.
@@ -873,3 +878,34 @@ Float arithmetic uses binary64 when either operand is a float. Integer division 
 A list is an immutable sequence with two shapes, empty and a head plus a list tail. Source construction evaluates each head left to right, then the explicit tail. A non-list tail faults with `bad_list`. Prepending shares its tail on the same heap. Quoted strings continue to denote binaries.
 
 A list cell has a dedicated boxed kind. An empty cell occupies one word and a nonempty cell occupies three. The collector traces both fields. Local message delivery and spawn copy the sequence across the process boundary. Equality, printing and copying advance through the spine iteratively. Visiting an element increases term depth, while visiting the next cell charges traversal work at the same depth. Message copies use the existing mailbox and message word budgets. The D080 visit ceiling applies to equality, printing, spawn argument and result copying. List-based binary joins also charge for each cell. [Collection examples](collections.md#lists) · [Bytecode](bytecode.md#list-instructions)
+
+## D107 - Ordered collections and exact keys
+
+Maps and sets are persistent library values. Keep list and tree operations
+in Nervous and give them a common comparison across all term kinds.
+`term_compare(a, b)` is a reserved two-argument intrinsic. Its
+[order](semantics.md#collection-order) agrees with D028 equality, including
+mixed numeric ties and signed zero. D038 identities remain opaque.
+The numeric operators and pattern semantics are unchanged.
+
+Comparison uses the D080 visit budget, follows D106 list tails iteratively
+and never orders a boxed term by its heap address. It survives moving GC
+and local mailbox copies. The tree layout is private. Collection equality
+by contents is an explicit operation. No new term tag, literal syntax,
+wire type or change to the integer-only AVL representation is required.
+
+## D108 - Function values
+
+A named reference selects the entire D019 function. Anonymous functions
+are ordinary single clauses with lexical capture. The dot in `f.(x)`
+keeps static call resolution, module qualification and existing direct
+call optimizations independent of variable bindings.
+
+The compiler lifts each anonymous site to a private function and prepends
+only the referenced outer bindings to its argument patterns. A closure
+stores a tagged code identity and captured terms. The collector, local
+copy paths and comparison visit the environment. Dynamic calls use the
+existing frame, fault and reduction rules. The list library needs no
+special callback dispatch in the runtime.
+
+[Semantics](semantics.md#function-values) · [Instructions](bytecode.md#function-values)

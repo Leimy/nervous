@@ -1,5 +1,13 @@
 # Tests
 
+The [M43 collections driver](process/collections.rc) runs from `tests/run.rc`.
+It checks ordered map updates and deletion, sets, sorting, exact mixed keys,
+actor copies and traversal limits from [the same fixture](process/collections.nv).
+The [function driver](process/functions.rc) checks captured environments,
+indirect calls, tail recursion, callback order and faults, reduction counts,
+heap growth and limits, scheduler progress, local delivery, guard rejection,
+REPL reloads, formatting and saved bytecode. [Focused commands](../milestones/43-collections.md#validation)
+
 [Actor service checks](../milestones/41-actor-services.md#acceptance-on-limb)
 run under `tests/run.rc`. The focused driver covers both source and saved
 bytecode at one, two and four schedulers, including late replies after

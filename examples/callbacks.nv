@@ -1,0 +1,15 @@
+import lists;
+
+// Build a predicate once and reuse it with different samples.
+fn at_least(limit) {
+    fn(x) { x >= limit }
+}
+
+fn square(x) { x * x }
+
+fn main() {
+    keep = at_least(3);
+    selected = lists.filter([1, 2, 3, 4, 5], keep);
+    squares = lists.map(selected, fn square);
+    lists.foldl(squares, 0, fn(x, sum) { sum + x })
+}

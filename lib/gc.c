@@ -104,6 +104,9 @@ forward(Copy *c, NvTerm t, NvTerm *out)
 	case Blist:
 		if(n != 0 && n != 2) return NvTermerror;
 		break;
+	case Bfun:
+		if(n == 0 || (p[1]&NvTagmask) != NvTagint) return NvTermerror;
+		break;
 	case Btuple:
 		break;
 	case Bfloat:
@@ -165,10 +168,11 @@ copyroots(Copy *c, NvRoot *roots)
 				return rc;
 		}
 	}
-	/* Tuple fields and list cells carry term pointers. */
+	/* Tuples, list cells and function environments contain terms. */
 	for(scan = 0; scan < c->top; scan += 1+n){
 		n = NvHdrlen(c->word[scan]);
-		if(NvHdrkind(c->word[scan]) != Btuple && NvHdrkind(c->word[scan]) != Blist)
+		if(NvHdrkind(c->word[scan]) != Btuple && NvHdrkind(c->word[scan]) != Blist &&
+		   NvHdrkind(c->word[scan]) != Bfun)
 			continue;
 		for(i = 1; i <= n; i++){
 			rc = forward(c, c->word[scan+i], &c->word[scan+i]);
@@ -219,7 +223,7 @@ expandcopy(Copy *c, ulong cap)
 	end = p+c->top;
 	while(p < end){
 		header = p[0];
-		/* Both fields are terms only for pairs and nonempty lists. */
+		/* Fast path for pairs and nonempty lists. */
 		if(header == NvHdr(Btuple, 2) || header == NvHdr(Blist, 2)){
 			q[0] = header;
 			t = p[1];
@@ -235,7 +239,7 @@ expandcopy(Copy *c, ulong cap)
 			continue;
 		}
 		n = NvHdrlen(header);
-		if(NvHdrkind(header) == Btuple || NvHdrkind(header) == Blist){
+		if(NvHdrkind(header) == Btuple || NvHdrkind(header) == Blist || NvHdrkind(header) == Bfun){
 			q[0] = header;
 			for(i=1; i<=n; i++){
 				t = p[i];
@@ -252,11 +256,11 @@ expandcopy(Copy *c, ulong cap)
 				q[2] = p[2];
 		}else{
 			/* Copy adjacent opaque objects together, stopping before
-			 * a tuple or list whose fields may need adjustment. */
+			 * an object whose fields may need adjustment. */
 			words = 1+n;
 			while(words < (ulong)(end-p)){
 				header = p[words];
-				if(NvHdrkind(header) == Btuple || NvHdrkind(header) == Blist)
+				if(NvHdrkind(header) == Btuple || NvHdrkind(header) == Blist || NvHdrkind(header) == Bfun)
 					break;
 				words += 1+NvHdrlen(header);
 			}

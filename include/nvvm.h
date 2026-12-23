@@ -20,6 +20,7 @@
  * A boxed header is NvHdr(kind, n): kind in the low 3 bits, one reserved
  * bit (the stage-3 collector's forwarding mark), body length in words
  * from bit 8. Blist has zero fields for [] or two fields for head and tail.
+ * Bfun holds a tagged code identity followed by captured terms.
  * Other body layouts: Btuple n element terms; Bref 2 words
  * (incarnation, counter); Bint 1 word (the vlong); Bbin 1 + ceil(nbytes/8)
  * words (a byte count, then the bytes, zero-padded to a whole word, D076).
@@ -60,7 +61,7 @@ enum {
 #define NvMaxduration 1000000000000000000LL
 
 /*
- * Term kinds as reported by nvtermkind. The order Vint..Vlist is part of
+ * Term kinds as reported by nvtermkind. The order Vint..Vfun is part of
  * the bytecode contract: Oistype's immediate operand is one of these
  * values (D060). Vnil is reported for NvNil only.
  */
@@ -73,6 +74,7 @@ enum {
 	Vbin,
 	Vfloat,
 	Vlist,
+	Vfun,
 	Vnil = -1,
 };
 
@@ -101,6 +103,7 @@ enum {
 	Bbin = 4,
 	Blist = 6, /* zero words for [], two for a head and proper list tail */
 	Bfloat = 5,
+	Bfun = 7,
 };
 
 /*
@@ -255,6 +258,9 @@ struct NvWork {
 int nvtermequal(NvTerm, NvTerm);
 int nvtermprint(Biobuf *, NvTerm);
 int nvtermequalw(NvTerm, NvTerm, NvWork *);
+int nvintfloatcmp(vlong, double);
+/* D107: -1, 0, 1 or NvTermlimit. Zero agrees with exact equality. */
+int nvtermcomparew(NvTerm, NvTerm, NvWork *);
 int nvtermprintw(Biobuf *, NvTerm, NvWork *);
 
 /*

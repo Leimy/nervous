@@ -24,6 +24,7 @@ enum {
 	Elist, /* list holds ordered heads, right holds the optional tail */
 	Etuple,
 	Ecall,
+	Efun, Eapply,
 	Eblock,
 	Ebind,
 	Ematch,
@@ -52,6 +53,8 @@ enum {
  * Expr field use by kind (D058):
  *
  * Ecall	text = function name, list = arguments.
+ * Efun	text = named target, or clauses = anonymous function head and body.
+ * Eapply	left = function value, list = arguments.
  * Ebind	left = pattern, right = value.
  * Ematch	left = scrutinee, clauses = pattern clauses.
  * Ereceive	clauses = pattern clauses. D051: an optional trailing

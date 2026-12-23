@@ -14,7 +14,7 @@ The numbered [design decisions](decisions.md) settle conflicts between contracts
 | Instructions, verification and execution | [Bytecode](bytecode.md) |
 | Canonical source style | [Source format](format.md) |
 | Byte formatting and device writes | [Formatted output](formatted-output.md) |
-| Collections and integer map API | [Collections](collections.md) |
+| Ordered maps, sets, lists and callbacks, integer maps, grids and queues | [Collections](collections.md) |
 | Local and named-node calls, replies and service lifetimes | [Actor services](actor-services.md) |
 | Durable RPC and retrying an operation ID | [Distributed counter](actor-services.md#a-durable-distributed-counter) |
 | Child readiness, shutdown and restart budgets | [One-for-one supervision](supervision.md) |
@@ -29,6 +29,7 @@ The numbered [design decisions](decisions.md) settle conflicts between contracts
 
 ## Active overview
 
+- [How actors share a scheduler](reductions.md) explains reductions, dispatches, GC and the `-s` counters.
 - [Accepted baseline](CURRENT-STATE.md) for shipped behavior and its evidence.
 - [Architecture](architecture.md) and [scheduler lock map](sharding.md) for runtime design and ownership.
 - [Distribution](distribution.md) for node sessions, discovery and remote actors.

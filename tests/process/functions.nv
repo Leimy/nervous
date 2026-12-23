@@ -1,0 +1,127 @@
+import lists;
+import maps;
+
+fn twice(x) { x * 2 }
+fn choose() { 'zero }
+fn choose(x) { x }
+fn choose(x, y) { x + y }
+
+fn adder(n) { fn(x) { n + x } }
+fn threshold(n) { fn(x) { x > n } }
+fn shadow(x) { fn(x) { fn(y) { x + y } } }
+fn carry(pair) {
+    fn(${key, value}) when is_int(value) {
+        ${expected, n} = pair;
+        expected = key;
+        n + value
+    }
+}
+
+fn main() {
+    offset = 3;
+    f = adder(offset);
+    'true = is_function(f);
+    'false = is_tuple(f);
+    'false = is_function(${1, 2});
+    9 = f.(6);
+    5 = adder(1).(4);
+    11 = shadow(99).(4).(7);
+    'true = f == adder(3);
+    'false = f == adder(4);
+    0 = term_compare(f, adder(3));
+    m = maps.put(maps.new(), f, fn twice);
+    ${'ok, g} = maps.get(m, adder(3));
+    10 = g.(5);
+    'true = g == fn twice;
+    c = fn choose;
+    'zero = c.();
+    5 = c.(5);
+    7 = c.(3, 4);
+    3 = (fn lists.length).([1, 2, 3]);
+    7 = carry(${"a", 5}).(${"a", 2});
+    [4, 5, 6] = lists.map([1, 2, 3], f);
+    [[2, 1], []] = lists.map([[1, 2], []], fn lists.reverse);
+    [6, 8] = lists.filter([1, 6, 2, 8], threshold(5));
+    123 = lists.foldl([1, 2, 3], 0, fn(x, acc) { acc * 10 + x });
+    [] = lists.map([], fn(x) { exit x });
+    [] = lists.filter([], fn(x) { exit x });
+    'kept = lists.foldl([], 'kept, fn choose);
+    // Observe order, including across forced collections before each call.
+    [2, 4, 6] = lists.map([1, 2, 3], fn(x) { self ! x; g.(x) });
+    1 = receive { a => a };
+    2 = receive { b => b };
+    3 = receive { d => d };
+    'ok = receive { _ => 'duplicate; after 0 => 'ok };
+    'ok
+}
+
+fn worker(parent, f) {
+    receive {
+        ${tag, fun} => parent ! ${tag, fun.(f), fun}
+    }
+}
+
+fn send() {
+    tag = mkref;
+    base = ${"payload", [10, 20, 30]};
+    make = fn(t) { fn(f) { ${"payload", [x | _]} = base; ${t, f.(x)} } };
+    fun = make.(tag);
+    p = spawn worker(self, adder(32));
+    p ! ${tag, fun};
+    receive { ${tag, ${tag, 42}, fun} => 'ok; after 2000000000 => exit 'timeout }
+}
+
+// No lexical use of huge. Capturing it would exceed the copy depth limit.
+fn deep(0, x) { x }
+fn deep(n, x) { deep(n - 1, ${x}) }
+fn compact() {
+    huge = deep(280, 0);
+    n = 7;
+    f = fn(x) { x + n };
+    self ! f;
+    receive { h => h.(1) }
+}
+
+fn peer(parent) {
+    receive { 'go => parent ! 'ran }
+}
+fn fair() {
+    xs = lists.seq(1, 4096);
+    p = spawn peer(self);
+    // Signal from inside the fold, after building the input list.
+    sum = lists.foldl(xs, 0, fn(x, acc) {
+        if x == 1 { p ! 'go }
+        if x == 4096 {
+            receive { 'ran => 'ok; after 0 => exit 'starved }
+        }
+        acc + x
+    });
+    8390656 = sum;
+    'ok
+}
+
+// Indirect tail recursion must not grow the caller stack.
+fn repeat(_, 0, total) { total }
+fn repeat(f, n, total) { f.(f, n - 1, total + 1) }
+fn tail() { repeat(fn repeat, 20000, 0) }
+fn invalid() { f = ${0, 1}; f.(3) }
+fn wrong() { adder(1).() }
+fn failed() { lists.map([1, 2], fn(x) { 1 / (2 - x) }) }
+fn bad_filter() { lists.filter([1], fn(x) { x }) }
+fn over_limit() {
+    v = deep(280, 1);
+    self ! fn() { v }
+}
+
+// Keep boxed values live only through closure environments as the heap grows.
+fn boxed(n) {
+    pair = ${[n], <<1:8, 2:8, 3:8, n:64>>};
+    fn() { pair }
+}
+fn build_closures() { lists.map(lists.seq(1, 4096), fn boxed) }
+fn check(f, n) {
+    ${[x], bytes} = f.();
+    <<_:3/binary, x:64>> = bytes;
+    n + x
+}
+fn growth() { lists.foldl(build_closures(), 0, fn check) }

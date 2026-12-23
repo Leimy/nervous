@@ -1,0 +1,53 @@
+#!/bin/rc
+rfork e
+root=$1
+tmp=$2
+cd $root && mkdir $tmp || exit setup
+src=tests/process/collections.nv
+bc=$tmp/collections.nvb
+./nervous -L lib -c $src >$bc && grep -s ' termcmp ' $bc &&
+    ./nervous -b $bc >$tmp/dis && cmp $bc $tmp/dis || exit bytecode
+./nervous -L lib -c examples/service_counts.nv >$tmp/services.nvb || exit example-compile
+fn check {
+    want=$1
+    shift
+    got=`{./nervous $*} || {echo failed $*; exit run}
+    if(! ~ $"got $want){echo wrong answer $* $"got; exit result}
+}
+for(mode in source saved){
+    args=(-L lib -r $src)
+    example=(-L lib -r examples/service_counts.nv)
+    if(~ $mode saved){
+        args=(-X $bc)
+        example=(-X $tmp/services.nvb)
+    }
+    check '''ok' $args main
+    check '''ok' $args churn
+    check '''ok' -G $args mailbox
+    check '''ok' -p 2 $args mailbox
+    check '[${''counter, 2}, ${''logger, 1}]' $example main
+}
+check '''ok' -G -X $bc main
+check '''ok' -p 1 -X $bc large
+fn reject {
+    want=$1
+    shift
+    if(./nervous $* >$tmp/out >[2]$tmp/err){echo expected failure $*; exit accepted}
+    grep -s $want $tmp/err || {cat $tmp/err; exit wrong-error}
+}
+reject system_limit -w 100 -X $bc comparison_limit
+reject system_limit -X $bc depth_limit
+reject length_mismatch -X $bc bad_zip
+# Both sources must be initialized and all three registers in range.
+echo 'module
+func main 3
+0: termcmp 1 0 2
+1: return 1
+end' >$tmp/bad
+reject uninitialized -X $tmp/bad main
+sed 's/termcmp 1 0 2/termcmp 3 0 0/' $tmp/bad >$tmp/bounds
+reject register -X $tmp/bounds main
+echo 'fn main() { term_compare(1) }' >$tmp/arity.nv
+reject 'term_compare expects two values' -c $tmp/arity.nv
+rm -r $tmp || exit cleanup
+echo ok - ordered maps, sets, list operations, term order, persistence, GC and local delivery

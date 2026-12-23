@@ -40,18 +40,24 @@ Everything that crosses between schedulers is in shared memory: the process tabl
 4. **Asynchronous messaging.** Send never blocks; selective receive scans the mailbox oldest-first (D035).
 5. **Process-local heaps.** No pointer crosses from one heap into another, so each heap is collected independently (D008, D063, D064).
 6. **Portable bytecode.** The instruction set exposes no host C structs, pointers, or Plan 9 descriptors (D010).
-7. **Simple synchronization.** Semaphores (`tsemacquire`/`semrelease`) for wakeup (D011, D085), a spinlock `Lock` for one-word heap-owner transitions (D074), and owner-local `QLock` shards for local scheduling/receive/GC, with a machine gate plus all shards for structural operations and send fallbacks. Runtime locks are released across interpretation. Further narrowing or lock-free structures require measurement and a routing/lifetime proof; see `sharding.md`.
+7. **Simple synchronization.** Semaphores (`semacquire`/`semrelease`) for scheduler wakeup (D011, D085), a spinlock `Lock` for one-word heap-owner transitions (D074), and owner-local `QLock` shards for local scheduling/receive/GC, with a machine gate plus all shards for structural operations and send fallbacks. Runtime locks are released across interpretation. Further narrowing or lock-free structures require measurement and a routing/lifetime proof; see `sharding.md`.
 
 ## Term Representation (D061, D062, D076)
 
 A term is one 64-bit word with a low-bit tag:
 
 - **Immediate:** small integers, atoms (index into an append-only interned table), and PIDs (slot and generation).
-- **Boxed:** a pointer to a header word (kind and length) and a body. The boxed kinds so far are tuples, Refs, boxed 64-bit integers, finite binary64 floats, and binaries.
+- **Boxed:** a pointer to a header word (kind and length) and a body. Boxed kinds include tuples, lists, functions with captured terms, Refs, boxed 64-bit integers, finite binary64 floats and binaries.
 
 Terms are immutable, so copying a term inside a process copies one word. Equality is structural and type-sensitive (D028). Deep copies happen only at process boundaries: send, spawn arguments, and results or exit reasons handed to the host (D064).
 
 ## Scheduler (D041, D046, D050, D059, D074, D081-D089)
+
+A [reduction](reductions.md) measures VM work. The 9front launcher gives
+a running actor a quantum of 1,000 reductions. `step` counts a dispatch
+and calls `nvexecrun` with that budget. The change in the actor's
+reduction counter is added to the scheduler total. Yield, collection,
+waiting and termination can all end a dispatch. [Worked example](reductions.md#count-a-real-call)
 
 - **Machine and schedulers.** `NvScheduler` is the shared machine (runtime, module, host table, clock, I/O, the global lock, idle mask, root tracking) and `NvSched` is one scheduler proc's state (run queue, semaphore, GC bookkeeping, D088 counters). `nvschedstep` is the N=1 facade the deterministic tests drive; `nvmachinerun` forks `sched[1..N-1]` and runs the same `step` in every proc (D087).
 - **Ownership.** Every process has an owner scheduler, set at spawn to the spawner's and changed only by a steal. A wake from another scheduler enqueues on the owner's queue and kicks the owner; it never migrates the process. An idle scheduler steals the head of the most loaded other queue, but only from a backlog of `NvStealmin` (2) or more -- a lone runnable is run by its owner (D083).
@@ -59,7 +65,7 @@ Terms are immutable, so copying a term inside a process copies one word. Equalit
 - **Runtime locking.** Local dispatch/receive/timers/GC use the owner's shard. Ordinary actor sends hold the verified recipient shard. Structural operations and send fallbacks take the machine gate then all shards ascending, release reverse. Never upgrade a held local shard. No runtime lock across interpretation, blocking waits, rfork or a collection body. N=1 skips locking unless forced; sharded=0 provides the single-global-lock diagnostic control. This does not guarantee unchanged N=1 performance; see `../bench/T02-results.md`.
 - **FIFO run queues,** one per scheduler. Dispatch takes the head of its own queue, and every transition into `runnable` appends at the owner's tail (D059, D083).
 - **Process states:** `runnable`, `running`, `waiting`, `exited`, `retired` (D041).
-- **Idle and termination.** Before sleeping a scheduler re-checks its own queue, tries to steal, sets its idle bit, and `tsemacquire`s bounded by its nearest deadline or the collector wait; a waker that sees the bit `semrelease`s. The scheduler whose idle transition makes every scheduler idle with nothing runnable, no collector outstanding, no deadline armed and no pending native I/O or driver exit to deliver declares deadlock; `nlive == 0` declares completion (D085).
+- **Idle and termination.** Before sleeping a scheduler rechecks its own queue, tries to steal and sets its idle bit. It waits with `semacquire`. Incoming work, the deadline helper and collector completion can wake it with `semrelease`. The scheduler whose idle transition makes every scheduler idle with nothing runnable, no collector outstanding, no deadline armed and no pending native I/O or driver exit to deliver declares deadlock; `nlive == 0` declares completion (D085).
 - **Deadlines (D084, accepted T02).** Absolute receive deadlines live in process slots; an indexed min-heap on each runtime-owned NvRunq holds its armed waiting processes. Expiry is checked before every dispatch, not only at idle. Wake removes the index, retains the deadline for message-first rescan; a later wait indexes the current owner. Idle sleeps to the heap minimum, termination checks heap emptiness. Runtime maxduration is authoritative. This guarantees scheduling-boundary eligibility, not hard wall-time execution of a timeout body.
 - **Output** takes a separate `iolock` per line and is never held with the runtime lock (D086).
 - **Off-process collection.** A heap at or above the `gcoffload` threshold is collected by a forked proc while other processes run. The scheduler skips that process until it folds the completion. The default threshold is 0, which means never (D074, D075).
@@ -94,7 +100,7 @@ The source library gives each explicitly connected export a local proxy actor wi
 ## Not Yet Implemented
 
 - **Idle admission.** The prototype improves large-burst throughput but increases p95 wake latency. [Burst results](../bench/runs/idle-bursts/README.md)
-- **Maps/records and `@` whole-value binding.** D020 reserves the map delimiter `#{...}`.
+- **Map literals, records and `@` whole-value binding.** D020 reserves the map delimiter `#{...}`.
 - **Links and catch.** A fault ends its process. A registered local watcher receives a D092 notification.
 - **Hot code replacement and package versioning.** Source modules are resolved at compile time (D098).
 - **Bignums.** Out-of-range 64-bit arithmetic faults `overflow` (D007). Bignum promotion is kept compatible for later.
@@ -103,7 +109,9 @@ The source library gives each explicitly connected export a local proxy actor wi
 
 ## Portability
 
-The implementation is 9front-native: `rfork`, `tsemacquire`/`semrelease`, `Lock`/`QLock`, `uptime` for the monotonic clock. The portable part is the contract: source semantics and bytecode never depend on those primitives, host structs, or file descriptors (D010). A port to another OS would reimplement the scheduler, collector-launch, and clock layer, not the language or the bytecode.
+The 9front scheduler uses `rfork`, semaphores and `Lock`/`QLock`. The
+[macOS runner](../platform/darwin/README.md) shares the executor and
+its reduction rules and runs saved bytecode on one scheduler.
 
 The supervised TCP example combines the TCP file service and a stable driver-service PID. The listener pins each accepted conversation until a monitored handler opens its data file. [M18 ownership and shutdown](../milestones/18-supervised-tcp.md)
 

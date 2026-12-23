@@ -351,19 +351,6 @@ number(NvTerm t, int kind)
 	return kind == Vfloat ? nvtermfloat(t) : (double)nvtermint(t);
 }
 
-/* Compare without rounding a 64-bit integer through binary64. */
-static int
-intfloatcmp(vlong i, double d)
-{
-	vlong whole;
-
-	if(d >= 9223372036854775808.0) return -1;
-	if(d < -9223372036854775808.0) return 1;
-	whole = (vlong)d;
-	if(i != whole) return i < whole ? -1 : 1;
-	return ((double)whole > d) - ((double)whole < d);
-}
-
 /* A bad numeric operand faults before the branch consumes its reduction. */
 static int
 ordertruth(int op, NvTerm a, NvTerm b)
@@ -378,9 +365,9 @@ ordertruth(int op, NvTerm a, NvTerm b)
 		left = nvtermint(a); right = nvtermint(b);
 		cmp = (left>right) - (left<right);
 	}else if(ka==Vint && kb==Vfloat)
-		cmp = intfloatcmp(nvtermint(a),nvtermfloat(b));
+		cmp = nvintfloatcmp(nvtermint(a),nvtermfloat(b));
 	else if(ka==Vfloat && kb==Vint)
-		cmp = -intfloatcmp(nvtermint(b),nvtermfloat(a));
+		cmp = -nvintfloatcmp(nvtermint(b),nvtermfloat(a));
 	else if(ka==Vfloat && kb==Vfloat){
 		x=nvtermfloat(a); y=nvtermfloat(b);
 		cmp = (x>y) - (x<y);
@@ -621,7 +608,7 @@ prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *real, char
 	ulong cap;
 	vlong v;
 	char *why;
-	int idx, active, retry, fits;
+	int idx, active, retry, fits, tail;
 
 	h = &e->heap;
 	retry = e->gcretry;
@@ -724,13 +711,34 @@ prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *real, char
 		   (space = nvbinwords(nvbinlen(t)-e->binpos)) == 0)
 			why = "system_limit";
 		break;
+	case Oclosure:
+		if(e->module->konst[in->b].call.index < 0) why = "bad_function";
+		else space = 2+in->d;
+		break;
+	case Oapply: case Otailapply:
+		tail = in->op == Otailapply;
+		t = curregs(e)[tail ? in->a : in->b];
+		if(nvtermkind(t) != Vfun){ why = "bad_function"; break; }
+		v = nvtermint(nvtupleelem(t, 0));
+		idx = v & 0xffff;
+		if((v >> 16) != e->module->generation || idx >= e->module->nfunc){
+			why = "bad_function";
+			break;
+		}
+		/* Replace the identity with the argument tuple header. Both this
+		 * allocation and stack growth must fit before committing either. */
+		space = nvtuplelen(t) + (tail ? in->c : in->d);
+		*integer = idx;
+		goto checkframe;
 	case Ocallregs: case Ocall: case Otailcall:
-		active = 1;
-		k = &e->module->konst[in->op != Otailcall ? in->b : in->a];
+		tail = in->op == Otailcall;
+		k = &e->module->konst[tail ? in->a : in->b];
 		idx = k->call.index;
 		if(idx < 0){ why = "bad_function"; break; }
-		if(in->op != Otailcall && e->nframe >= e->maxframe){ why = "system_limit"; break; }
-		newsp = (uvlong)(in->op != Otailcall ? e->sp : e->fp) + NvFramehdr + e->module->func[idx].nreg;
+	checkframe:
+		active = 1;
+		if(!tail && e->nframe >= e->maxframe){ why = "system_limit"; break; }
+		newsp = (uvlong)(tail ? e->fp : e->sp) + NvFramehdr + e->module->func[idx].nreg;
 		if(stackcap(e->nstack, newsp, &cap) < 0){ why = "system_limit"; break; }
 		charge = cap-e->nstack;
 		break;
@@ -747,7 +755,7 @@ prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *real, char
 		break;
 	}
 	if(why != nil){ snprint(err,nerr,"%s",why); return -1; }
-	if(space != 0){ charge = space; active = 1; }
+	if(space != 0){ charge += space; active = 1; }
 	if(!active)
 		return 0;
 	limit = h->maxwords == 0 ? ~0ULL : h->maxwords;
@@ -1259,6 +1267,37 @@ compiledcall(NvExec *e, NvInsn *in, NvTerm *r, ulong pc, uvlong budget)
 }
 #endif
 
+/* No instruction keeps a pointer to executable memory in a term. The
+ * generation separates REPL loads. Each module has at most 65535 entries. */
+static NvTerm
+makeclosure(NvExec *e, int idx, NvTerm *env, int n)
+{
+	NvTerm *p;
+
+	p = nvheapalloc(&e->heap, 2+n);
+	if(p == nil) return NvNil;
+	p[0] = NvHdr(Bfun, 1+n);
+	p[1] = nvint(nil, ((vlong)e->module->generation << 16) | idx);
+	if(n) memmove(p+2, env, n*sizeof *p);
+	return (NvTerm)(uintptr)p;
+}
+
+/* A lifted clause has the free variables first, then the user patterns. */
+static NvTerm
+applyargs(NvExec *e, NvTerm fun, NvTerm *args, int n)
+{
+	NvTerm *p;
+	int env;
+
+	env = nvtuplelen(fun)-1;
+	p = nvheapalloc(&e->heap, 1+env+n);
+	if(p == nil) return NvNil;
+	p[0] = NvHdr(Btuple, env+n);
+	if(env) memmove(p+1, nvtupleelems(fun)+1, env*sizeof *p);
+	if(n) memmove(p+1+env, args, n*sizeof *p);
+	return (NvTerm)(uintptr)p;
+}
+
 static int
 run(NvExec *e, uvlong quantum, uvlong used)
 {
@@ -1367,6 +1406,22 @@ run(NvExec *e, uvlong quantum, uvlong used)
 			setpc(e, insn->a);
 			if((ulong)insn->a > pc) break;
 			goto fastdispatch;
+		case Oclosure:
+			v = makeclosure(e, e->module->konst[insn->b].call.index, regs+insn->c, insn->d);
+			if(v == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
+			regs[insn->a] = v;
+			setpc(e, pc+1);
+			break;
+		case Oapply: case Otailapply:
+			targetidx = ir;
+			arg = insn->op == Oapply ?
+				applyargs(e, regs[insn->b], regs+insn->c, insn->d) :
+				applyargs(e, regs[insn->a], regs+insn->b, insn->c);
+			if(arg == NvNil) return fault(e, nvheapexhausted(&e->heap) ? "system_limit" : "out_of_memory");
+			if(insn->op == Otailapply) goto replaceframe;
+			callerfp = e->fp;
+			rc = pushframe(e, targetidx, arg, callerfp, insn->a);
+			goto called;
 		case Ocall:
 			/* prepare has checked the target, frame limit and stack charge. */
 			callerfp = e->fp;
@@ -1467,6 +1522,7 @@ run(NvExec *e, uvlong quantum, uvlong used)
 			targetidx = k->call.index;
 			if(targetidx < 0) return fault(e,"bad_function");
 			arg = regs[insn->b];
+		replaceframe:
 			target = &e->module->func[targetidx];
 			newsp = e->fp + NvFramehdr + target->nreg;
 			if(growstack(e, newsp) < 0) return fault(e,"out_of_memory");
@@ -1548,6 +1604,11 @@ run(NvExec *e, uvlong quantum, uvlong used)
 		case Otestint:
 			k = &e->module->konst[insn->b];
 			setpc(e, nvtermkind(regs[insn->a]) == Vint && nvtermint(regs[insn->a]) == k->ival ? pc+1 : insn->c); break;
+		case Otermcmp:
+			eq = nvtermcomparew(regs[insn->b], regs[insn->c], &e->work);
+			if(eq == NvTermlimit) return fault(e,"system_limit");
+			regs[insn->a] = nvint(nil, eq);
+			setpc(e, pc+1); break;
 		case Oeqpair:
 			eq = eqpair(e, insn, regs[insn->a]);
 			if(eq < 0) return fault(e,"system_limit");

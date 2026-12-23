@@ -232,6 +232,27 @@ fmtexpr(Biobuf *b, Expr *e, int ind, int outer)
 		fmtitems(b, e->list, ind);
 		Bputc(b, '}');
 		break;
+	case Efun:
+		if(e->text != nil){
+			Bprint(b, "fn %s", e->text);
+			break;
+		}
+		Bprint(b, "fn(");
+		fmtitems(b, e->clauses->patterns, ind);
+		Bputc(b, ')');
+		if(e->clauses->guard != nil){
+			Bprint(b, " when ");
+			fmtexpr(b, e->clauses->guard, ind, 0);
+		}
+		Bputc(b, ' ');
+		fmtblock(b, e->clauses->body, ind);
+		break;
+	case Eapply:
+		fmtexpr(b, e->left, ind, e->left->kind == Efun ? Pmax+1 : Pmax);
+		Bprint(b, ".(");
+		fmtitems(b, e->list, ind);
+		Bputc(b, ')');
+		break;
 	case Ecall:
 		Bprint(b, "%s(", e->text);
 		fmtitems(b, e->list, ind);

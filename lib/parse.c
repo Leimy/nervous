@@ -170,6 +170,7 @@ static Expr *parseexpr(Parser *, int);
 static Expr *parseexpr1(Parser *, int);
 static Expr *parsebinagg(Parser *, Span);
 static int patternok(Parser *, Expr *);
+static Clause *parsefnclause(Parser *, Span);
 
 /* D060: an optional `when guard` after a clause head; nil when absent. */
 static int
@@ -361,7 +362,7 @@ parseif(Parser *p, Span sp)
 }
 
 static char*
-callname(Parser *p)
+callname(Parser *p, int *indirect, int reference)
 {
 	char *name, *full;
 
@@ -369,6 +370,10 @@ callname(Parser *p)
 	next(p);
 	if(!take(p,Tdot))
 		return name;
+	if(indirect != nil && p->tok.kind == Tlparen){
+		*indirect = 1;
+		return name;
+	}
 	if(p->tok.kind!=Tident){
 		error(p,p->tok.span,"function name expected after .");
 		free(name);
@@ -378,7 +383,7 @@ callname(Parser *p)
 	if(full==nil) sysfatal("out of memory");
 	free(name);
 	next(p);
-	if(p->tok.kind!=Tlparen){
+	if(!reference && p->tok.kind!=Tlparen){
 		error(p,p->tok.span,"qualified name requires a call");
 		free(full);
 		return nil;
@@ -397,7 +402,7 @@ parsespawn(Parser *p, Span sp, int kind)
 		exprfree(e);
 		return nil;
 	}
-	e->text = callname(p);
+	e->text = callname(p, nil, 0);
 	if(e->text==nil){ exprfree(e); return nil; }
 	if(!expect(p, Tlparen) || parseitems(p, &e->list, Trparen, 0) < 0 || !expect(p, Trparen)){
 		exprfree(e);
@@ -608,12 +613,28 @@ parsestring(Parser *p)
 	return e;
 }
 
+/* The explicit dot distinguishes a value call from a static name. */
+static Expr *
+parseapply(Parser *p, Expr *callee)
+{
+	Expr *e;
+
+	e = exprnew(Eapply, callee->span);
+	e->left = callee;
+	if(!expect(p, Tlparen) || parseitems(p, &e->list, Trparen, 0) < 0 || !expect(p, Trparen)){
+		exprfree(e);
+		return nil;
+	}
+	return e;
+}
+
 static Expr *
 parseprimary(Parser *p)
 {
 	Expr *e;
 	Span sp;
 	char *name;
+	int indirect;
 
 	sp = p->tok.span;
 	switch(p->tok.kind){
@@ -636,9 +657,24 @@ parseprimary(Parser *p)
 		e->text = xstrdup(p->tok.text);
 		next(p);
 		return e;
+	case Tfn:
+		next(p);
+		e = exprnew(Efun, sp);
+		if(p->tok.kind == Tident)
+			e->text = callname(p, nil, 1);
+		else
+			e->clauses = parsefnclause(p, sp);
+		if(e->text == nil && e->clauses == nil){ exprfree(e); return nil; }
+		return e;
 	case Tident:
-		name = callname(p);
+		indirect = 0;
+		name = callname(p, &indirect, 0);
 		if(name==nil) return nil;
+		if(indirect){
+			e = exprnew(Evar, sp);
+			e->text = name;
+			return parseapply(p, e);
+		}
 		if(!p->compat && p->tok.kind == Tident && strcmp(name, "spawn_monitor") == 0){
 			free(name);
 			return parsespawn(p, sp, Espawnmonitor);
@@ -774,6 +810,15 @@ parseexpr1(Parser *p, int min)
 		return nil;
 	/* Each left-associative link is one more AST level, built iteratively. */
 	links = 0;
+	while(take(p, Tdot)){
+		if(p->depth + ++links >= NvMaxsourcedepth){
+			error(p, p->tok.span, "nesting too deep");
+			exprfree(e);
+			return nil;
+		}
+		e = parseapply(p, e);
+		if(e == nil) return nil;
+	}
 	while((q = prec(p->tok.kind)) >= min && q != 0){
 		if(p->depth + ++links >= NvMaxsourcedepth){
 			error(p, p->tok.span, "nesting too deep");

@@ -214,7 +214,7 @@ fn rejectjournal {
     result=$status
 }
 if(! ~ $result ''){echo counter restart failed in $tmp >[1=2]; exit $result}
-if(test -e /srv/$board) exit srv-board-leak
+boardclosed $board || exit srv-board-leak
 rm -r $tmp || exit cleanup
 echo ok - lost counter reply, live checkpoint, restart, client-scoped retirement, durable live and retired receipts, interrupted checkpoint and torn append recovery
 exit ''

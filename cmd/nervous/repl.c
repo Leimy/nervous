@@ -23,7 +23,9 @@ typedef struct {
 } Binding;
 
 typedef struct {
-	char *path, *source, *libdir;
+	char *path, *libdir;
+	Program *unit;
+	uint generation, serial;
 	Binding bindings[NvMaxreg];
 	int nbind;
 	NvScheduler vm;
@@ -56,7 +58,8 @@ parse(char *name, char *src)
 static NvModule*
 compile(Shell *s, char *expression)
 {
-	Program *pr, *unit;
+	Program *pr;
+	Fn **slot;
 	NvModule *m;
 	Fmt f;
 	char *src, err[256];
@@ -76,19 +79,26 @@ compile(Shell *s, char *expression)
 	/* The internal entry cannot collide with any source-level identifier. */
 	free(pr->fns->name);
 	pr->fns->name = copystr("$prompt");
-	if(s->source != nil){
-		unit = parse(s->path, s->source);
-		pr->fns->next = unit->fns;
-		pr->imports = unit->imports;
-		unit->fns = nil;
-		unit->imports = nil;
-		programfree(unit);
-	}
-	nvlinksource(pr, s->path, s->libdir);
-	m = nvcompile(pr, err, sizeof err);
-	programfree(pr);
+	/* Keep the loaded definitions and prior lambda sites at stable
+	 * indices. Earlier prompts are compiled, never evaluated again. */
+	nvlinkprompt(s->unit, pr->fns, s->path);
+	for(slot=&s->unit->fns; *slot!=nil; slot=&(*slot)->next)
+		;
+	*slot = pr->fns;
+	m = nvcompile(s->unit, err, sizeof err);
 	if(m == nil || nvverify(m, err, sizeof err)<0)
 		sysfatal("%s", err);
+	m->generation = s->generation;
+	if(strcmp(m->func[m->nfunc-1].name, "$prompt") != 0){
+		/* Only a prompt that defined anonymous code needs a slot.
+		 * A failed command rolls back with the rest of the session. */
+		free(pr->fns->name);
+		pr->fns->name = smprint("$saved%ud", s->serial++);
+		if(pr->fns->name == nil) sysfatal("out of memory");
+		pr->fns = nil;
+	}else
+		*slot = nil;
+	programfree(pr);
 	return m;
 }
 
@@ -203,7 +213,7 @@ command(Shell *s, char *line)
 {
 	NvModule *m;
 	NvFrag *value;
-	char *name;
+	char *name, *source;
 	long n;
 	int i;
 
@@ -212,10 +222,15 @@ command(Shell *s, char *line)
 		while(*line==' ' || *line=='\t') line++;
 		if(!*line) sysfatal("usage: :load file.nv");
 		free(s->path);
-		free(s->source);
+		programfree(s->unit);
 		s->path = copystr(line);
-		s->source = nvreadsource(s->path,&n);
-		if(strlen(s->source)!=n) sysfatal("NUL in module source");
+		source = nvreadsource(s->path,&n);
+		if(strlen(source)!=n) sysfatal("NUL in module source");
+		s->unit = parse(s->path, source);
+		free(source);
+		nvlinksource(s->unit, s->path, s->libdir);
+		if(++s->generation == 0) sysfatal("load limit exceeded");
+		s->serial = 0;
 		m = compile(s,"'ok");
 		nvmodulefree(m);
 		print("loaded %s\n",s->path);
@@ -326,6 +341,8 @@ nvrepl(char *dir, uvlong heaplimit, uvlong worklimit, int stress)
 		if(s==nil) sysfatal("out of memory");
 		s->path = copystr("<prompt>");
 		s->libdir = dir;
+		s->unit = mallocz(sizeof *s->unit, 1);
+		if(s->unit == nil) sysfatal("out of memory");
 		s->limits.maxprocess = 65536;
 		s->limits.maxmailbox = 2*1024*1024;
 		s->limits.maxmessage = 128*1024;

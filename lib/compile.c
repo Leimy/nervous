@@ -23,7 +23,20 @@ struct Binding {
 	int reg;
 };
 
+/* A lifted clause borrows its source head, guard and body. Only the
+ * synthetic capture prefix and the hidden name belong to this queue. */
+typedef struct Lift Lift;
+struct Lift {
+	Fn fn;
+	Clause clause;
+	Exprs *original;
+	char name[32];
+	Lift *next;
+};
+
 struct Compiler {
+	Lift *pending, **end;
+	int serial;
 	Fn *functions;
 	NvModule *module;
 	char *err;
@@ -703,6 +716,7 @@ exprcount(Exprs *x)
 static int
 typetest(char *name)
 {
+	if(strcmp(name, "is_function") == 0) return Vfun;
 	if(strcmp(name, "is_float") == 0) return Vfloat;
 	if(strcmp(name, "is_int") == 0) return Vint;
 	if(strcmp(name, "is_atom") == 0) return Vatom;
@@ -819,6 +833,19 @@ compileintrinsic(Fcomp *f, Expr *e)
 		a = compileexpr(f,e->list->expr,0);
 		d = newreg(f,e);
 		if(a < 0 || d < 0 || emit(f, Oistype, d, a, kind) < 0) return -1;
+		return d;
+	}
+	if(strcmp(e->text, "term_compare") == 0){
+		int b;
+
+		if(exprcount(e->list) != 2)
+			return seterr(f, e, "term_compare expects two values");
+		a = compileexpr(f, e->list->expr, 0);
+		if(a < 0) return -1;
+		b = compileexpr(f, e->list->next->expr, 0);
+		d = newreg(f, e);
+		if(b < 0 || d < 0 || emit(f, Otermcmp, d, a, b) < 0)
+			return -1;
 		return d;
 	}
 	if(strcmp(e->text, "binary_join") == 0){
@@ -1328,6 +1355,100 @@ compilerecur(Fcomp *f, Expr *e, int n)
 	return emit(f, Orecur, 0, n, 0) < 0 ? -1 : Rnone;
 }
 
+/* A parameter introduces a fresh binding, including inside a pattern.
+ * A size in a binary pattern reads a binding instead. Body patterns
+ * follow the usual single-assignment rule and can test an outer value. */
+static int
+usesname(Expr *e, char *name, int binding)
+{
+	Exprs *x;
+	Clause *cl;
+
+	if(e == nil) return 0;
+	if(e->kind == Evar) return strcmp(e->text, name) == 0;
+	if(usesname(e->left, name, binding)) return 1;
+	if(!(binding && e->kind == Ebinseg) && usesname(e->right, name, binding)) return 1;
+	for(x=e->list; x!=nil; x=x->next)
+		if(usesname(x->expr, name, binding)) return 1;
+	for(cl=e->clauses; cl!=nil; cl=cl->next){
+		if(e->kind == Efun)
+			for(x=cl->patterns; x!=nil; x=x->next)
+				if(usesname(x->expr, name, 1)) return 0;
+		for(x=cl->patterns; x!=nil; x=x->next)
+			if(usesname(x->expr, name, 0)) return 1;
+		if(usesname(cl->guard, name, 0) || usesname(cl->body, name, 0)) return 1;
+	}
+	return 0;
+}
+
+static void
+freelift(Lift *l)
+{
+	Exprs *x;
+
+	while(l->clause.patterns != l->original){
+		x = l->clause.patterns;
+		l->clause.patterns = x->next;
+		exprfree(x->expr);
+		free(x);
+	}
+	free(l);
+}
+
+static int
+compilefun(Fcomp *f, Expr *e)
+{
+	Compiler *c;
+	Lift *l;
+	Exprs *x;
+	int i, r, k, first, n, pc;
+	char *name;
+
+	c = f->compiler;
+	name = e->text;
+	first = f->nextreg;
+	if(name == nil){
+		if(c->serial == NvMaxitem) return seterr(f,e,"function limit exceeded");
+		l = mallocz(sizeof *l, 1);
+		if(l == nil) return seterr(f,e,"out_of_memory");
+		*c->end = l;
+		c->end = &l->next;
+		l->fn.name = l->name;
+		l->fn.clauses = &l->clause;
+		l->clause = *e->clauses;
+		l->original = l->clause.patterns;
+		snprint(l->name, sizeof l->name, "$lambda%d", c->serial++);
+		name = l->name;
+		/* Prepend in reverse binding order, then stage in head order.
+		 * The queued compiler must not borrow this frame's bindings. */
+		for(i=f->nbind-1; i>=0; i--){
+			if(!usesname(e, f->bind[i].name, 0)) continue;
+			x = mallocz(sizeof *x, 1);
+			if(x == nil) return seterr(f,e,"out_of_memory");
+			x->next = l->clause.patterns;
+			l->clause.patterns = x;
+			x->expr = mallocz(sizeof *x->expr, 1);
+			if(x->expr == nil) return seterr(f,e,"out_of_memory");
+			x->expr->kind = Evar;
+			x->expr->span = e->span;
+			x->expr->text = strdup(f->bind[i].name);
+			if(x->expr->text == nil) return seterr(f,e,"out_of_memory");
+		}
+		for(x=l->clause.patterns; x!=l->original; x=x->next){
+			r = newreg(f,e);
+			if(r < 0 || emit(f, Omove, r, findbind(f,x->expr->text), 0) < 0) return -1;
+		}
+	}
+	n = f->nextreg-first;
+	k = constant(c, Kfunc, 0, name);
+	r = newreg(f,e);
+	if(k < 0 || r < 0) return -1;
+	pc = emit(f, Oclosure, r, k, first);
+	if(pc < 0) return -1;
+	f->func->insn[pc].d = n;
+	return r;
+}
+
 static int
 compileexpr(Fcomp *f, Expr *e, int tail)
 {
@@ -1366,6 +1487,19 @@ compileexpr(Fcomp *f, Expr *e, int tail)
 		return d;
 	case Eblock: return compileblock(f, e, tail);
 	case Ebinary: return compilebinary(f, e);
+	case Efun:
+		return compilefun(f, e);
+	case Eapply:
+		r = compileexpr(f, e->left, 0);
+		if(r < 0 || compilelist(f, e->list, &first, &count, e) < 0) return -1;
+		if(tail)
+			return emit(f, Otailapply, r, first, count) < 0 ? -1 : Rnone;
+		d = newreg(f,e);
+		if(d < 0) return -1;
+		pc = emit(f, Oapply, d, r, first);
+		if(pc < 0) return -1;
+		f->func->insn[pc].d = count;
+		return d;
 	case Ecall:
 		r = compileintrinsic(f,e);
 		if(r != -2) return r;
@@ -1701,7 +1835,7 @@ fail:
 int
 nvreserved(char *s)
 {
-	return strcmp(s,"binary_join") == 0 || strcmp(s,"float_bits") == 0 || strcmp(s,"bits_float") == 0 ||
+	return strcmp(s,"term_compare") == 0 || strcmp(s,"binary_join") == 0 || strcmp(s,"float_bits") == 0 || strcmp(s,"bits_float") == 0 ||
 		strcmp(s,"demonitor") == 0 || strcmp(s,"monitor") == 0 || strcmp(s,"print") == 0 || strcmp(s,"eprint") == 0 || typetest(s) >= 0;
 }
 
@@ -1739,14 +1873,32 @@ validatemodule(NvModule *m, char *err, int nerr)
 
 #include "gridopt.h"
 
+/* Drain the queue between source functions. No pointer to m->func is
+ * held over its realloc, even for a deeply nested anonymous function. */
+static int
+appendfunction(Compiler *c, Fn *f)
+{
+	NvModule *m;
+	NvFunc *p;
+
+	m = c->module;
+	if(m->nfunc == NvMaxitem){ snprint(c->err,c->nerr,"function limit exceeded"); return -1; }
+	p = realloc(m->func, (m->nfunc+1)*sizeof *p);
+	if(p == nil){ snprint(c->err,c->nerr,"out_of_memory"); return -1; }
+	m->func = p;
+	p = &m->func[m->nfunc++];
+	memset(p, 0, sizeof *p);
+	return compilefunction(c, f, p);
+}
+
 static NvModule *
 compilelayout(Program *program, char *keep, int extended, char *err, int nerr)
 {
 	Compiler c;
 	NvModule *m;
-	NvFunc *p;
+	Lift *l;
 	Fn *f;
-	int i;
+	int i, rc;
 
 	err[0] = 0;
 	m = mallocz(sizeof *m, 1);
@@ -1757,14 +1909,17 @@ compilelayout(Program *program, char *keep, int extended, char *err, int nerr)
 		f->regarity = extended ? regarity(f) : loopregarity(f);
 	c.err = err;
 	c.nerr = nerr;
+	c.serial = 0;
 	for(f = program->fns; f != nil; f = f->next){
-		if(m->nfunc == NvMaxitem){ snprint(err,nerr,"function limit exceeded"); nvmodulefree(m); return nil; }
-		p = realloc(m->func, (m->nfunc+1)*sizeof *p);
-		if(p == nil){ snprint(err,nerr,"out_of_memory"); nvmodulefree(m); return nil; }
-		m->func = p;
-		memset(&m->func[m->nfunc], 0, sizeof m->func[m->nfunc]);
-		m->nfunc++;
-		if(compilefunction(&c, f, &m->func[m->nfunc-1]) < 0){ nvmodulefree(m); return nil; }
+		c.pending = nil;
+		c.end = &c.pending;
+		rc = appendfunction(&c, f);
+		while((l = c.pending) != nil){
+			if(rc == 0) rc = appendfunction(&c, &l->fn);
+			c.pending = l->next;
+			freelift(l);
+		}
+		if(rc < 0){ nvmodulefree(m); return nil; }
 	}
 	for(i = 0; i < m->nfunc; i++)
 		if(m->func[i].ninsn == 0){ snprint(err,nerr,"empty compiled function"); nvmodulefree(m); return nil; }

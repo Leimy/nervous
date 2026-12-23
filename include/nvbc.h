@@ -110,6 +110,10 @@ enum {
 	Obinbyteat, /* a=dst b=binary c=byte offset d=mismatch target */
 	/* Guard comparisons branch on false or a comparison fault. */
 	Oguardlt, Oguardle, Oguardgt, Oguardge, Oguardeq, Oguardne,
+	Otermcmp, /* a=dst b,c=terms in collection order */
+	Oclosure, /* dst, function constant, first capture register, count */
+	Oapply, /* dst, function register, first argument register, count */
+	Otailapply, /* function register, first argument register, count */
 	Nopcode,
 };
 
@@ -148,6 +152,7 @@ struct NvModule {
 	NvConst *konst;
 	int nfunc;
 	NvFunc *func;
+	uint generation; /* REPL load generation, zero for a standalone image */
 };
 
 int nvfuncindex(NvModule *, char *);

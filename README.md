@@ -14,6 +14,10 @@ It prints `51`. Start `./nervous -i` for an interactive actor shell. [REPL walkt
 
 Build your first [stateful actor service](docs/actor-services.md) with calls, casts, deadlines and monitored shutdown. [Runnable meter](examples/meter.nv)
 
+Count the distinct nodes offering each service with [maps, sets and lists](docs/collections.md). [Runnable example](examples/service_counts.nv)
+
+Try [first-class functions](docs/semantics.md#function-values) with [map, filter and fold](examples/callbacks.nv). Run `./nervous -L lib -r examples/callbacks.nv main` to get `50`.
+
 For compute-heavy list traversals, the optional native build precompiles eligible loops in selected modules. [Build and run native loops](tools/native/README.md)
 
 The [experimental JIT](tools/jit/README.md) supports ARM64 and AMD64. On 9front, check the ARM64 kernel prerequisite before running it or its tests.
@@ -22,6 +26,7 @@ On Apple Silicon, the experimental [macOS runner](platform/darwin/README.md) exe
 
 ## Find your way
 
+- **Understand scheduling.** A reduction is a unit of VM work. An actor normally gets 1,000 per turn. [Trace a four-reduction call and see two actors share a scheduler](docs/reductions.md).
 - **Resume development.** Start with the last verified runs, validation commands, and open work. [Handoff](RESUME.md)
 - **Understand the system.** The documentation index leads to the language, bytecode, collections, distribution, and scheduler documents. [Documentation index](docs/README.md) · [Accepted baseline](docs/CURRENT-STATE.md)
 - **Find the code.** `cmd/` holds the launcher and tools, `lib/` the compiler, runtime and Nervous modules, and `include/` the shared C interfaces. Regression drivers live in `tests/`. Measurements live in `bench/`. [Implementation map](STATUS.md#current-implementation-map)

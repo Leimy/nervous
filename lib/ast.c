@@ -197,6 +197,13 @@ printexpr(Biobuf *b, Expr *e)
 		Bprint(b, ")"); break;
 	case Etuple:
 		Bprint(b, "(tuple"); printlist(b, e->list); Bprint(b, ")"); break;
+	case Efun:
+		Bprint(b, "(fn");
+		if(e->text != nil) Bprint(b, " %s", e->text);
+		else printclauses(b, e->clauses);
+		Bprint(b, ")"); break;
+	case Eapply:
+		Bprint(b, "(apply "); printexpr(b, e->left); printlist(b, e->list); Bprint(b, ")"); break;
 	case Ecall:
 		Bprint(b, "(call %s", e->text); printlist(b, e->list); Bprint(b, ")"); break;
 	case Eblock:

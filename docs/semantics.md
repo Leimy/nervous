@@ -11,9 +11,10 @@ The implemented subset contains:
 - exact tuples, written `${a, b}`;
 - immutable proper lists, written `[]`, `[a, b]` or `[head | tail]` (D106);
 - binaries, written `<<...>>` (milestone 09, D076-D079; see "Binaries" below);
-- opaque PIDs and Refs (D038).
+- opaque PIDs and Refs (D038)
+- named function values and lexical closures (D108).
 
-Maps, closures, `@` whole-value binding, transparent forwarding of arbitrary PIDs, links, and catch semantics are deferred.
+General maps and sets are [library values](collections.md#maps). Map literals, `@` whole-value binding, transparent forwarding of arbitrary PIDs, links, and catch semantics are deferred.
 
 Remote actors are reached through local proxies. Named nodes can share a connection, register services and monitor exported actors. [Distribution](distribution.md)
 
@@ -31,6 +32,29 @@ Equality and literal patterns preserve type: `1 == 1.0` is false. Positive and n
 
 `float_bits(x)` returns the signed 64-bit integer with the same bits as the float. `bits_float(i)` reconstructs a finite float from those bits. The distributed codec uses tag 12 and eight big-endian bytes. Both peers must support this tag to exchange floats. Other wire tags retain their encodings.
 
+## Collection order
+
+`term_compare(a, b)` returns the integer `-1`, `0` or `1`. Zero means
+exactly `a == b` for completed comparisons. Both operands are evaluated
+once from left to right. The intrinsic is unavailable in clause guards.
+The existing ordering operators still require numbers.
+
+1. Numbers compare by numeric value without rounding integers to doubles.
+   An integer precedes a float of equal numeric value. Signed float zeroes
+   compare equal.
+2. Atoms compare by the bytes of their names.
+3. References, then functions, then PIDs. References and PIDs compare
+   by opaque identity. Functions compare by capture count, local code
+   identity and then captured values in binding order.
+   Do not infer time, creation order or a portable encoding from this.
+4. Tuples compare by arity first, then by fields from left to right.
+5. Lists compare lexicographically by element. A shorter equal prefix
+   comes first.
+6. Binaries compare lexicographically by unsigned byte value.
+
+As in equality, the depth and per-traversal work limits can fault
+`system_limit`. [Using maps and sets](collections.md#maps)
+
 ## Variables and scope
 
 Variables are single-assignment. `_` never binds. An already-bound variable in a pattern compares for equality.
@@ -45,19 +69,50 @@ Tuple and list patterns match exact shapes. A list pattern such as `[a, b | rest
 
 Clauses are ordered. Exact arity makes clauses of different tuple arities disjoint, but patterns of the same arity may overlap and retain source-order behavior.
 
-A function, `match`, or `receive` clause may carry a guard: `fn f(x) when x > 0 { ... }`, `pattern when guard => body`. The guard is evaluated after the pattern has matched and bound its variables and before the clause is selected; the clause is selected only if the guard yields exactly `'true`. A guard that yields `'false` or any non-boolean, or that faults for any reason (`badarith` on a nonnumeric operand, `divide_by_zero`, `overflow`, ...), makes the clause fail like a pattern mismatch: the next clause is tried, and in a `receive` the candidate stays in the mailbox. A guard can never terminate the process. Guard expressions are restricted to literals, variables, tuple and list construction, the operators, and the type tests `is_float`, `is_int`, `is_atom`, `is_tuple`, `is_list`, `is_pid`, `is_ref`, `is_binary`. A guard may not contain calls, bindings, blocks, `match`, `receive`, `if`, binary aggregates, or any process or I/O form; each is a compile error (D060, D079). The type tests are also ordinary expressions usable anywhere. A negative numeric literal is a pattern.
+A function, `match`, or `receive` clause may carry a guard: `fn f(x) when x > 0 { ... }`, `pattern when guard => body`. The guard is evaluated after the pattern has matched and bound its variables and before the clause is selected; the clause is selected only if the guard yields exactly `'true`. A guard that yields `'false` or any non-boolean, or that faults for any reason (`badarith` on a nonnumeric operand, `divide_by_zero`, `overflow`, ...), makes the clause fail like a pattern mismatch: the next clause is tried, and in a `receive` the candidate stays in the mailbox. A guard can never terminate the process. Guard expressions are restricted to literals, variables, tuple and list construction, the operators, and the type tests `is_float`, `is_int`, `is_atom`, `is_tuple`, `is_list`, `is_pid`, `is_ref`, `is_binary`, `is_function`. A guard may not contain calls, bindings, blocks, `match`, `receive`, `if`, binary aggregates, or any process or I/O form; each is a compile error (D060, D079). The type tests are also ordinary expressions usable anywhere. A negative numeric literal is a pattern.
 
 A direct failed match exits the current process abnormally.
 
 ## Functions
 
-The initial implementation has statically named functions only. An unqualified function name resolves within its source unit or to an intrinsic. A direct import exposes exported functions under the module name (D098). Every function receives one semantic argument tuple, so clauses of different tuple arities may coexist. A conventional call `f(a, b)` supplies `${a, b}`; the compiler may avoid materializing that tuple when unobservable. There are no anonymous functions or closures in the early subset.
+An unqualified function name resolves within its source unit or to an intrinsic. A direct import exposes exported functions under the module name (D098). Every function receives one semantic argument tuple, so clauses of different tuple arities may coexist. A conventional call `f(a, b)` supplies `${a, b}`; the compiler may avoid materializing that tuple when unobservable.
 
 A function is written as one or more adjacent declarations `fn name(pattern, ...) { ... }`; each declaration is one clause and the clauses are tried in source order (D058). A non-adjacent redeclaration is a duplicate-function error. `fn main() { ... }` is an ordinary clause with an empty head, so it faults `function_clause` when called with arguments.
 
 `spawn worker(args...)` names a statically resolved function and evaluates its arguments left to right; they form the child's semantic argument tuple.
 
 A call in tail position is a proper tail call: it replaces the caller's frame rather than pushing a new one, so it does not count against the frame limit and self-recursion in tail position runs in constant frame depth. Tail position is the final expression of a function clause body, the final expression of a block that is itself in tail position, and every branch of an `if`, every clause body of a `match` or `receive`, and the `after` body of a `receive`, when that construct is itself in tail position. Anything that still needs the call's value afterwards -- a binding `x = f()`, a send `pid ! f()`, an operator operand, a tuple element, an `exit f()` -- is not a tail call. This is what makes an Erlang-style message loop (`fn loop(s) { receive { m => loop(s2); } }`) and a generator that recurses once per element viable under the bounded frame limit.
+
+### Function values
+
+`fn twice` refers to all clauses of the named function. `fn lists.reverse`
+requires the same direct import and export as a qualified static call.
+Intrinsic names cannot be taken as values. Wrap one in an anonymous
+function such as `fn(x) { is_int(x) }`.
+
+An expression `fn(x) { x + n }` creates a single-clause closure over
+the current value of `n`. The head accepts the usual patterns and an
+optional `when` guard. Parameter bindings are fresh and shadow outer
+names. Other outer bindings referenced by the body, guard or nested
+closures are captured by value. Body patterns test captured bindings
+using the usual single-assignment rules. `self` refers to the actor
+executing the body. Bind `parent = self` outside it to capture a PID.
+
+`f.(a, b)` calls a value. Evaluate the callee once, then its arguments
+from left to right. Static `f(a, b)` still resolves the name at compile
+time. An indirect call on a non-function faults `bad_function`. If no
+clause matches, including on wrong arity, it faults `function_clause`.
+An indirect tail call replaces the current frame. A guard may use
+`is_function(x)` but cannot create or invoke a function.
+
+Functions print as `<function>`. Two are equal when they name the same
+local code and have equal captures. Distinct anonymous sites are
+different even with identical bodies. Functions can travel through
+local spawn arguments and messages within one code image. They have
+no distributed encoding. An interactive `:load` starts a new generation.
+Calling an old binding from the new generation faults `bad_function`.
+
+[Callbacks on lists](collections.md#list-callbacks) · [D108](decisions.md#d108---function-values)
 
 ## Expressions
 
@@ -72,6 +127,11 @@ Calls, aggregate elements, and operator operands evaluate left to right. Binding
 ## Processes and messages
 
 Nervous processes are lightweight VM processes, not Plan 9 processes or libthread threads. They are executed by one or more schedulers, each a Plan 9 proc sharing the runtime's memory (`nervous -p N`, D070, D081-D089). A program cannot observe which scheduler runs it, how many there are, or when a process moves between them: every rule in this section holds identically at N=1 and at N>1, and single-scheduler execution is the same code with N=1, not a separate mode (D087). At every instant exactly one scheduler owns a process; a running process never moves, and a waiting process stays with the scheduler that owns it until it is woken there (D083).
+
+An actor can yield in the middle of a computation without an explicit
+receive. The scheduler budgets work in reductions. Calls and callbacks
+share the running actor's budget. A runnable actor that exhausts it
+rejoins the queue with its progress saved. [Reductions and scheduling](reductions.md)
 
 Send is asynchronous. Ordinary message terms are copied into a self-contained mailbox fragment; no mailbox points into the sender's private heap.
 

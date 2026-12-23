@@ -97,7 +97,7 @@ walk(Expr *e, Unit *u, Unit *units)
 	char *dot;
 
 	if(e==nil) return;
-	if(e->kind==Ecall || e->kind==Espawn || e->kind==Espawnmonitor){
+	if((e->kind==Efun && e->text!=nil) || e->kind==Ecall || e->kind==Espawn || e->kind==Espawnmonitor){
 		dot = strchr(e->text,'.');
 		if(dot!=nil){
 			*dot = 0;
@@ -105,9 +105,15 @@ walk(Expr *e, Unit *u, Unit *units)
 				if(strcmp(im->name,e->text)==0) break;
 			if(im==nil) sysfatal("%s:%d: missing import %s",u->name,e->span.line,e->text);
 			target = lookup(units->next,im->name);
-			for(f=target->program->fns; f!=nil; f=f->next)
-				if(strcmp(f->name,dot+1)==0 && f->exported) break;
 			*dot = '.';
+			/* A REPL prompt sees the frozen, already qualified unit. */
+			if(target == nil){
+				for(f=u->program->fns; f!=nil; f=f->next)
+					if(strcmp(f->name,e->text)==0 && f->exported) break;
+			}else{
+				for(f=target->program->fns; f!=nil; f=f->next)
+					if(strcmp(f->name,dot+1)==0 && f->exported) break;
+			}
 			if(f==nil) sysfatal("%s:%d: %s is not exported",u->name,e->span.line,e->text);
 		}else if(u!=units && !nvreserved(e->text))
 			qualify(&e->text,u->name);
@@ -117,6 +123,17 @@ walk(Expr *e, Unit *u, Unit *units)
 	for(x=e->list; x!=nil; x=x->next)
 		walk(x->expr,u,units);
 	clauses(e->clauses,u,units);
+}
+
+void
+nvlinkprompt(Program *pr, Fn *prompt, char *file)
+{
+	Unit root;
+
+	memset(&root, 0, sizeof root);
+	root.program = pr;
+	root.name = file;
+	clauses(prompt->clauses, &root, &root);
 }
 
 void

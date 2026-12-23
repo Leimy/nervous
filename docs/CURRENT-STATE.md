@@ -42,6 +42,8 @@ Named peers can also use `node.stream` over pinned SSH. On zombie, one persisten
 
 ## Collections and examples
 
+[M43](../milestones/43-collections.md) adds persistent [maps and sets](collections.md#maps), stable list sorting and `term_compare` for all term kinds. [Function values](semantics.md#function-values) support named targets and lexical capture. Map and set operations and [list callbacks](collections.md#list-callbacks) live in Nervous. Saved modules using comparison or function instructions need the updated executor. [AMD64 verification](../milestones/43-collections.md#amd64-verification) · [How actors share a scheduler](reductions.md)
+
 M32 implements proper lists and list patterns in the language, REPL and symbolic bytecode. M31 introduced flat byte grids. [List acceptance](../milestones/32-lists.md) Loaded byte grids use one immutable row-major binary. Incrementally built grids share rows through an integer map. The API and traversal results agree across representations. The native suites passed on limb (arm64) and zombie (amd64). [Collection contracts](collections.md) · [M31 acceptance](../milestones/31-grid-collections.md)
 
 Both published Perilous Pier samples passed the puzzle suite on limb from source and saved bytecode. [Day 4 example](../examples/README.md#2026-day-4--perilous-pier)

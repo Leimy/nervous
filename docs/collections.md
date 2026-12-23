@@ -1,6 +1,10 @@
 # Collections in Nervous
 
-Use a list for a variable-length sequence, a tuple for a fixed group, a binary for bytes, and `intmap` for lookup by signed integer key. Existing libraries also use chains of two-element tuples with an explicit terminator, including the FIFO representation below.
+Use [lists](#lists) for sequences, [maps](#maps) for lookup by any term,
+[sets](#sets) for unique elements and [intmap](#integer-maps) for
+integer-only keys. Import the modules you need and compile with `-L lib`.
+All updates leave earlier versions usable. Some older APIs, including
+the FIFO implementation, also use explicit tuple chains.
 
 ## Lists
 
@@ -18,6 +22,130 @@ fn main() {
 This returns `${1, [2, 3], [3, 2, 1]}`. Prepending takes constant time and retains the original tail. Reversal takes linear time. `[x, y]` matches exactly two elements, while `[x, y | _]` accepts more. `is_list(x)` works in guards and returns true for the empty list. Local actors can send lists and pass them as spawn arguments.
 
 For chunks of bytes, `binary_join(["ab", "", "c"])` returns the binary `"abc"`. The older pair-chain input remains supported. Perilous Pier prepends each line, reverses once, and joins the chunks at EOF. [Day 4 solver](../examples/perilous_pier.nv)
+
+The [lists module](../lib/lists.nv) takes the sequence first. All linear
+walks use tail calls. [Pass a function](#list-callbacks) to transform
+elements, select a subset or compute a running result.
+
+| Operation | Result |
+|---|---|
+| `length(xs)`, `member(xs, x)`, `delete(xs, x)` | Count, exact membership, or a list with the first matching element removed |
+| `reverse(xs)`, `reverse(xs, tail)` | Reversed elements followed by the optional list tail |
+| `append(xs, ys)`, `concat(xss)` | Join two lists, or concatenate one level of a list of lists |
+| `at(xs, i)` | Zero-based `${'ok, value}` or `'none` for an out-of-range integer |
+| `split(xs, n)`, `take(xs, n)`, `drop(xs, n)` | `${prefix, suffix}`, just the prefix, or just the suffix. Nonnegative counts clamp at the end. |
+| `zip(xs, ys)`, `unzip(pairs)` | List of pairs, or a pair of lists. Unequal lengths exit with `'length_mismatch`. |
+| `seq(lo, hi)`, `sum(xs)` | Inclusive ascending integer range (empty if reversed), or checked numeric sum starting at zero |
+| `min(xs)`, `max(xs)` | `${'ok, element}` or `'none` on an empty list |
+| `sort(xs)`, `usort(xs)`, `merge(xs, ys)` | Stable merge sort, sorted distinct terms, or a stable merge of two already sorted lists |
+
+Sorting uses O(n log n) comparisons and O(log n) nested calls.
+`lists.usort([2, 1.0, 1, 2])` returns `[1, 1.0, 2]`.
+
+## List callbacks
+
+Filter a sequence, square the selected numbers and add the results.
+
+```nv
+import lists;
+
+fn square(x) { x * x }
+
+fn main() {
+    limit = 3;
+    keep = fn(x) { x >= limit };
+    xs = lists.filter([1, 2, 3, 4, 5], keep);
+    squares = lists.map(xs, fn square);
+    lists.foldl(squares, 0, fn(x, sum) { sum + x })
+}
+```
+
+Here `keep` captures `limit`. You can also call it directly as `keep.(4)`.
+The [runnable example](../examples/callbacks.nv) returns the predicate
+from a helper. Run `./nervous -L lib -r examples/callbacks.nv main` to get `50`.
+
+| Operation | Behavior |
+|---|---|
+| `lists.map(xs, f)` | Return a list of `f.(x)` results in input order. |
+| `lists.filter(xs, f)` | Keep `x` if `f.(x)` returns `'true`. Drop it on `'false`. Any other result faults `match_fail`. |
+| `lists.foldl(xs, initial, f)` | Replace the accumulator with `f.(x, acc)` for each element and return the final value. |
+
+Each operation checks that `f` is a function, even on an empty list.
+With no elements, map and filter return `[]` and fold returns `initial`.
+No callback runs in that case. Otherwise callbacks run once per element,
+left to right, in the calling actor. They can send, receive or fault.
+The traversal uses constant frame depth. The callback can use its own frames.
+[Function values and capture rules](semantics.md#function-values)
+
+## Maps
+
+`maps` accepts any Nervous term as a key or value. This example records a
+service on two different nodes. For an example that also uses sets, run
+[service_counts.nv](../examples/service_counts.nv) with `./nervous -L lib -r examples/service_counts.nv main`.
+
+```nv
+import maps;
+
+fn main() {
+    a = maps.put(maps.new(), ${'limb, 'counter}, 7);
+    b = maps.put(a, ${'zombie, 'counter}, 42);
+    'none = maps.get(a, ${'zombie, 'counter});
+    ${'ok, 42} = maps.get(b, ${'zombie, 'counter});
+    maps.values(b)
+}
+```
+
+The result is `[7, 42]`. Updates return new values and share the
+unchanged subtrees of an AVL tree. Lookup, insertion and deletion use
+O(log n) key comparisons. A comparison can itself walk a long key.
+Use [intmap](#integer-maps) for integer-only workloads that need floor
+lookup or the specialized AVL JIT.
+
+| Operation | Result |
+|---|---|
+| `maps.new()`, `maps.size(m)`, `maps.is_empty(m)` | Empty map, cached entry count, or boolean |
+| `maps.put(m, key, value)`, `maps.remove(m, key)` | Updated map. Removing a missing key is harmless. |
+| `maps.has(m, key)`, `maps.get(m, key)` | Boolean membership, or `${'ok, value}` on a hit and `'none` on a miss |
+| `maps.get(m, key, default)` | Unwrapped value or the supplied default. The default is evaluated even on a hit. |
+| `maps.from_list(pairs)`, `maps.merge(a, b)` | Last pair for each key wins. In a merge, `b` wins. |
+| `maps.to_list(m)`, `maps.keys(m)`, `maps.values(m)` | Proper lists of `${key, value}` pairs, keys or values, all in key order |
+| `maps.iterator(m)`, `maps.next(it)` | Snapshot cursor, then `${key, value, next_cursor}` or `'end` |
+| `maps.equal(a, b)` | Same keys and structurally equal values, independent of tree shape |
+
+## Sets
+
+`sets.from_list(["west", "east", "east"])` contains two distinct binaries.
+`sets.to_list` returns them in order. The [set module](../lib/sets.nv)
+uses a map with one fixed value per key.
+
+| Operation | Result |
+|---|---|
+| `sets.new()`, `sets.from_list(xs)`, `sets.to_list(s)` | Empty set, distinct elements, or sorted proper list |
+| `sets.add(s, x)`, `sets.remove(s, x)` | New set with or without `x` |
+| `sets.size(s)`, `sets.is_empty(s)`, `sets.member(s, x)` | Count, emptiness or membership |
+| `sets.union(a, b)`, `sets.intersection(a, b)`, `sets.difference(a, b)` | Either input, both inputs, or elements in `a` absent from `b` |
+| `sets.is_subset(a, b)`, `sets.is_disjoint(a, b)`, `sets.equal(a, b)` | All of `a` in `b`, no shared element, or identical members |
+| `sets.iterator(s)`, `sets.next(it)` | Snapshot cursor, then `${element, next_cursor}` or `'end` |
+
+## Key equality and order
+
+Keys use ordinary exact equality. `1` and `1.0` are different keys,
+while `-0.0` and `0.0` refer to the same one. Binary keys compare all
+bytes, including embedded zeroes. Atoms compare by name. Local PIDs
+and references compare by identity and stay opaque. The [total order](semantics.md#collection-order)
+also drives `lists.sort` and both iterators.
+
+Treat map and set representations as private. Ordinary `==` compares
+the actual tuple tree, so two insertion orders can produce different
+terms for the same bindings. Use `maps.equal` or `sets.equal` for
+contents. If the collection itself needs to be a key, use its ordered
+`to_list` result when equivalent contents should match. This also
+applies to nested collections.
+
+A local message copies the data it carries. Send only the keys or
+values the receiver needs. Cursors retain part of a tree and are
+intended for local traversal. Existing term-depth, message-size and
+wire-codec limits still apply.
 
 ## Integer maps
 

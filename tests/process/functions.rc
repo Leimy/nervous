@@ -1,0 +1,122 @@
+#!/bin/rc
+rfork e
+root=$1
+tmp=$2
+cd $root && mkdir $tmp || exit setup
+src=tests/process/functions.nv
+bc=$tmp/functions.nvb
+./nervous -L lib -c $src >$bc && ./nervous -b $bc >$tmp/dis && cmp $bc $tmp/dis || exit bytecode
+for(op in closure apply tailapply)
+    grep -s ' '^$op^' ' $bc || exit lowering
+./nervous -f $src >$tmp/formatted.nv && ./nervous -L lib -c $tmp/formatted.nv >$tmp/recompiled &&
+    cmp $bc $tmp/recompiled || exit format
+fn check {
+    want=$1
+    shift
+    got=`{./nervous $*} || {echo failed $*; exit run}
+    if(! ~ $"got $want){echo wrong answer $* $"got; exit result}
+}
+fn reject {
+    want=$1
+    shift
+    if(./nervous $* >$tmp/out >[2]$tmp/err){echo unexpected success $*; exit accepted}
+    grep -s $want $tmp/err || {cat $tmp/err; exit wrong-error}
+}
+check 50 -L lib -r examples/callbacks.nv main
+for(mode in source saved){
+    args=(-L lib -r $src)
+    if(~ $mode saved) args=(-X $bc)
+    check '''ok' $args main
+    check '''ok' -G $args send
+    check '''ok' -p 2 $args send
+    check 8 $args compact
+}
+# A GC retry must not repeat an instruction, message or reduction.
+for(mode in normal stress){
+    opt=()
+    if(~ $mode stress) opt=-G
+    ./nervous -s $opt -X $bc main >$tmp/out >[2]$tmp/stats &&
+        grep -s '^''ok$' $tmp/out || exit result
+    awk '/^stats: dispatches / {print $5; got=1} END {exit !got}' $tmp/stats >$tmp/$mode || exit reductions
+}
+cmp $tmp/normal $tmp/stress && grep -s '^stats: GC [1-9]' $tmp/stats || exit retry
+check '''ok' -p 1 -X $bc fair
+check 20000 -H 2048 -X $bc tail
+check 8390656 -X $bc growth
+reject system_limit -H 2048 -X $bc growth
+reject bad_function -X $bc invalid
+reject function_clause -X $bc wrong
+reject divide_by_zero -X $bc failed
+reject match_fail -X $bc bad_filter
+reject mailbox_full -X $bc over_limit
+echo 'fn main() { fn(x) { x + missing } }' >$tmp/bad.nv
+reject 'unbound variable' -c $tmp/bad.nv
+echo 'import lists; fn main() { fn lists.fold }' >$tmp/bad.nv
+reject 'not exported' -L lib -c $tmp/bad.nv
+echo 'fn run(f) when f.(1) { 1 }' >$tmp/bad.nv
+reject 'guard' -c $tmp/bad.nv
+
+# Check capture and call operands independently of the compiler.
+fn bad {
+    echo 'module
+const func main
+func main 3
+0: '^$2^'
+1: return 0
+end' >$tmp/bad.nvb
+    reject $1 -X $tmp/bad.nvb main
+}
+bad uninitialized 'closure 1 0 2 1'
+bad uninitialized 'apply 1 2 0 0'
+bad uninitialized 'apply 1 0 2 1'
+bad uninitialized 'tailapply 2 0 0'
+bad uninitialized 'tailapply 0 1 1'
+bad operand 'closure 1 1 0 0'
+bad range 'closure 1 0 2 2'
+bad range 'apply 1 0 2 2'
+bad range 'tailapply 0 4 0'
+for(op in 'closure 1 0 0 0' 'apply 1 0 0 0' 'tailapply 0 0 0'){
+    echo 'module
+const func main
+func main 2
+0: guard 3
+1: '^$op^'
+2: guardend
+3: return 0
+end' >$tmp/guard.nvb
+    reject 'not allowed in guard' -X $tmp/guard.nvb main
+}
+
+# Old prompt sites remain callable after other expressions. Reloading
+# invalidates stale code, even if the new image reuses the same index.
+echo 'n = 10
+f = fn(x) { n + x }
+n = 20
+f.(1)
+g = fn(y) { fn(x) { y + f.(x) } }
+h = g.(4)
+h.(2)
+f.(3)
+:load examples/callbacks.nv
+f.(4)
+r = fn lists.reverse
+r.([1, 2])
+k = at_least(5)
+k.(6)
+:quit' | ./nervous -L lib -i >$tmp/session >[2]$tmp/errors || exit repl
+echo '10
+<function>
+20
+11
+<function>
+<function>
+16
+13
+loaded examples/callbacks.nv
+<function>
+[2, 1]
+<function>
+''true' >$tmp/want
+cmp $tmp/want $tmp/session && grep -s bad_function $tmp/errors || exit repl-answer
+rm -r $tmp || exit cleanup
+echo ok - first-class functions, captures, list callbacks, GC, fairness, verifier and REPL

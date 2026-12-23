@@ -15,3 +15,12 @@ fn generation {
     test -e $tmp/$phase.done && grep -s '^''ok$' $tmp/$phase.log || exit server-shutdown
     ~ $outcome '' || exit $outcome
 }
+
+# The private namespace can release the last /srv reference just after
+# generation has returned. Keep the final leak check bounded.
+fn boardclosed {
+    for(delay in 0.01 0.02 0.05 0.10){
+        if(test -e /srv/$1) sleep $delay
+    }
+    ! test -e /srv/$1
+}

@@ -23,6 +23,17 @@ reject() {
     grep -F "$want" "$tmp/err" >/dev/null || { cat "$tmp/err" >&2; exit 1; }
 }
 smoke=$d/smoke.nvb
+ok "'ok" -X "$d/collections.nvb" main
+ok "'ok" -X "$d/collections.nvb" churn
+ok "'ok" -G -X "$d/collections.nvb" mailbox
+ok "'ok" -X "$d/functions.nvb" main
+ok "'ok" -G -X "$d/functions.nvb" main
+ok "'ok" -G -X "$d/functions.nvb" send
+ok "'ok" -X "$d/functions.nvb" fair
+ok 20000 -X "$d/functions.nvb" tail
+ok 8390656 -X "$d/functions.nvb" growth
+reject bad_function -X "$d/functions.nvb" invalid
+reject function_clause -X "$d/functions.nvb" wrong
 ok 42 -p 1 -X "$smoke" watch
 ok 42 -X "$smoke" timer
 ok 3.75 -X "$smoke" float_sum

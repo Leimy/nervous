@@ -104,6 +104,15 @@ starts a single-scheduler interactive session. Enter one expression or binding p
 Use
 .B :load
 followed by a source path to make its functions available. Actors, bindings and the shell mailbox survive across prompts. A failed expression rolls back VM state. Output already written stays visible.
+Bind a closure with
+.B "f = fn(x) { x + 1 }"
+and call it at a later prompt with
+.BR f.(41) .
+The session retains anonymous definitions until the next successful
+.BR :load .
+That command replaces the linked program and its imports.
+Calling a function binding from an earlier load faults
+.BR bad_function .
 .B :quit
 or EOF ends the session.
 .PP
@@ -250,6 +259,18 @@ has no effect under
 .B \-x
 or
 .BR \-t .
+.IP
+A reduction is a unit of VM work.
+A dispatch gives one actor a turn, normally up to 1,000 reductions.
+Most bytecode instructions cost one.
+Calls and list callbacks share the current turn.
+A runnable actor that uses its budget rejoins the queue.
+Waiting, collection or completion can end a turn early.
+The per-dispatch figure divides total reductions by total dispatches.
+Use wall time to compare speed.
+For a worked example see
+.B docs/reductions.md
+in the source tree.
 .TP
 .B \-G
 Force a garbage collection at every allocating instruction's
@@ -328,24 +349,20 @@ and
 .BR \-X .
 .TP
 .BI \-w " visits"
-Cap the number of term nodes one traversing instruction \(em
-.BR == ,
-.BR print ,
-.BR eprint ,
-the root process's
-.BR return / exit
-copy, or a
-.BR spawn 's
-argument copy \(em may visit; a traversal that would exceed
+Limit a single counted traversal to
 .I visits
-faults that process with
-.BR system_limit ,
-as the term-depth ceiling already does (D080).
-.B 0
-(the default) is no cap. Independently of the cap, those instructions
-always charge one reduction per eight nodes visited, so a process
-evaluating equality on a large shared term ends its quantum instead of
-holding the scheduler. Applies only under
+term nodes.
+Examples include equality, term_compare, printing, copying spawn
+arguments and copying a final result or exit reason.
+Exceeding this limit normally faults the actor with
+.BR system_limit .
+The default of zero disables the cap.
+At ordinary instruction boundaries the VM charges one extra reduction
+per eight visits and carries the remainder forward.
+A large traversal can take a turn past its budget.
+Final result and exit copies check the cap but finish before the VM
+adds the last traversal charge to the statistics.
+Applies under
 .B \-r
 and
 .BR \-X .
@@ -457,15 +474,22 @@ or
 .B eprint
 \(em faults
 .B bad_process_context
-immediately. Use
+immediately. The standalone modes
+.B \-x
+and
+.B \-t
+have a total budget of 1,000,000 reductions.
+Exhausting it before completion reports
+.BR reduction_limit .
+Use
 .B \-X
-instead for a program that uses processes.
+for a program that needs processes or successive scheduler turns.
 .TP
 .BI \-t " bytecode entry " "[ args ... ]"
 Like
 .BR \-x ,
-but additionally trace every executed instruction (reduction count,
-function, program counter and opcode) to standard error, and prefix
+but additionally trace every executed instruction (reduction count before
+the instruction, function, program counter and opcode) to standard output, and prefix
 the final result with
 .BR "value " .
 Same single-process restriction as

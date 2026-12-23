@@ -6,6 +6,26 @@ M28 demonstrates local one-for-one supervision with a remote observer. [Experime
 
 Keep examples small and assign each to the earliest milestone that can execute it. Each one should demonstrate a stated runtime goal, not just syntax; the comment at the top of the file says which goal and what output to expect.
 
+## Passing functions to list operations
+
+[Callbacks](callbacks.nv) captures a threshold in a predicate, passes
+a named function to `lists.map` and folds the squares of 3, 4 and 5
+into `50`. [List callbacks](../docs/collections.md#list-callbacks)
+
+```rc
+./nervous -L lib -r examples/callbacks.nv main
+```
+
+## Counting distinct services
+
+[Service counts](service_counts.nv) groups announcements by service name
+and uses a set to count each node once. It prints
+`[${'counter, 2}, ${'logger, 1}]` in name order. [Collections](../docs/collections.md)
+
+```rc
+./nervous -L lib -r examples/service_counts.nv main
+```
+
 ## Calling a stateful actor
 
 [M41 meter](meter.nv) starts a monitored actor, sends an update, reads

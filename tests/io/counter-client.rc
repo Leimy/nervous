@@ -151,7 +151,7 @@ fn advance {
 	outcome=$status
 }
 if(! ~ $outcome ''){echo both-restart failed in $tmp >[1=2]; exit $outcome}
-if(test -e /srv/$board) exit srv-board-leak
+boardclosed $board || exit srv-board-leak
 rm -r $tmp || exit cleanup
 if(~ $3 done) echo ok - lost retirement reply, both sides restarted, sequence 2 applied once
 if not echo ok - both endpoints restarted before resume, one increment and unchanged journal

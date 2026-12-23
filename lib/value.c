@@ -54,7 +54,7 @@ static ulong atomtextcap;
 static ulong atomcount;
 static ulong atommax = NvAtomDefaultlimit;
 
-/* Dynamic indices are ulong (32 bits on every supported target). */
+/* Builtin atoms live above the dynamic index space on every host. */
 #define NvBuiltinbase (1ULL<<32)
 static char *builtinname[] = {
 	"bad_argument", "bad_binary", "bad_constant", "bad_element",
@@ -312,6 +312,8 @@ nvtermkind(NvTerm t)
 		return Vpid;
 	}
 	switch(NvHdrkind(NvBoxptr(t)[0])){
+	case Bfun:
+		return Vfun;
 	case Blist:
 		return Vlist;
 	case Btuple:
@@ -340,14 +342,14 @@ char *
 nvtermatom(NvTerm t)
 {
 	uvlong id;
-	ulong slot;
 
-	/* Builtins start at 2^32. The low word is the slot in either table. */
+	/* Builtins start at 2^32. Extract the low word explicitly:
+	 * ulong is wider on Darwin and 6c loses a 2^32 subtraction
+	 * folded into a scaled address. */
 	id = t >> 2;
-	slot = (ulong)id;
 	if(id >= NvBuiltinbase)
-		return builtinname[slot];
-	return atomtext[slot];
+		return builtinname[(u32int)id];
+	return atomtext[id];
 }
 
 uvlong
@@ -600,7 +602,7 @@ next:
 		a = nvtupleelem(a, 1);
 		b = nvtupleelem(b, 1);
 		goto next;
-	case Vtuple:
+	case Vfun: case Vtuple:
 		n = nvtuplelen(a);
 		if(n != nvtuplelen(b))
 			return 0;
@@ -626,6 +628,105 @@ int
 nvtermequalw(NvTerm a, NvTerm b, NvWork *w)
 {
 	return termequal(a, b, 1, w, worklimit(w));
+}
+
+/* Compare without rounding a 64-bit integer through binary64. */
+int
+nvintfloatcmp(vlong i, double d)
+{
+	vlong whole;
+
+	if(d >= 9223372036854775808.0) return -1;
+	if(d < -9223372036854775808.0) return 1;
+	whole = (vlong)d;
+	if(i != whole) return i < whole ? -1 : 1;
+	return ((double)whole > d) - ((double)whole < d);
+}
+
+/* D107: keep the public order independent of the type-test codes.
+ * Only the language's finite numbers reach this path. A numeric tie
+ * between unlike kinds places the integer first. */
+static int
+termcmp(NvTerm a, NvTerm b, ulong depth, NvWork *w, uvlong limit)
+{
+	static int rank[] = {0, 1, 5, 4, 2, 7, 0, 6, 3}; /* Vint through Vfun */
+	int ka, kb, i, n, m, c;
+	vlong x, y;
+	uvlong u, v;
+	double f, g;
+
+next:
+	if(depth > NvMaxtermdepth || VISIT(w, limit))
+		return NvTermlimit;
+	if(a == b)
+		return 0;
+	ka = nvtermkind(a);
+	kb = nvtermkind(b);
+	if(ka == Vnil || kb == Vnil)
+		return NvTermlimit;
+	if(rank[ka] != rank[kb])
+		return rank[ka] < rank[kb] ? -1 : 1;
+	if(ka != kb){
+		if(ka == Vint){
+			c = nvintfloatcmp(nvtermint(a), nvtermfloat(b));
+			return c == 0 ? -1 : c;
+		}
+		c = nvintfloatcmp(nvtermint(b), nvtermfloat(a));
+		return c == 0 ? 1 : -c;
+	}
+	switch(ka){
+	case Vint:
+		x = nvtermint(a);
+		y = nvtermint(b);
+		return (x > y) - (x < y);
+	case Vfloat:
+		f = nvtermfloat(a);
+		g = nvtermfloat(b);
+		return (f > g) - (f < g);
+	case Vatom:
+		c = strcmp(nvtermatom(a), nvtermatom(b));
+		return (c > 0) - (c < 0);
+	case Vpid:
+		return a < b ? -1 : 1;
+	case Vref:
+		u = nvrefincarnation(a);
+		v = nvrefincarnation(b);
+		if(u != v) return u < v ? -1 : 1;
+		u = nvrefcounter(a);
+		v = nvrefcounter(b);
+		return (u > v) - (u < v);
+	case Vbin:
+		u = nvbinlen(a);
+		v = nvbinlen(b);
+		c = memcmp(nvbinbytes(a), nvbinbytes(b), u < v ? u : v);
+		if(c != 0) return c < 0 ? -1 : 1;
+		return (u > v) - (u < v);
+	case Vfun: case Vtuple:
+		n = nvtuplelen(a);
+		m = nvtuplelen(b);
+		if(n != m) return n < m ? -1 : 1;
+		for(i = 0; i < n; i++){
+			c = termcmp(nvtupleelem(a, i), nvtupleelem(b, i), depth+1, w, limit);
+			if(c != 0) return c;
+		}
+		return 0;
+	case Vlist:
+		n = nvtuplelen(a);
+		m = nvtuplelen(b);
+		if(n == 0 || m == 0) return (n > m) - (n < m);
+		c = termcmp(nvtupleelem(a, 0), nvtupleelem(b, 0), depth+1, w, limit);
+		if(c != 0) return c;
+		a = nvtupleelem(a, 1);
+		b = nvtupleelem(b, 1);
+		goto next;
+	}
+	return NvTermlimit;
+}
+
+int
+nvtermcomparew(NvTerm a, NvTerm b, NvWork *w)
+{
+	return termcmp(a, b, 1, w, worklimit(w));
 }
 
 static int
@@ -680,6 +781,9 @@ termprint(Biobuf *b, NvTerm t, ulong depth, NvWork *w, uvlong limit)
 		Bprint(b, ">>");
 		return 0;
 	}
+	case Vfun:
+		Bprint(b, "<function>");
+		return 0;
 	case Vlist:
 		Bputc(b, '[');
 		hit = 0;
@@ -944,7 +1048,7 @@ heapcopy(NvHeap *h, NvTerm src, NvTerm *out, ulong depth, NvWork *w, uvlong limi
 		*out = root;
 		return 0;
 	}
-	case Btuple:
+	case Bfun: case Btuple:
 		n = nvtuplelen(src);
 		if(n == 0){
 			t = nvtuple(h, nil, 0);
@@ -964,6 +1068,8 @@ heapcopy(NvHeap *h, NvTerm src, NvTerm *out, ulong depth, NvWork *w, uvlong limi
 			}
 		}
 		t = nvtuple(h, tmp, n);
+		if(t != NvNil)
+			NvBoxptr(t)[0] = NvBoxptr(src)[0];
 		free(tmp);
 		if(t == NvNil)
 			return -1;
@@ -1054,7 +1160,7 @@ fragcount(NvTerm t, ulong depth, uvlong *count, uvlong maxwords, NvWork *w, uvlo
 			t = nvtupleelem(t, 1);
 			if(VISIT(w, limit)) return NvTermlimit;
 		}
-	case Btuple:
+	case Bfun: case Btuple:
 		n = nvtuplelen(t);
 		*count += 1+n;
 		if(*count+1 > maxwords)
@@ -1125,11 +1231,11 @@ fragbuild(NvTerm t, NvTerm *word, uvlong *top, NvTerm *out)
 			out = &word[pos+2];
 			t = nvtupleelem(t, 1);
 		}
-	case Btuple:
+	case Bfun: case Btuple:
 		n = nvtuplelen(t);
 		pos = *top;
 		*top += 1+n;
-		word[pos] = NvHdr(Btuple, n);
+		word[pos] = NvBoxptr(t)[0];
 		for(i = 0; i < n; i++){
 			rc = fragbuild(nvtupleelem(t, i), word, top, &child);
 			if(rc != 0)

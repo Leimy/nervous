@@ -15,7 +15,7 @@ enum {
 static int
 kindok(int k)
 {
-	return k == Vint || k == Vatom || k == Vtuple || k == Vpid || k == Vref || k == Vbin || k == Vfloat || k == Vlist;
+	return k == Vint || k == Vatom || k == Vtuple || k == Vpid || k == Vref || k == Vbin || k == Vfloat || k == Vlist || k == Vfun;
 }
 
 /* D078: a binary integer segment's width is a compile-time byte count. */
@@ -75,6 +75,16 @@ verifyinsn(NvModule *m, NvFunc *f, int pc, NvInsn *i, char *err, int nerr)
 	case Ojump:
 		if(!targetok(f, i->a)) return bad(err,nerr,f,pc,"bad jump target");
 		break;
+	case Oclosure: case Oapply:
+		if(!regok(f,i->a) || i->c < 0 || i->c > f->nreg || i->d < 0 || i->d > f->nreg-i->c)
+			return bad(err,nerr,f,pc,"bad function register range");
+		if(i->op == Oclosure ? !constok(m,i->b,Kfunc) : !regok(f,i->b))
+			return bad(err,nerr,f,pc,"bad function operand");
+		break;
+	case Otailapply:
+		if(!regok(f,i->a) || i->b < 0 || i->b > f->nreg || i->c < 0 || i->c > f->nreg-i->b)
+			return bad(err,nerr,f,pc,"bad tailapply register range");
+		break;
 	case Ocallregs:
 		if(!regok(f,i->a) || !constok(m,i->b,Kfunc) || !regok(f,i->c) ||
 		   i->d < 1 || i->d > f->nreg-i->c)
@@ -125,7 +135,7 @@ verifyinsn(NvModule *m, NvFunc *f, int pc, NvInsn *i, char *err, int nerr)
 	case Ogetelem:
 		if(!regok(f,i->a) || !regok(f,i->b) || i->c < 0) return bad(err,nerr,f,pc,"bad getelem operand");
 		break;
-	case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
+	case Otermcmp: case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
 		if(!regok(f,i->a) || !regok(f,i->b) || !regok(f,i->c)) return bad(err,nerr,f,pc,"bad integer operation register");
 		break;
@@ -339,7 +349,7 @@ verifyguards(NvFunc *f, char *err, int nerr)
 			if(guardedge(f, pc, i->a, out, region, err, nerr) < 0)
 				goto fail;
 			break;
-		case Otailcall: case Oreturn: case Ofail: case Oexit:
+		case Otailapply: case Otailcall: case Oreturn: case Ofail: case Oexit:
 			fall = 0;
 			break;
 		}
@@ -389,12 +399,18 @@ checkreads(NvFunc *f, int pc, NvInsn *i, ulong *s, char *err, int nerr)
 		break;
 	case Obinjoin: case Ofloatbits: case Obitsfloat: case Omove:
 		return readreg(f, pc, s, i->b, err, nerr);
+	case Otailapply:
+		if(readreg(f, pc, s, i->a, err, nerr) < 0) return -1;
+		/* fall through */
 	case Otuple:
 		for(j = 0; j < i->c; j++)
 			if(readreg(f, pc, s, i->b+j, err, nerr) < 0)
 				return -1;
 		break;
-	case Ocallregs:
+	case Oapply:
+		if(readreg(f, pc, s, i->b, err, nerr) < 0) return -1;
+		/* fall through */
+	case Oclosure: case Ocallregs:
 		for(j = 0; j < i->d; j++)
 			if(readreg(f, pc, s, i->c+j, err, nerr) < 0) return -1;
 		break;
@@ -413,7 +429,7 @@ checkreads(NvFunc *f, int pc, NvInsn *i, ulong *s, char *err, int nerr)
 		return readreg(f, pc, s, i->b, err, nerr);
 	case Odemonitor: case Omonitor: case Olistget: case Ogetelem: case Oistype:
 		return readreg(f, pc, s, i->b, err, nerr);
-	case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
+	case Otermcmp: case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
 	case Osend:
 		if(readreg(f, pc, s, i->b, err, nerr) < 0)
@@ -453,8 +469,8 @@ transfer(NvInsn *i, ulong *s)
 		for(j = 1; j <= i->b; j++)
 			setreg(s, j);
 		break;
-	case Oloadk: case Ofloatbits: case Obitsfloat: case Omove: case Otuple: case Ocall: case Ocallregs: case Olistget: case Ogetelem:
-	case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
+	case Oloadk: case Ofloatbits: case Obitsfloat: case Omove: case Otuple: case Oclosure: case Oapply: case Ocall: case Ocallregs: case Olistget: case Ogetelem:
+	case Otermcmp: case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
 	case Odemonitor: case Omonitor: case Oself: case Omakeref: case Osend: case Ospawn: case Ospawnmonitor: case Oprint: case Oeprint:
 	case Oistype: case Obinjoin:
@@ -600,7 +616,7 @@ verifyflow(NvFunc *f, int nargs, char *err, int nerr)
 			 */
 			edge(f, i->a, out, in, seen, queued, queue, &qt, &nq);
 			break;
-		case Otailcall: case Oreturn: case Ofail: case Oexit:
+		case Otailapply: case Otailcall: case Oreturn: case Ofail: case Oexit:
 			fall = 0;
 			break;
 		}

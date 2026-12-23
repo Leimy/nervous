@@ -1,5 +1,128 @@
-// Return a new spine, sharing each element with the input.
-export fn reverse(xs) { reverse_into(xs, []) }
+// Proper lists. All linear walks are tail-recursive.
+export fn length(xs) { count(xs, 0) }
+fn count([], n) { n }
+fn count([_ | rest], n) { count(rest, n + 1) }
 
+export fn reverse(xs) { reverse_into(xs, []) }
+fn reverse(xs, tail) when is_list(tail) { reverse_into(xs, tail) }
 fn reverse_into([], acc) { acc }
 fn reverse_into([head | tail], acc) { reverse_into(tail, [head | acc]) }
+
+export fn append(xs, ys) when is_list(ys) { reverse_into(reverse(xs), ys) }
+export fn concat(xss) { flatten_one(xss, []) }
+fn flatten_one([], acc) { reverse(acc) }
+fn flatten_one([xs | rest], acc) { flatten_one(rest, reverse_into(xs, acc)) }
+
+export fn member([], _) { 'false }
+fn member([x | _], x) { 'true }
+fn member([_ | rest], x) { member(rest, x) }
+
+// Remove just the first occurrence and share the remaining suffix.
+export fn delete(xs, x) { without(xs, x, []) }
+fn without([], _, acc) { reverse(acc) }
+fn without([x | rest], x, acc) { reverse_into(acc, rest) }
+fn without([head | rest], x, acc) { without(rest, x, [head | acc]) }
+
+// As with bytegrid, the first index is zero.
+export fn at([x | _], 0) { ${'ok, x} }
+fn at([_ | rest], n) when is_int(n) and n > 0 { at(rest, n - 1) }
+fn at(xs, n) when is_list(xs) and is_int(n) { 'none }
+
+export fn split(xs, n) when is_list(xs) and is_int(n) and n >= 0 {
+    prefix(xs, n, [])
+}
+fn prefix(xs, 0, acc) { ${reverse(acc), xs} }
+fn prefix([], _, acc) { ${reverse(acc), []} }
+fn prefix([x | rest], n, acc) { prefix(rest, n - 1, [x | acc]) }
+
+export fn take(xs, n) {
+    ${front, _} = split(xs, n);
+    front
+}
+export fn drop(xs, n) when is_list(xs) and is_int(n) and n >= 0 { skip(xs, n) }
+fn skip(xs, 0) { xs }
+fn skip([], _) { [] }
+fn skip([_ | rest], n) { skip(rest, n - 1) }
+
+export fn zip(xs, ys) { pairs(xs, ys, []) }
+fn pairs([], [], acc) { reverse(acc) }
+fn pairs([x | xs], [y | ys], acc) { pairs(xs, ys, [${x, y} | acc]) }
+fn pairs(_, _, _) { exit 'length_mismatch }
+
+export fn unzip(pairs) { columns(pairs, [], []) }
+fn columns([], a, b) { ${reverse(a), reverse(b)} }
+fn columns([${x, y} | rest], a, b) { columns(rest, [x | a], [y | b]) }
+
+export fn seq(first, last) when is_int(first) and is_int(last) {
+    if first > last { [] } else { range(first, last, []) }
+}
+fn range(first, first, acc) { [first | acc] }
+fn range(first, last, acc) { range(first, last - 1, [last | acc]) }
+
+export fn sum(xs) { total(xs, 0) }
+fn total([], n) { n }
+fn total([x | rest], n) { total(rest, n + x) }
+
+export fn min([]) { 'none }
+fn min([x | rest]) { best(rest, x, -1) }
+export fn max([]) { 'none }
+fn max([x | rest]) { best(rest, x, 1) }
+fn best([], x, _) { ${'ok, x} }
+fn best([y | rest], x, direction) {
+    chosen = if term_compare(y, x) == direction { y } else { x };
+    best(rest, chosen, direction)
+}
+
+// Stable merge sort. Consume n elements and return the untouched suffix.
+// Only the balanced split recurses with a pending call frame.
+export fn sort(xs) {
+    ${sorted, []} = sort_n(xs, length(xs));
+    sorted
+}
+fn sort_n(xs, 0) { ${[], xs} }
+fn sort_n([x | rest], 1) { ${[x], rest} }
+fn sort_n(xs, n) {
+    mid = n / 2;
+    ${left, remaining} = sort_n(xs, mid);
+    ${right, suffix} = sort_n(remaining, n - mid);
+    ${merge(left, right), suffix}
+}
+
+export fn merge(xs, ys) { combine(xs, ys, []) }
+fn combine([], ys, acc) { reverse_into(acc, ys) }
+fn combine(xs, [], acc) { reverse_into(acc, xs) }
+fn combine(xs, ys, acc) {
+    [x | xt] = xs;
+    [y | yt] = ys;
+    if term_compare(x, y) <= 0 { combine(xt, ys, [x | acc]) }
+    else { combine(xs, yt, [y | acc]) }
+}
+
+export fn usort(xs) { dedup(sort(xs), []) }
+fn dedup([], acc) { reverse(acc) }
+fn dedup([x | rest], acc) {
+    match acc {
+        [x | _] => dedup(rest, acc);
+        _ => dedup(rest, [x | acc])
+    }
+}
+
+// Call once per element in input order. Keep the pending results in a
+// reversed list so the number of frames is independent of the length.
+export fn map(xs, f) when is_function(f) { map_into(xs, f, []) }
+fn map_into([], _, acc) { reverse(acc) }
+fn map_into([x | xs], f, acc) { map_into(xs, f, [f.(x) | acc]) }
+
+export fn filter(xs, f) when is_function(f) { filter_into(xs, f, []) }
+fn filter_into([], _, acc) { reverse(acc) }
+fn filter_into([x | xs], f, acc) {
+    match f.(x) {
+        'true => filter_into(xs, f, [x | acc]);
+        'false => filter_into(xs, f, acc)
+    }
+}
+
+// The callback receives the element first and the accumulator second.
+export fn foldl(xs, initial, f) when is_function(f) { fold(xs, initial, f) }
+fn fold([], acc, _) { acc }
+fn fold([x | xs], acc, f) { fold(xs, f.(x, acc), f) }

@@ -1,0 +1,144 @@
+// Persistent AVL tree. Keys use exact term equality. Iteration is ordered.
+// Keep the integer-only intmap layout independent of this one.
+export fn new() { 'empty_map }
+
+export fn size('empty_map) { 0 }
+fn size(${_, _, _, count, _, _}) { count }
+
+export fn is_empty(tree) { tree == 'empty_map }
+
+export fn get('empty_map, _) { 'none }
+fn get(${k, v, _, _, left, right}, key) {
+    match term_compare(key, k) {
+        0 => ${'ok, v};
+        -1 => get(left, key);
+        1 => get(right, key)
+    }
+}
+fn get(tree, key, default) {
+    match get(tree, key) {
+        'none => default;
+        ${'ok, v} => v
+    }
+}
+
+export fn has(tree, key) { get(tree, key) != 'none }
+
+fn height('empty_map) { 0 }
+fn height(${_, _, h, _, _, _}) { h }
+
+fn node(k, v, left, right) {
+    a = height(left);
+    b = height(right);
+    h = if a > b { a + 1 } else { b + 1 };
+    ${k, v, h, 1 + size(left) + size(right), left, right}
+}
+
+fn rotate_left(k, v, left, ${rk, rv, _, _, rl, rr}) {
+    node(rk, rv, node(k, v, left, rl), rr)
+}
+fn rotate_right(k, v, ${lk, lv, _, _, ll, lr}, right) {
+    node(lk, lv, ll, node(k, v, lr, right))
+}
+
+fn balance(k, v, left, right) {
+    delta = height(left) - height(right);
+    if delta > 1 {
+        ${lk, lv, _, _, ll, lr} = left;
+        child = if height(ll) < height(lr) { rotate_left(lk, lv, ll, lr) } else { left };
+        rotate_right(k, v, child, right)
+    } else if delta < -1 {
+        ${rk, rv, _, _, rl, rr} = right;
+        child = if height(rr) < height(rl) { rotate_right(rk, rv, rl, rr) } else { right };
+        rotate_left(k, v, left, child)
+    } else { node(k, v, left, right) }
+}
+
+export fn put('empty_map, key, value) {
+    ${key, value, 1, 1, 'empty_map, 'empty_map}
+}
+fn put(${k, v, h, n, left, right}, key, value) {
+    match term_compare(key, k) {
+        0 => ${k, value, h, n, left, right};
+        -1 => balance(k, v, put(left, key, value), right);
+        1 => balance(k, v, left, put(right, key, value))
+    }
+}
+
+export fn remove('empty_map, _) { 'empty_map }
+fn remove(${k, v, _, _, left, right}, key) {
+    match term_compare(key, k) {
+        -1 => balance(k, v, remove(left, key), right);
+        1 => balance(k, v, left, remove(right, key));
+        0 => join(left, right)
+    }
+}
+
+fn join('empty_map, right) { right }
+fn join(left, 'empty_map) { left }
+fn join(left, right) {
+    ${first, value, rest} = pop_min(right);
+    balance(first, value, left, rest)
+}
+
+fn pop_min(${k, v, _, _, 'empty_map, right}) { ${k, v, right} }
+fn pop_min(${k, v, _, _, left, right}) {
+    ${first, value, rest} = pop_min(left);
+    ${first, value, balance(k, v, rest, right)}
+}
+
+// The cursor borrows immutable subtrees of this version.
+export fn iterator(tree) { descend(tree, []) }
+fn descend('empty_map, stack) { stack }
+fn descend(tree, stack) {
+    ${_, _, _, _, left, _} = tree;
+    descend(left, [tree | stack])
+}
+
+export fn next([]) { 'end }
+fn next([${key, value, _, _, _, right} | stack]) {
+    ${key, value, descend(right, stack)}
+}
+
+export fn from_list(pairs) { insert_all(new(), pairs) }
+fn insert_all(tree, []) { tree }
+fn insert_all(tree, [${key, value} | rest]) {
+    insert_all(put(tree, key, value), rest)
+}
+
+export fn to_list(tree) { collect(tree, 'pairs, []) }
+export fn keys(tree) { collect(tree, 'keys, []) }
+export fn values(tree) { collect(tree, 'values, []) }
+
+fn collect('empty_map, _, acc) { acc }
+fn collect(${k, v, _, _, left, right}, what, acc) {
+    rest = collect(right, what, acc);
+    item = match what {
+        'keys => k;
+        'values => v;
+        'pairs => ${k, v}
+    };
+    collect(left, what, [item | rest])
+}
+
+// Right-hand bindings win. Compare entries, not tree shapes.
+export fn merge(a, b) { overlay(a, iterator(b)) }
+fn overlay(tree, it) {
+    match next(it) {
+        'end => tree;
+        ${k, v, rest} => overlay(put(tree, k, v), rest)
+    }
+}
+
+export fn equal(a, b) {
+    size(a) == size(b) and same(iterator(a), iterator(b))
+}
+fn same(a, b) {
+    match next(a) {
+        'end => 'true;
+        ${k, v, rest} => match next(b) {
+            ${k, v, tail} => same(rest, tail);
+            _ => 'false
+        }
+    }
+}
