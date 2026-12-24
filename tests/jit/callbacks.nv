@@ -66,3 +66,17 @@ fn fixed() {
     2305843009213693954 = sum([1], 2305843009213693951);
     'ok
 }
+
+// Two captures and a wide literal take the fold beyond the first nine
+// expression registers. AMD64 keeps the extra values in private slots.
+fn affine(scale, bias) {
+    fn(x, acc) { acc + (x - bias) * scale + 4294967297 }
+}
+fn wide() {
+    xs = lists.seq(1, 4096);
+    17592160937984 = lists.foldl(xs, 0, affine(-3, 5));
+    17592245098496 = lists.foldl(xs, 0, affine(7, -11));
+    // A multiplier outside signed 32-bit range needs the interpreter.
+    10737418242 = lists.foldl([1, 2], 0, affine(2147483648, 1));
+    'ok
+}

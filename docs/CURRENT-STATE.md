@@ -42,7 +42,7 @@ Named peers can also use `node.stream` over pinned SSH. On zombie, one persisten
 
 ## Collections and examples
 
-The interpreter can enter verified indirect calls with [arguments and captures in registers](bytecode.md#indirect-register-entry). The optional single-scheduler ARM64 loop JIT can [inline a guarded leaf callback](../tools/jit/README.md#guarded-callbacks). Both paths preserve the original instruction charges. [Measurements on limb](../bench/runs/m43-calls/README.md) · [AMD64 fallback on zombie](../bench/runs/m43-calls/amd64/README.md)
+The interpreter can enter verified indirect calls with [arguments and captures in registers](bytecode.md#indirect-register-entry). On ARM64 and AMD64, the optional single-scheduler loop JIT can [inline a guarded leaf callback](../tools/jit/README.md#guarded-callbacks). Both paths preserve the original instruction charges. [Measurements on limb](../bench/runs/m43-calls/README.md) · [Measurements on zombie](../bench/runs/m43-calls/amd64-inline/README.md)
 
 [M43](../milestones/43-collections.md) adds persistent [maps and sets](collections.md#maps), stable list sorting and `term_compare` for all term kinds. [Function values](semantics.md#function-values) support named targets and lexical capture. Map and set operations and [list callbacks](collections.md#list-callbacks) live in Nervous. The [extended library](../milestones/43-collections.md#iteration-and-queues) adds stable grouping, ordered folds, double-ended and priority queues, and [resumable line folds](collections.md#folding-lines). Saved modules using comparison or function instructions need the updated executor. [AMD64 verification](../milestones/43-collections.md#amd64-verification) · [How actors share a scheduler](reductions.md)
 

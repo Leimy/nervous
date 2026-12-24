@@ -15,7 +15,11 @@ captures between slices, checks overlap on a tail call and tests a valid
 function that needs X0. `mk jit-check` exercises
 [direct and guarded leaves](jit/callbacks.rc) through changing code, new
 captures, arithmetic fallback, forced collection, heap limits and a
-competing actor. The controls compare answers and reductions.
+competing actor. The controls compare answers and reductions. On
+ARM64 and AMD64 the `wide` fixture also requires native activity with
+two changing captures and a 64-bit literal. It repeats with off-process
+GC and checks fallback for a multiplier outside the signed 32-bit range.
+On AMD64 the driver also checks that linked calls remain inactive.
 
 The [iteration driver](process/iteration.rc) checks short-circuiting,
 callback order and failures, exact keys, map updates, stable priorities

@@ -143,7 +143,7 @@ Recompile saved images to use the new library operations.
 
 The [interpreter](../docs/bytecode.md#indirect-register-entry) can enter a
 verified function with captures and arguments in registers. The opt-in
-[ARM64 loop JIT](../tools/jit/README.md#guarded-callbacks) can guard and
+[loop JIT](../tools/jit/README.md#guarded-callbacks) can guard and
 inline a stable, nonallocating leaf. Direct `callregs` helpers can use
 the same emitter with their shorter original instruction charge.
 Both optimizations work with the original library and saved bytecode.
@@ -163,8 +163,21 @@ compare five configurations on identical saved bytecode.
 Zombie built the updated tree with `6c`. Both the ordinary suite and
 the suite with loop and AVL compilation enabled passed all 555 checks.
 All 132 AMD64 JIT checks passed. These runs cover the library additions,
-the verified second entry and the interpreter fallback. The ARM64 leaf
-compiler remains disabled on this backend. The named and capturing
+the verified second entry and the interpreter fallback. At this point leaf
+inlining was still disabled on AMD64. The named and capturing
 folds took 43% and 42% less time in the interpreter. Under the JIT
 each took 35% less than before. [Matched calls, line folds and
 Warehouse on zombie](../bench/runs/m43-calls/amd64/README.md)
+
+## AMD64 callback inlining
+
+The shared leaf compiler emits the callback body inside the caller.
+AMD64 already supported those operations. Its restriction on calls
+between native blocks remains in effect. [Use the callback controls](../tools/jit/README.md#guarded-callbacks).
+
+Both full suites passed 555 checks each on limb and zombie. The JIT
+suites passed all 150 checks on ARM64 and all 134 on AMD64, including a two-capture
+callback with a wide literal, a changed environment and an out-of-range
+multiplier. The [matched run on zombie](../bench/runs/m43-calls/amd64-inline/README.md)
+measured the named and capturing folds at 64 and 67 ms over 8,388,608
+list elements, down from 1,473.5 and 1,528 ms with inlining disabled.

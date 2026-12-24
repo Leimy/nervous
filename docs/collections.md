@@ -78,10 +78,11 @@ left to right, in the calling actor. They can send, receive or fault.
 The traversal uses constant frame depth. The callback can use its own frames.
 [Function values and capture rules](semantics.md#function-values)
 
-The executor can pass arguments and captures in registers. On ARM64,
-the opt-in JIT can compile a simple arithmetic callback into a hot loop.
-A different function at the same site is safe. Keep callback order and
-side effects in mind when choosing an operation.
+The executor can pass arguments and captures in registers. On ARM64 and
+AMD64, the opt-in JIT can compile a simple arithmetic callback into a
+hot loop. If the callback changes, the VM checks the new function
+before using compiled code. Keep callback order and side effects in
+mind when choosing an operation.
 [Call measurements](../bench/runs/m43-calls/README.md)
 
 ### More list operations

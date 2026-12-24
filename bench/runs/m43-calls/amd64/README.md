@@ -1,10 +1,9 @@
 # M43 callback fallback on zombie
 
-On 9front/amd64 the interpreter can pass explicit arguments and captures
-in registers. The [single-scheduler loop JIT](../../../../tools/jit/README.md#guarded-callbacks)
-still needs the interpreter for these leaf calls. The AMD64 backend
-returns zero from `nvjitcanlink`. The [ARM64 measurements](../README.md)
-also include native leaf inlining.
+These measurements used `3b9663352f80` before [AMD64 leaf
+inlining](../amd64-inline/README.md). The interpreter passed arguments
+and captures in registers. The loop JIT still used the interpreter for
+those calls. The [ARM64 measurements](../README.md) include inlining.
 
 Both full suites passed 555 checks each, first with the interpreter and
 then with the loop and AVL JITs enabled. All 132 AMD64 JIT checks passed.

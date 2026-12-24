@@ -4,9 +4,11 @@ The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M35 covers the 
 
 ## Last acceptance
 
-- **M43 on zombie.** The collection and callback changes passed both full suites (555 checks each) and all 132 JIT checks on 9front/amd64. [Fallback measurements](bench/runs/m43-calls/amd64/README.md) compare register entry with the previous interpreter and JIT using identical saved bytecode. The named and capturing folds took 43% and 42% less time in the interpreter. Generated callback code remains ARM64-only.
+- **M43 native callbacks on zombie.** Both ARM64 and AMD64 now [inline eligible callbacks](tools/jit/README.md#guarded-callbacks) within a single compiled loop. Both full suites passed on each host. [AMD64 results](bench/runs/m43-calls/amd64-inline/README.md) put the named and capturing folds at 64 and 67 ms, versus 55 ms for the handwritten loop. Use `nervous_loopjit=1 ./nervous-jit -p 1` and set `nervous_callbackjit=0` for the control.
 
-- **M43 callback execution on limb.** Both suites passed 555 checks each and `mk jit-check` passed 148. [Register entry](docs/bytecode.md#indirect-register-entry) works in the ordinary interpreter. [Guarded inlining](tools/jit/README.md#guarded-callbacks) needs the opt-in ARM64 loop JIT with one scheduler. Both list folds matched the 21 ms handwritten JIT median over 8,388,608 elements. [Measurements and reproduction](bench/runs/m43-calls/README.md). The earlier Mac results predate this change.
+- **M43 on zombie.** The collection and callback changes passed both full suites (555 checks each) and all 132 JIT checks on 9front/amd64. [Fallback measurements](bench/runs/m43-calls/amd64/README.md) compare register entry with the previous interpreter and JIT using identical saved bytecode. The named and capturing folds took 43% and 42% less time in the interpreter. This run predates AMD64 inlining.
+
+- **M43 callback execution on limb.** Both suites passed 555 checks each and `mk jit-check` passed 148. [Register entry](docs/bytecode.md#indirect-register-entry) works in the ordinary interpreter. [Guarded inlining](tools/jit/README.md#guarded-callbacks) needs the opt-in loop JIT with one scheduler. Both list folds matched the 21 ms handwritten JIT median over 8,388,608 elements. [Measurements and reproduction](bench/runs/m43-calls/README.md). The earlier Mac results predate this change.
 
 - **M43 library.** [Iteration, queues and line folds](milestones/43-collections.md#iteration-and-queues) passed both 554-check suites and all 139 JIT checks on limb. [Run the library measurements](bench/runs/m43-library/README.md) to compare handwritten recursion, direct calls and callbacks.
 

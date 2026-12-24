@@ -20,17 +20,21 @@ fn check {
         cmp $work/out $work/want || fail answer $entry $mode
         awk '/^stats: dispatches /{print $5; n++} END{exit n!=1}' $work/$mode.stats >$work/$mode.cost || fail cost
         cmp $work/stock.cost $work/$mode.cost || fail reductions $entry $mode
-        if(~ $objtype arm64 && ~ $mode on && ~ $p 1 && ~ $#* 0){
+        if(~ $objtype arm64 amd64 && ~ $mode on && ~ $p 1 && ~ $"* '' '-o 1'){
             if(! ~ $entry fixed)
                 grep -s '^stats: JIT callbacks [1-9]' $work/on.stats || fail missed $entry
-            if(~ $entry fair fixed)
-                awk '/^stats: loop JIT / && $8>90000 {ok=1} END{exit !ok}' $work/on.stats || fail activity
+            if(~ $entry fair fixed wide)
+                awk '/^stats: loop JIT / && $8>90000 {ok=1} END{exit !ok}' $work/on.stats || fail activity $entry
+            if(~ $objtype amd64)
+                grep -s '^stats: JIT direct 0 completed, 0 grid, 0 retries$' $work/on.stats || fail linked $entry
         }
         if not if(grep -s '^stats: JIT callbacks [1-9]' $work/$mode.stats)fail bypass $entry
     }
     echo ok - guarded callbacks $entry -p $p $*
 }
 check fair 25171968
+check wide '''ok'
+check wide '''ok' -o 1
 check fixed '''ok'
 check reuse '''ok'
 check switch_target '''ok'

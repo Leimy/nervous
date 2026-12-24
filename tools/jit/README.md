@@ -427,7 +427,7 @@ the normal copy and limit checks. See the [measurements](../../bench/runs/jit-fr
 
 ## Guarded callbacks
 
-The single-scheduler ARM64 loop JIT can inline a small function
+The single-scheduler ARM64 and AMD64 loop JITs can inline a small function
 passed as a value. The interpreter also supports [indirect register
 entry](../../docs/bytecode.md#indirect-register-entry) with JIT disabled.
 The following runs return 25,171,968 and check that a peer made progress.
@@ -459,13 +459,19 @@ already resolved the target and the call skips the unpack sequence,
 so that path has no closure check or unpack charge. Setting
 `nervous_callbackjit=0` turns off both kinds of leaf inlining. The normal
 JIT exclusions for tracing, stress, explicit limits and multiple
-schedulers apply. AMD64 keeps interpreter dispatch for `apply`.
+schedulers apply.
+
+On AMD64 the compiler emits the callback body inside the caller's
+loop using the existing operations, including the private slots for
+expression registers 10 through 15. Linking separate native blocks still
+requires `nvjitcanlink()`. This remains disabled on AMD64. A run can
+therefore report an inlined callback with zero `JIT direct` completions.
 
 `stats: JIT callbacks` counts published sites containing an inlined
 indirect callback. A fixed `callregs` alone does not increment it.
 The loop reduction statistic includes all native loops in
 the run. [ARM64 timings](../../bench/runs/m43-calls/README.md) ·
-[AMD64 fallback](../../bench/runs/m43-calls/amd64/README.md) ·
+[AMD64 timings](../../bench/runs/m43-calls/amd64-inline/README.md) ·
 [Regression](../../tests/jit/callbacks.rc)
 
 ## Tuple and list allocation

@@ -2,7 +2,7 @@
 
 ## Current position
 
-[M43 collections](milestones/43-collections.md) is complete. [Iteration, streaming folds and queues](milestones/43-collections.md#iteration-and-queues) passed on limb and zombie. [Callback measurements](bench/runs/m43-calls/README.md) cover register entry, ARM64 inlining and [AMD64 fallback](bench/runs/m43-calls/amd64/README.md). The [library](docs/collections.md) now supports ordered maps and sets keyed by any term, list operations and a [service directory example](examples/service_counts.nv). [Function values](docs/semantics.md#function-values) support [list callbacks](examples/callbacks.nv).
+[M43 collections](milestones/43-collections.md) is complete. [Iteration, streaming folds and queues](milestones/43-collections.md#iteration-and-queues) passed on limb and zombie. [Callback measurements](bench/runs/m43-calls/README.md) cover register entry and guarded inlining on ARM64 and [AMD64](bench/runs/m43-calls/amd64-inline/README.md). The [library](docs/collections.md) now supports ordered maps and sets keyed by any term, list operations and a [service directory example](examples/service_counts.nv). [Function values](docs/semantics.md#function-values) support [list callbacks](examples/callbacks.nv).
 
 [M42 native macOS runner](milestones/42-darwin.md) is in progress. The [interpreter](bench/runs/m42-darwin/README.md) and [opt-in ARM64 JIT](bench/runs/m42-jit/README.md) run saved bytecode on one scheduler and passed optimized and sanitizer checks. The [prime-count follow-up](bench/runs/m42-probes/README.md) avoids repeated checks for rejected sites. [AMD64 verification](bench/runs/m42-probes/amd64/README.md) covers the suites, prime-count and both Forest parts.
 

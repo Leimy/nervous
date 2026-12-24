@@ -1,6 +1,6 @@
 # Benchmarks
 
-Compare register entry and guarded callbacks on [limb](runs/m43-calls/README.md) with [the AMD64 fallback on zombie](runs/m43-calls/amd64/README.md). Both use the same M43 library program.
+Compare guarded callbacks on [limb](runs/m43-calls/README.md) and [zombie](runs/m43-calls/amd64-inline/README.md) with the [earlier AMD64 fallback](runs/m43-calls/amd64/README.md). All runs use the same M43 library program.
 
 [Collection and line callbacks](runs/m43-library/README.md) compare direct calls, folds, a map cursor and Warehouse input on limb with one scheduler.
 

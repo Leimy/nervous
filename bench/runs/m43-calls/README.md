@@ -4,7 +4,7 @@ One 9front/arm64 scheduler, 12 matched trials per cell, 480 fresh
 processes. The [driver](run.rc) runs the same [library program](../../library.nv)
 with five executor configurations. Times are medians of the VM wall
 statistic in milliseconds, including input construction and JIT warmup.
-[Raw samples](results.tsv) · [AMD64 fallback and Warehouse on zombie](amd64/README.md)
+[Raw samples](results.tsv) · [AMD64 inlining](amd64-inline/README.md) · [Earlier AMD64 fallback and Warehouse](amd64/README.md)
 
 | Workload | Interpreter before | Registers | JIT before | JIT with registers | JIT with inlining |
 |---|---:|---:|---:|---:|---:|

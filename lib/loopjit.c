@@ -114,7 +114,9 @@ nvloopstart(NvModule *m, int schedulers)
 		sites = mallocz(m->nfunc * (sizeof *sites + 1), 1);
 		if(sites != nil){
 			module = m;
-			callbacks = nvjitcanlink() && enabled("nervous_callbackjit");
+			/* Inlined leaves use ordinary loop ops. Only calls to
+			 * another code block require Jcallleaf support. */
+			callbacks = enabled("nervous_callbackjit");
 			direct = nvjitcanlink() && enabled("nervous_direct");
 			nestedgrid = direct && enabled("nervous_nested");
 			if(direct){
