@@ -18,6 +18,8 @@ Count the distinct nodes offering each service with [maps, sets and lists](docs/
 
 Try [first-class functions](docs/semantics.md#function-values) with [map, filter and fold](examples/callbacks.nv). Run `./nervous -L lib -r examples/callbacks.nv main` to get `50`.
 
+[Process input a line at a time](docs/collections.md#folding-lines), [group records](docs/collections.md#more-list-operations) or [order jobs by priority](docs/collections.md#priority-queues).
+
 For compute-heavy list traversals, the optional native build precompiles eligible loops in selected modules. [Build and run native loops](tools/native/README.md)
 
 The [experimental JIT](tools/jit/README.md) supports ARM64 and AMD64. On 9front, check the ARM64 kernel prerequisite before running it or its tests.

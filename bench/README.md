@@ -1,5 +1,9 @@
 # Benchmarks
 
+Compare register entry and guarded callbacks on [limb](runs/m43-calls/README.md) with [the AMD64 fallback on zombie](runs/m43-calls/amd64/README.md). Both use the same M43 library program.
+
+[Collection and line callbacks](runs/m43-library/README.md) compare direct calls, folds, a map cursor and Warehouse input on limb with one scheduler.
+
 [Skipping exhausted JIT checks](runs/m42-probes/README.md) measures prime-count, both Forest parts, arithmetic and rings with the same saved images.
 
 [Apple Silicon JIT](runs/m42-jit/README.md) compares the stock interpreter, the JIT binary with compilation off and on, and Erlang at one scheduler.

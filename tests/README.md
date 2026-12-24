@@ -8,6 +8,22 @@ indirect calls, tail recursion, callback order and faults, reduction counts,
 heap growth and limits, scheduler progress, local delivery, guard rejection,
 REPL reloads, formatting and saved bytecode. [Focused commands](../milestones/43-collections.md#validation)
 
+The [executor oracle](process/exectest.c) compares indirect register
+calls with traced tuple dispatch at quanta 1 through 16. It forces stack
+growth, retries after collection with one reduction left, moves boxed
+captures between slices, checks overlap on a tail call and tests a valid
+function that needs X0. `mk jit-check` exercises
+[direct and guarded leaves](jit/callbacks.rc) through changing code, new
+captures, arithmetic fallback, forced collection, heap limits and a
+competing actor. The controls compare answers and reductions.
+
+The [iteration driver](process/iteration.rc) checks short-circuiting,
+callback order and failures, exact keys, map updates, stable priorities
+and alternating queue operations. It verifies pause and resume on both
+cursor kinds and a reader actor with a CRLF split across reads. The
+[fixture](process/iteration.nv) runs from source and saved bytecode
+with additional forced collection and off-process GC checks.
+
 [Actor service checks](../milestones/41-actor-services.md#acceptance-on-limb)
 run under `tests/run.rc`. The focused driver covers both source and saved
 bytecode at one, two and four schedulers, including late replies after

@@ -14,7 +14,7 @@ The numbered [design decisions](decisions.md) settle conflicts between contracts
 | Instructions, verification and execution | [Bytecode](bytecode.md) |
 | Canonical source style | [Source format](format.md) |
 | Byte formatting and device writes | [Formatted output](formatted-output.md) |
-| Ordered maps, sets, lists and callbacks, integer maps, grids and queues | [Collections](collections.md) |
+| Map, set and list callbacks, streaming folds, grids, deques and priority queues | [Collections](collections.md) |
 | Local and named-node calls, replies and service lifetimes | [Actor services](actor-services.md) |
 | Durable RPC and retrying an operation ID | [Distributed counter](actor-services.md#a-durable-distributed-counter) |
 | Child readiness, shutdown and restart budgets | [One-for-one supervision](supervision.md) |

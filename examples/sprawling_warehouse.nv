@@ -81,21 +81,17 @@ fn finish('origins, ${low, _, jumps}) { count_at(jumps, 2026, low) }
 fn step('location, acc, op, guard) { if enabled(guard, acc) { apply(op, acc) } else { acc } }
 fn step('origins, state, op, guard) { counts(state, op, guard) }
 
-fn run(reader, mode, state) {
-    match lines.readline(reader) {
-        'eof => finish(mode, state);
-        ${'ok, line} => match parse(byteparse.fields_list(line)) {
-            ${'ok, op, guard} => run(reader, mode, step(mode, state, op, guard));
+fn solve(input, mode, initial) {
+    result = lines.fold_while(lines.bulk(input), initial, fn(line, state) {
+        match parse(byteparse.fields_list(line)) {
+            ${'ok, op, guard} => ${'cont, step(mode, state, op, guard)};
             err => err
-        };
+        }
+    });
+    match result {
+        ${'ok, state} => finish(mode, state);
         err => err
     }
-}
-fn solve(input, mode, initial) {
-    reader = lines.open(input);
-    result = run(reader, mode, initial);
-    lines.close(reader);
-    result
 }
 fn main(input) { solve(input, 'location, 2026) }
 // Initially every integer is the accumulator value of exactly one location.

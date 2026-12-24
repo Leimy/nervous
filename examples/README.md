@@ -19,7 +19,8 @@ into `50`. [List callbacks](../docs/collections.md#list-callbacks)
 ## Counting distinct services
 
 [Service counts](service_counts.nv) groups announcements by service name
-and uses a set to count each node once. It prints
+with `lists.foldl` and `maps.update_with`. Each service has a set of nodes.
+`maps.map` converts those sets to counts. It prints
 `[${'counter, 2}, ${'logger, 1}]` in name order. [Collections](../docs/collections.md)
 
 ```rc
@@ -140,7 +141,7 @@ The result is `${7, 5}`. The first count compares consecutive depths. The second
 ./nervous -I -L lib -r examples/password_philosophy.nv main <tests/puzzles/passwords.in
 ```
 
-The sample returns `${2, 1}`. The parser splits each line at the first colon, extracts the policy fields, and reads the lower bound together with the remaining range text. The solver checks both the occurrence count and the two one-based positions. [Source](password_philosophy.nv) · [Puzzle](https://adventofcode.com/2020/day/2)
+The sample returns `${2, 1}`. The parser splits each line at the first colon, extracts the policy fields, and reads the lower bound together with the remaining range text. The solver checks both the occurrence count and the two one-based positions. [`lines.fold_while`](../docs/collections.md#folding-lines) stops at the first malformed policy and the caller closes the reader actor. [Source](password_philosophy.nv) · [Puzzle](https://adventofcode.com/2020/day/2)
 
 ### 2026 Day 2 · Fulminating Farmland
 
@@ -244,7 +245,7 @@ Use `<input8` for your own password. [Solution](word_pass.nv) · [Sample](../tes
 
 ### 2026 Day 11 · Sprawling Warehouse
 
-Part One starts the accumulator at item number 2026 and reads one instruction at a time. Each comparison uses the accumulator value before that instruction. The sample ends at location 3545.
+Part One starts the accumulator at item number 2026 and reads one instruction at a time. Both parts use a [bulk line fold](../docs/collections.md#folding-lines) with a callback capturing the selected mode. Each comparison uses the accumulator value before that instruction. The sample ends at location 3545.
 
 ```rc
 ./nervous -I -L lib -r examples/sprawling_warehouse.nv main <input11

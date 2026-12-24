@@ -1,0 +1,67 @@
+#!/bin/rc
+# Run from the new project root. $1 supplies the two pre-change executors.
+rfork e
+if(! ~ $#* 1){echo 'usage: rc bench/runs/m43-calls/run.rc old-directory' >[1=2];exit usage}
+old=$1
+mkdir -p /tmp/nervous || exit scratch
+work=/tmp/nervous/callbacks-$pid
+mkdir $work || exit scratch
+fn fail { echo 'callback benchmark failed' $* 'in' $work >[1=2]; exit bench }
+$old/nervous -L lib -c bench/library.nv >$work/old.nvb &&
+./nervous -L lib -c bench/library.nv >$work/library.nvb &&
+cmp $work/old.nvb $work/library.nvb || fail bytecode
+awk 'BEGIN {for(i=0; i<65536; i++)print "log"}' >$work/input || fail input
+nervous_loopjit=1
+nervous_avljit=1
+fn measure {
+    nervous_callbackjit=0
+    switch($1){
+    case old
+        bin=$old/nervous
+    case oldjit
+        bin=$old/nervous-jit
+    case regs
+        bin=./nervous
+    case regsjit
+        bin=./nervous-jit
+    case native
+        bin=./nervous-jit
+        nervous_callbackjit=1
+    }
+    args=(-X $work/library.nvb $2 4096 2048)
+    want=51552190464
+    if(~ $2 cursor folded){
+        args=(-X $work/library.nvb $2 4096 256)
+        want=6444023808
+    }
+    if(~ $2 read_hand read_fold){
+        args=(-I -X $work/library.nvb $2)
+        want=65536
+    }
+    $bin -s -p 1 $args <$work/input >$work/out >[2]$work/stats || fail run $*
+    grep -s '^'^$want^'$' $work/out || fail result $*
+    awk '/^stats: dispatches / {print $5; n++} END {exit n!=1}' $work/stats >$work/cost || fail cost
+    if(test -f $work/$2.cost)cmp $work/cost $work/$2.cost || fail accounting $*
+    if not cp $work/cost $work/$2.cost || fail reference
+    awk -v 'trial='^$trial -v 'mode='^$1 -v 'entry='^$2 '
+        /^stats: wall / {ms=int(1000*$3+0.5)}
+        /^stats: dispatches / {r=$5; d=$3}
+        /^stats: GC / {g=$3; bad=$5}
+        /^stats: loop JIT / {j=$8}
+        /^stats: JIT callbacks / {sites=$4}
+        END {
+            if(!ms || !r || bad || g=="")exit 1
+            printf "%d\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\n",trial,mode,entry,ms,r,g,j,sites,d
+        }' $work/stats || fail stats $*
+}
+awk 'BEGIN {print "trial\tmode\tentry\tms\treductions\tcollections\tnative_reductions\tcallback_sites\tdispatches"}'
+for(trial in 1 2 3 4 5 6 7 8 9 10 11 12){
+    modes=(old regs oldjit regsjit native)
+    cases=(hand direct named capture cursor folded read_hand read_fold)
+    if(~ $trial 2 4 6 8 10 12){
+        modes=(native regsjit oldjit regs old)
+        cases=(read_fold read_hand folded cursor capture named direct hand)
+    }
+    for(entry in $cases)for(mode in $modes)measure $mode $entry
+}
+rm -r $work || exit cleanup

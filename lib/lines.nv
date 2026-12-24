@@ -147,3 +147,47 @@ fn await(pid, ref, watch, ownerwatch) {
         ${'down, ownerwatch, _, _, _} => exit 'owner_down
     }
 }
+
+// A source is a local cursor or an open reader actor. The caller owns
+// it. Stop after the current line and return the buffered remainder.
+fn step(source) when is_pid(source) {
+    match readline(source) {
+        ${'ok, line} => ${'ok, line, source};
+        other => other
+    }
+}
+fn step(cursor) { next(cursor) }
+
+export fn fold_while(source, initial, f) when is_function(f) {
+    walk(source, initial, f)
+}
+fn walk(source, acc, f) {
+    match step(source) {
+        'eof => ${'ok, acc};
+        ${'ok, line, rest} => match f.(line, acc) {
+            ${'cont, value} => walk(rest, value, f);
+            ${'halt, value} => ${'halt, value, rest};
+            ${'error, reason} => ${'error, reason}
+        };
+        err => err
+    }
+}
+
+export fn fold(source, initial, f) when is_function(f) {
+    accumulate(source, initial, f)
+}
+// An unconditional fold needs neither a continuation tuple nor a second
+// callback per line. Pass the accumulator through unchanged, even on 'error.
+fn accumulate(source, acc, f) {
+    match step(source) {
+        'eof => ${'ok, acc};
+        ${'ok, line, rest} => accumulate(rest, f.(line, acc), f);
+        err => err
+    }
+}
+export fn foreach(source, f) when is_function(f) {
+    match fold(source, 'ok, fn(line, _) { f.(line); 'ok }) {
+        ${'ok, _} => 'ok;
+        err => err
+    }
+}

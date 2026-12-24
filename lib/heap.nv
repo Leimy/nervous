@@ -1,0 +1,41 @@
+// Persistent min-priority queue. A serial breaks equal priorities in
+// insertion order, without comparing payloads or sharing mutable state.
+export fn new() { ${0, 0, 'empty} }
+export fn is_empty(${n, _, _}) { n == 0 }
+export fn size(${n, _, _}) { n }
+
+export fn push(${n, serial, root}, priority, item) {
+    leaf = ${1, priority, serial, item, 'empty, 'empty};
+    ${n + 1, serial + 1, meld(root, leaf)}
+}
+
+export fn peek(${_, _, 'empty}) { 'empty }
+fn peek(${_, _, ${_, p, _, item, _, _}}) { ${'ok, p, item} }
+
+export fn pop(${_, _, 'empty}) { 'empty }
+fn pop(${1, _, ${_, p, _, item, _, _}}) { ${'ok, p, item, new()} }
+fn pop(${n, serial, ${_, p, _, item, left, right}}) {
+    ${'ok, p, item, ${n - 1, serial, meld(left, right)}}
+}
+
+// Leftist invariant: the smaller rank is on the right. Melding follows
+// only right spines, with logarithmic recursion depth.
+fn rank('empty) { 0 }
+fn rank(${r, _, _, _, _, _}) { r }
+
+fn meld('empty, b) { b }
+fn meld(a, 'empty) { a }
+fn meld(a, b) {
+    ${_, pa, sa, _, _, _} = a;
+    ${_, pb, sb, _, _, _} = b;
+    order = term_compare(pa, pb);
+    if order < 0 or (order == 0 and sa < sb) { link(a, b) }
+    else { link(b, a) }
+}
+fn link(${_, priority, serial, item, left, right}, other) {
+    merged = meld(right, other);
+    a = rank(left);
+    b = rank(merged);
+    if a < b { ${a + 1, priority, serial, item, merged, left} }
+    else { ${b + 1, priority, serial, item, left, merged} }
+}

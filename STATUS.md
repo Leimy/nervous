@@ -2,7 +2,7 @@
 
 ## Current position
 
-[M43 collections](milestones/43-collections.md) is in progress. The [library](docs/collections.md) now supports ordered maps and sets keyed by any term, list operations and a [service directory example](examples/service_counts.nv). [Function values](docs/semantics.md#function-values) support [list callbacks](examples/callbacks.nv).
+[M43 collections](milestones/43-collections.md) is complete. [Iteration, streaming folds and queues](milestones/43-collections.md#iteration-and-queues) passed on limb and zombie. [Callback measurements](bench/runs/m43-calls/README.md) cover register entry, ARM64 inlining and [AMD64 fallback](bench/runs/m43-calls/amd64/README.md). The [library](docs/collections.md) now supports ordered maps and sets keyed by any term, list operations and a [service directory example](examples/service_counts.nv). [Function values](docs/semantics.md#function-values) support [list callbacks](examples/callbacks.nv).
 
 [M42 native macOS runner](milestones/42-darwin.md) is in progress. The [interpreter](bench/runs/m42-darwin/README.md) and [opt-in ARM64 JIT](bench/runs/m42-jit/README.md) run saved bytecode on one scheduler and passed optimized and sanitizer checks. The [prime-count follow-up](bench/runs/m42-probes/README.md) avoids repeated checks for rejected sites. [AMD64 verification](bench/runs/m42-probes/amd64/README.md) covers the suites, prime-count and both Forest parts.
 
@@ -81,12 +81,14 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 | 40 Paired register calls | complete | M39 | [Profile, implementation and acceptance](milestones/40-five-reports.md) |
 | 41 Actor services | complete | M40 | [Local calls, supervision, named-node RPC and durable retries](milestones/41-actor-services.md) |
 | 42 Native macOS runner | in progress | M41 | [Build, validation and limits](milestones/42-darwin.md) |
-| 43 Collections | in progress | M32 | [Library APIs and regression coverage](milestones/43-collections.md) |
+| 43 Collections | complete | M32 | [Library APIs and regression coverage](milestones/43-collections.md) |
 
 ## Task ledger
 
 | Task | Milestone / role | State | Dependencies | Write set and objective |
 |---|---|---|---|---|
+| Callback execution | M43 / coordinator | passed on limb and zombie | M43 functions | [Register entry and guarded inlining](milestones/43-collections.md#callback-execution) |
+| Iteration and queues | M43 / coordinator | passed on limb and zombie | M43 functions | [Library and application measurements](bench/runs/m43-library/README.md) |
 | First-class functions | M43 / coordinator | passed on limb and zombie | M43 collections | [Captures, indirect calls, map, filter and fold](milestones/43-collections.md#function-values) |
 | General collections | M43 / coordinator | passed on limb and zombie | M32 lists | [Term comparison, maps, sets and list operations](milestones/43-collections.md) |
 | Durable counter | M41 / coordinator | passed between limb and zombie | named-node RPC and counter journal | [Recover pending writes](milestones/41-actor-services.md#restarting-both-vms) and [reject retired IDs](milestones/41-actor-services.md#receipt-retirement) |
@@ -120,6 +122,7 @@ T04q’s two proposed optimizations landed in later work. Arithmetic reuses the 
 | Language and bytecode | `lib/lex.c`, `lib/parse.c`, `lib/compile.c`, `lib/verify.c`, `lib/bcread.c` |
 | Launcher, modules and REPL | `cmd/nervous/main.c`, `cmd/nervous/modules.c`, `cmd/nervous/repl.c` |
 | Function values | `lib/compile.c`, `lib/exec.c`, `lib/value.c`, `lib/gc.c`, [semantics](docs/semantics.md#function-values) |
+| Streaming and priority queues | `lib/lines.nv`, `lib/fifo.nv`, `lib/heap.nv`, [API](docs/collections.md#folding-lines) |
 | Ordered collections | `lib/maps.nv`, `lib/sets.nv`, `lib/lists.nv`, [API](docs/collections.md) |
 | One-for-one supervision | `lib/supervisor.nv`, [two meters](examples/supervised_meter.nv), [journaled counter](examples/supervised_counter.nv) |
 | Durable counter | `lib/counterclient.nv`, `lib/counterservice.nv`, `lib/counterstate.nv`, [RPC example](examples/durable_counter.nv) |

@@ -93,6 +93,7 @@ rc $testroot/io/fmt.rc $root $tmp/fmt || exit formatted-output
 rc $testroot/process/list_terms.rc $root $tmp/lists || exit lists
 rc $testroot/process/collections.rc $root $tmp/collections || exit collections
 rc $testroot/process/functions.rc $root $tmp/functions || exit functions
+rc $testroot/process/iteration.rc $root $tmp/iteration || exit iteration
 rc $testroot/puzzles/run.rc $root $tmp/puzzles || exit puzzles
 alarm 60 rc $testroot/service/calls.rc $root $tmp/service-calls || exit service-calls
 alarm 60 rc $testroot/service/supervisor.rc $root $tmp/service-supervisor || exit service-supervisor

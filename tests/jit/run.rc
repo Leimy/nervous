@@ -77,4 +77,5 @@ if(~ $objtype arm64 amd64){
 p=2
 check boxed main 1920
 rc tests/jit/loop.rc $work || fail loops
+rc tests/jit/callbacks.rc $work || fail callbacks
 rm -r $work || exit cleanup

@@ -145,6 +145,7 @@ struct NvFunc {
 	int ninsn;
 	NvInsn *insn;
 	NvLoop loop; /* derived from verified instructions, never serialized */
+	int applypc; /* optional verified register entry, zero for tuple only */
 };
 
 struct NvModule {

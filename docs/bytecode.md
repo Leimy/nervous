@@ -255,12 +255,38 @@ No executable addresses are serialized.
 
 `apply dst function-reg first count` reads a function and an argument
 range, then pushes a frame. `tailapply function-reg first count` replaces
-the frame. Both start at PC 0 with captures followed by explicit arguments
-in the X0 tuple. The verifier checks register ranges, definite initialization
-and constant kinds. All three instructions are forbidden inside guards.
+the frame. The ordinary entry starts at PC 0 with captures followed by
+explicit arguments in the X0 tuple. The verifier checks register ranges,
+definite initialization and constant kinds. All three instructions are
+forbidden inside guards. Each costs one reduction. Images containing
+these instructions require an executor with function value support.
 
-All three instructions charge one ordinary reduction. Preflight reserves
-the argument tuple and any stack growth together before either allocation.
-A collection retries the same PC with the callee and arguments rooted.
-These new instructions need the updated executor. The JIT can fall back
-to the interpreter at the call site.
+### Indirect register entry
+
+The saved instructions and reduction counts stay the same. The verifier
+derives an optional second entry from a leading `testarity 0 N fail` and
+the N ordered `getelem` instructions unpacking X0 into X1 through XN.
+It checks the additional control-flow edge starting at PC N+1 with
+only those registers initialized. A valid function needing X0 on that
+path keeps ordinary tuple dispatch. A direct `callregs` still requires
+a valid register entry.
+
+On a generation and arity match, the interpreter can move the inputs
+straight into X1 through XN. It charges one for the call plus N+1 for
+the skipped instructions. If the remaining budget cannot cover those
+instructions, the executor builds the tuple and may yield partway through
+the prologue. Tracing, forced GC, an allocation retry, explicit heap
+and traversal limits also use tuple dispatch. A wrong arity goes through
+normal clause selection. Calling a stale or non-function term still
+faults `bad_function`.
+
+Stack growth is checked before either path commits. The executor
+reacquires the caller's register window after growth. For `tailapply`,
+it moves overlapping arguments before installing captures or clearing
+scratch slots. A collection before the call retains the original
+function and arguments and reserves space for a tuple on retry, even
+if the initial grant allowed register entry. After entry the frame roots
+keep all live terms. [Guarded native callbacks](../tools/jit/README.md#guarded-callbacks)
+can eliminate a frame for a small leaf while charging the same work.
+A direct `callregs` to such a leaf continues to skip the prologue and its
+charges.

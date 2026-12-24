@@ -30,6 +30,7 @@ typedef struct Compiler Compiler;
 struct LoopSite {
 	int hits, pc, keep, binary, tagged, framewords, builds, linked;
 	int grids, helperarity;
+	int callback; /* sampled kept register and function index, never a heap pointer */
 	int suspendpc, childfn, childentry; /* verified direct-call restart map */
 	uint savemask;
 	LoopSite *helper; /* resolved only for the lifetime of this module */
@@ -65,7 +66,7 @@ struct Compiler {
 	int n, backedges, prefixes, pending;
 	CallSite *chain;
 	Path parent[JitDepth];
-	int returns, inlined;
+	int returns, inlined, hasapply;
 	NvFunc *func;
 	int keep, spills, reloads, grids;
 	Path paths[Maxpaths];
@@ -85,7 +86,7 @@ static uvlong savedchild, savedsuffix;
 static uvlong linkedruns, nestedruns, retries;
 static uvlong completed, suspended, nested;
 static uvlong batches, reductions, pauses, resumes, builtwords;
-static int grids, spills, reloads;
+static int grids, spills, reloads, callbacks, callbacksites;
 
 /* These default-on controls apply only inside the opt-in single-scheduler JIT. */
 static int
@@ -113,6 +114,7 @@ nvloopstart(NvModule *m, int schedulers)
 		sites = mallocz(m->nfunc * (sizeof *sites + 1), 1);
 		if(sites != nil){
 			module = m;
+			callbacks = nvjitcanlink() && enabled("nervous_callbackjit");
 			direct = nvjitcanlink() && enabled("nervous_direct");
 			nestedgrid = direct && enabled("nervous_nested");
 			if(direct){
@@ -159,6 +161,7 @@ nvloopstop(int stats)
 	if(stats && sites != nil){
 		fprint(2, "stats: JIT admission %d attempts, %d limited, %lud loop bytes free\n",
 			attempts, limited, nvjitroom());
+		fprint(2, "stats: JIT callbacks %d sites\n", callbacksites);
 		fprint(2, "stats: JIT code %d grid reads, %d spills, %d reloads\n", grids, spills, reloads);
 		fprint(2, "stats: JIT slices %llud paused, %llud resumed\n", pauses, resumes);
 	}
@@ -199,6 +202,7 @@ nvloopstop(int stats)
 	sites = nil;
 	module = nil;
 	attempts = limited = 0;
+	callbacks = callbacksites = 0;
 	grids = spills = reloads = published = 0;
 	batches = reductions = pauses = resumes = builtwords = 0;
 }
@@ -476,7 +480,7 @@ nextuse(NvFunc *f, int pc, int v)
 		in = f->insn+pc;
 		if(v == in->a || v == in->b || v == in->c ||
 		   (in->op == Otuple && v >= in->b && v-in->b < in->c) ||
-		   (in->op == Ocallregs && v >= in->c && v-in->c < in->d))
+		   ((in->op == Ocallregs || in->op == Oapply) && v >= in->c && v-in->c < in->d))
 			return pc;
 	}
 	return pc < f->ninsn ? end : -1;
@@ -1471,6 +1475,187 @@ directcall(Compiler *c, LoopSite *site, Path *p, NvInsn *in)
 	return 1;
 }
 
+/* Loop arithmetic and inlined leaves must take identical side exits. */
+static int
+arithmetic(Compiler *c, Path *p, int op, int a, int b, int d)
+{
+	int i;
+
+	switch(op){
+	case Oadd: case Osub:
+		if(!small(c, p, b) || !small(c, p, d))
+			return 0;
+		/* Remove one tag before signed addition or subtraction. */
+		emit(c, Jsubi, 17, d, 1);
+		emit(c, op == Oadd ? Jadd : Jsub, a, b, 17);
+		branch(c, Vs, Done);
+		break;
+	case Omul:
+		if(!small(c, p, b) || !small(c, p, d))
+			return 0;
+		/* ASR, then require signed 32-bit factors before SMULL. */
+		emit(c, Juntag, 17, b, 0);
+		emit(c, Jfits32, 17, 0, 0);
+		branch(c, Ne, Done);
+		emit(c, Juntag, a, d, 0);
+		emit(c, Jfits32, a, 0, 0);
+		branch(c, Ne, Done);
+		emit(c, Jmul, a, 17, a);
+		for(i = 0; i < 2; i++){
+			emit(c, Jadd, a, a, a);
+			branch(c, Vs, Done);
+		}
+		emit(c, Jaddi, a, a, 1);
+		break;
+	default:
+		return 0;
+	}
+	return 1;
+}
+
+/* Sample the same loop-carried function twice at warmup. Dynamic guards
+ * below are still required on every visit. Different actors can share
+ * the same loop and a single actor can change callbacks mid-loop. */
+static int
+candidate(NvTerm *r, int keep)
+{
+	int i;
+	vlong id;
+
+	for(i = 1; i <= keep && i < Regs; i++){
+		if(nvtermkind(r[i]) != Vfun)
+			continue;
+		id = nvtermint(NvBoxptr(r[i])[1]);
+		if(id>>16 == module->generation && (id&65535) < module->nfunc)
+			return (i<<16) | (id&65535);
+	}
+	return 0;
+}
+
+/* Inline a verified, straight-line, nonallocating leaf. Keep its
+ * temporaries disjoint from the caller. No instruction in the leaf
+ * commits anything before the next ordinary loop checkpoint. */
+static int
+inlineleaf(Compiler *c, LoopSite *site, Path *p, NvInsn *in)
+{
+	NvFunc *f;
+	NvInsn *v;
+	NvConst *k;
+	int fn, n, env, src, dst, i, a, b, d, pc, reg[Regs];
+	uint temps;
+	uvlong id;
+
+	if(!callbacks || c->chain || site->post || p->pair || p->words ||
+	   in->a <= site->keep || (in->a >= in->c && in->a-in->c < in->d))
+		return 0;
+	src = 0;
+	if(in->op == Oapply){
+		src = in->b;
+		if(!site->callback || src != (site->callback>>16) || !term(p, src))
+			return 0;
+		fn = site->callback & 65535;
+	}else{
+		/* A verified callregs already has a fixed target and enters
+		 * beyond the prologue. It has no environment to validate. */
+		fn = module->konst[in->b].call.index;
+		if(fn < 0 || fn >= module->nfunc)
+			return 0;
+	}
+	f = module->func+fn;
+	n = f->applypc-1;
+	env = n-in->d;
+	/* A closure header must fit the 12-bit compare immediate. */
+	if(env < 0 || env+1 > 15 || (!src && env != 0) || f->nreg > Regs)
+		return 0;
+	p->busy = 0;
+	for(i = 0; i < in->d; i++)
+		pin(p, in->c+i);
+	memset(reg, 0, sizeof reg);
+	for(i = 0; i < in->d; i++){
+		b = physical(c, p, in->c+i, 0);
+		if(!term(p, b))
+			return 0;
+		reg[1+env+i] = b;
+	}
+	dst = physical(c, p, in->a, 1);
+	if(!dst)
+		return 0;
+	if(src){
+		/* Compare the full tagged identity. The captured terms themselves
+		 * must be loaded from this invocation, even on a cache hit. */
+		boxheader(c, src);
+		emit(c, Jcmpi, 17, NvHdr(Bfun, env+1), 0);
+		branch(c, Ne, Done);
+		id = ((uvlong)module->generation<<16) | fn;
+		literal(c, dst, (id<<2) | NvTagint);
+		emit(c, Jload, 17, src, 1);
+		emit(c, Jcmp, 17, dst, 0);
+		branch(c, Ne, Done);
+	}
+	temps = 0;
+	for(i = 1; i <= env; i++){
+		a = take(c, p);
+		if(!a)
+			return 0;
+		reg[i] = a;
+		temps |= 1U<<a;
+		emit(c, Jload, a, src, i+1);
+		p->terms |= 1U<<a;
+	}
+	for(pc = f->applypc; pc < f->ninsn && pc <= 2*Regs; pc++){
+		v = f->insn+pc;
+		if(v->op == Oreturn){
+			b = reg[v->a];
+			if(!term(p, b))
+				return 0;
+			emit(c, Jmove, dst, b, 0);
+			for(i = 1; i < Regs; i++)
+				if(temps & (1U<<i))
+					forget(p, i);
+			forget(p, dst);
+			p->terms |= 1U<<dst;
+			p->dirty |= 1U<<dst;
+			p->busy = 0;
+			/* lower charged the call. Both include the body and
+			 * return. Only apply also executes the unpack sequence. */
+			p->fuel += (pc+1 - (src ? 0 : f->applypc))*NvWorkunit;
+			requireframe(site, f);
+			if(src)
+				c->hasapply = 1;
+			return 1;
+		}
+		if(v->op != Oloadk && v->op != Omove && v->op != Oadd &&
+		   v->op != Osub && v->op != Omul)
+			return 0;
+		if(!v->a || reg[v->a])
+			return 0;
+		if(v->op == Omove){
+			if(!term(p, reg[v->b]))
+				return 0;
+			reg[v->a] = reg[v->b];
+			continue;
+		}
+		a = take(c, p);
+		if(!a)
+			return 0;
+		reg[v->a] = a;
+		temps |= 1U<<a;
+		if(v->op == Oloadk){
+			k = module->konst+v->b;
+			if(k->kind != Kint || k->ival < NvMinsmall || k->ival > NvMaxsmall)
+				return 0;
+			literal(c, a, ((uvlong)k->ival<<2) | NvTagint);
+		}else{
+			b = reg[v->b];
+			d = reg[v->c];
+			if(!arithmetic(c, p, v->op, a, b, d))
+				return 0;
+		}
+		p->ints |= 1U<<a;
+	}
+	return 0;
+}
+
 /* Each path owns its charge and type information. Conditional branches
  * defer their false arm. Unsupported paths return to the last checkpoint. */
 static void
@@ -1539,6 +1724,11 @@ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
 			callprefix(c, site, p);
 			break;
 		}
+		if(in->op == Oapply){
+			if(!inlineleaf(c, site, p, in))
+				break;
+			continue;
+		}
 		if(in->op == Ocallregs){
 			if(site->post)
 				break;
@@ -1546,6 +1736,8 @@ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
 				continue;
 			if(directcall(c, site, p, in))
 				return;
+			if(site->tagged && inlineleaf(c, site, p, in))
+				continue;
 			if(!descend(c, p, in))
 				break;
 			continue;
@@ -1695,30 +1887,9 @@ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
 				goto stop;
 			emit(c, Jmove, a, b, 0);
 			break;
-		case Oadd: case Osub:
-			if(!small(c, p, b) || !small(c, p, d))
+		case Oadd: case Osub: case Omul:
+			if(!arithmetic(c, p, in->op, a, b, d))
 				goto stop;
-			/* Remove one tag before signed addition or subtraction. */
-			emit(c, Jsubi, 17, d, 1);
-			emit(c, in->op == Oadd ? Jadd : Jsub, a, b, 17);
-			branch(c, Vs, Done);
-			break;
-		case Omul:
-			if(!small(c, p, b) || !small(c, p, d))
-				goto stop;
-			/* ASR, then require signed 32-bit factors before SMULL. */
-			emit(c, Juntag, 17, b, 0);
-			emit(c, Jfits32, 17, 0, 0);
-			branch(c, Ne, Done);
-			emit(c, Juntag, a, d, 0);
-			emit(c, Jfits32, a, 0, 0);
-			branch(c, Ne, Done);
-			emit(c, Jmul, a, 17, a);
-			for(i = 0; i < 2; i++){
-				emit(c, Jadd, a, a, a);
-				branch(c, Vs, Done);
-			}
-			emit(c, Jaddi, a, a, 1);
 			break;
 		case Obinbyteat:
 			if(!term(p, b) || a == b || !small(c, p, d))
@@ -1832,6 +2003,7 @@ compile(LoopSite *site, NvFunc *f, CallSite *chain)
 		site->text = nvjitgenerate(c->code, c->n, JitLoop);
 		if(site->text != nil){
 			published++;
+			callbacksites += c->hasapply;
 			if(c->prefixes)
 				site->unpack = -1;
 			grids += c->grids;
@@ -2153,8 +2325,15 @@ nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resum
 		return 0;
 	site = &sites[f-module->func];
 	if(site->text == nil){
-		if(site->hits >= Hot || ++site->hits < Hot)
+		if(site->hits >= Hot)
 			return 0;
+		if(++site->hits < Hot){
+			if(callbacks && site->hits == Hot-1)
+				site->callback = candidate(r, in->b);
+			return 0;
+		}
+		if(site->callback && site->callback != candidate(r, in->b))
+			site->callback = 0;
 		if(!trycompile())
 			goto rejected;
 		site->pc = in->a;

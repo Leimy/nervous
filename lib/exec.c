@@ -599,7 +599,7 @@ returnpair(NvExec *e, NvTerm *frame, NvInsn *tuple)
  * preflight completes the three instructions and reports their outcome.
  */
 static int
-prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *real, char *err, int nerr)
+prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *detail, char *err, int nerr)
 {
 	NvHeap *h;
 	NvConst *k;
@@ -644,7 +644,7 @@ prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *real, char
 			space = 2;
 		break;
 	case Ofloatbits:
-		*real = 0;
+		*detail = 0;
 		t = curregs(e)[in->b];
 		if(nvtermkind(t)!=Vfloat) why = "badarith";
 		else{
@@ -653,7 +653,7 @@ prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *real, char
 		}
 		break;
 	case Obitsfloat:
-		*real = 1;
+		*detail = 1;
 		t = curregs(e)[in->b];
 		if(nvtermkind(t)!=Vint) why = "badarith";
 		else{
@@ -663,8 +663,8 @@ prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *real, char
 		}
 		break;
 	case Oadd: case Osub: case Omul: case Odiv: case Orem:
-		why = arithresult(e, in, integer, real);
-		if(why == nil && (*real || *integer < NvMinsmall || *integer > NvMaxsmall))
+		why = arithresult(e, in, integer, detail);
+		if(why == nil && (*detail || *integer < NvMinsmall || *integer > NvMaxsmall))
 			space = 2;
 		break;
 	case Ospawnmonitor:
@@ -729,6 +729,14 @@ prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *real, char
 		 * allocation and stack growth must fit before committing either. */
 		space = nvtuplelen(t) + (tail ? in->c : in->d);
 		*integer = idx;
+		/* space also equals the arity check plus all projections. Keep
+		 * a split prologue, tracing and explicit GC controls literal. */
+		*detail = 0;
+		if(e->module->func[idx].applypc == space && remaining > space &&
+		   !e->traceon && !e->gcstress && !retry && !h->maxwords && !e->work.max){
+			*detail = space;
+			space = 0;
+		}
 		goto checkframe;
 	case Ocallregs: case Ocall: case Otailcall:
 		tail = in->op == Otailcall;
@@ -770,6 +778,10 @@ prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *real, char
 		snprint(err,nerr,"system_limit");
 		return -1;
 	}
+	/* On a retry the next grant may split the prologue. Reserve
+	 * the argument tuple as well as the original stack charge. */
+	if(in->op == Oapply || in->op == Otailapply)
+		charge += *detail;
 	e->gcneed = charge;
 	e->gcpending = 1;
 	return PrepCollect;
@@ -1298,6 +1310,48 @@ applyargs(NvExec *e, NvTerm fun, NvTerm *args, int n)
 	return (NvTerm)(uintptr)p;
 }
 
+/* No allocation or collection between the argument moves. The closure
+ * lives on the heap, but even an in-place tail call may move the stack.
+ * Move the overlapping actuals before installing captures or clearing r0. */
+static int
+applyregs(NvExec *e, NvInsn *in, int fn, int entry, ulong pc)
+{
+	NvTerm t, *src, *dst;
+	ulong caller, top;
+	int tail, count, env, i;
+
+	tail = in->op == Otailapply;
+	caller = e->fp;
+	t = curregs(e)[tail ? in->a : in->b];
+	count = tail ? in->c : in->d;
+	env = entry-1-count;
+	if(tail){
+		top = caller+NvFramehdr+e->module->func[fn].nreg;
+		if(growstack(e, top) < 0)
+			return -1;
+		e->sp = top;
+		e->stack[caller+NvFramefunc] = fn;
+	}else{
+		if(pushframe(e, fn, NvNil, caller, in->a) < 0)
+			return -1;
+		e->stack[caller+NvFramepc] = pc+1;
+		e->nframe++;
+	}
+	src = e->stack+caller+NvFramehdr+(tail ? in->b : in->c);
+	dst = curregs(e);
+	if(count)
+		memmove(dst+1+env, src, count*sizeof *dst);
+	if(env)
+		memmove(dst+1, NvBoxptr(t)+2, env*sizeof *dst);
+	if(tail){
+		dst[0] = NvNil;
+		for(i = entry; i < e->module->func[fn].nreg; i++)
+			dst[i] = NvNil;
+	}
+	setpc(e, entry);
+	return 0;
+}
+
 static int
 run(NvExec *e, uvlong quantum, uvlong used)
 {
@@ -1314,7 +1368,7 @@ run(NvExec *e, uvlong quantum, uvlong used)
 	uchar *bbytes;
 	ulong pc, callerfp, newsp;
 	double x;
-	int real;
+	int detail; /* arithmetic float flag or verified apply entry PC */
 	int j, truth, eq, rc, found, targetidx, dstreg, bw, bflags;
 
 	if(e->state != NvYield) return e->state;
@@ -1330,7 +1384,7 @@ run(NvExec *e, uvlong quantum, uvlong used)
 		pc = (ulong)frame[NvFramepc];
 		insn = &func->insn[pc];
 		hosterr[0] = 0;
-		rc = prepare(e, insn, quantum-used, &ir, &real, hosterr, sizeof hosterr);
+		rc = prepare(e, insn, quantum-used, &ir, &detail, hosterr, sizeof hosterr);
 		if(rc > 0){
 			if(rc == PrepCollect) return NvCollect;
 			used += 3;
@@ -1414,6 +1468,13 @@ run(NvExec *e, uvlong quantum, uvlong used)
 			break;
 		case Oapply: case Otailapply:
 			targetidx = ir;
+			if(detail){
+				if(applyregs(e, insn, targetidx, detail, pc) < 0)
+					return fault(e, e->heap.exhausted ? "system_limit" : "out_of_memory");
+				used += detail;
+				e->reductions += detail;
+				goto framechanged;
+			}
 			arg = insn->op == Oapply ?
 				applyargs(e, regs[insn->b], regs+insn->c, insn->d) :
 				applyargs(e, regs[insn->a], regs+insn->b, insn->c);
@@ -1643,7 +1704,7 @@ run(NvExec *e, uvlong quantum, uvlong used)
 		case Oadd: case Osub: case Omul: case Odiv: case Orem:
 		case Ofloatbits: case Obitsfloat:
 			/* The preflight computed and reserved this dispatch's result. */
-			if(real)
+			if(detail)
 				v = nvfloatbits(&e->heap,ir);
 			else
 				v = nvint(&e->heap,ir);

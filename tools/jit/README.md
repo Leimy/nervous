@@ -425,6 +425,49 @@ any unavailable temporary rejects that path. Unsupported continuations
 and short grants leave control at the return PC. Root results still use
 the normal copy and limit checks. See the [measurements](../../bench/runs/jit-frames/README.md).
 
+## Guarded callbacks
+
+The single-scheduler ARM64 loop JIT can inline a small function
+passed as a value. The interpreter also supports [indirect register
+entry](../../docs/bytecode.md#indirect-register-entry) with JIT disabled.
+The following runs return 25,171,968 and check that a peer made progress.
+
+```rc
+mk jit
+nervous_loopjit=1 ./nervous-jit -p 1 -s -L lib -r tests/jit/callbacks.nv fair
+nervous_loopjit=1 nervous_callbackjit=0 ./nervous-jit -p 1 -s -L lib -r tests/jit/callbacks.nv fair
+```
+
+At the last two warmup visits the compiler samples the first retained
+function register. A match gives it one speculative target within the
+ordinary site and compilation limits. It emits a check of the function
+header, capture count and tagged code identity at each inlined `apply`.
+Every invocation loads its own captures. Neither the code nor the
+site retains a pointer into an actor heap. A changed callback or an
+arithmetic guard failure returns to the last committed checkpoint.
+No failed iteration consumes reductions or repeats an effect.
+
+The target needs a verified argument entry and a straight-line return
+using small integer literals, moves, checked addition, subtraction
+or multiplication, or simply returning an input. Registers must fit the
+bounded allocator. The caller must have room for the ordinary frame.
+Allocating, branching or effectful helpers continue through dispatch.
+For `apply` the loop charges the call, full unpack sequence, body and
+return within the existing quantum. A tagged loop calling an eligible
+leaf directly through `callregs` uses the same compiler. The verifier
+already resolved the target and the call skips the unpack sequence,
+so that path has no closure check or unpack charge. Setting
+`nervous_callbackjit=0` turns off both kinds of leaf inlining. The normal
+JIT exclusions for tracing, stress, explicit limits and multiple
+schedulers apply. AMD64 keeps interpreter dispatch for `apply`.
+
+`stats: JIT callbacks` counts published sites containing an inlined
+indirect callback. A fixed `callregs` alone does not increment it.
+The loop reduction statistic includes all native loops in
+the run. [ARM64 timings](../../bench/runs/m43-calls/README.md) ·
+[AMD64 fallback](../../bench/runs/m43-calls/amd64/README.md) ·
+[Regression](../../tests/jit/callbacks.rc)
+
 ## Tuple and list allocation
 
 The same `nervous_loopjit=1` switch enables native constructors. Run this

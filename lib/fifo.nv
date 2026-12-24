@@ -8,4 +8,32 @@ fn reverse(${item, back}, front) { reverse(back, ${item, front}) }
 
 export fn pop(${${item, front}, back}) { ${'ok, item, ${front, back}} }
 export fn pop(${'end, 'end}) { 'empty }
-export fn pop(${'end, back}) { pop(${reverse(back, 'end), 'end}) }
+export fn pop(${'end, back}) { pop(refill(back, back, 'end)) }
+
+export fn push_front(${front, back}, item) { ${${item, front}, back} }
+export fn pop_back(${front, back}) {
+    match pop(${back, front}) {
+        'empty => 'empty;
+        ${'ok, x, ${b, a}} => ${'ok, x, ${a, b}}
+    }
+}
+
+// Keep the existing two-chain representation. Move half the items when
+// one end empties so alternating pops do not reverse the whole queue.
+fn refill(rest, 'end, saved) { ${reverse(rest, 'end), reverse(saved, 'end)} }
+fn refill(rest, ${_, 'end}, saved) { ${reverse(rest, 'end), reverse(saved, 'end)} }
+fn refill(${x, rest}, ${_, ${_, fast}}, saved) { refill(rest, fast, ${x, saved}) }
+
+export fn is_empty(${'end, 'end}) { 'true }
+fn is_empty(${_, _}) { 'false }
+export fn size(${front, back}) { count(back, count(front, 0)) }
+fn count('end, n) { n }
+fn count(${_, rest}, n) { count(rest, n + 1) }
+
+export fn from_list(xs) { enqueue(xs, new()) }
+fn enqueue([], q) { q }
+fn enqueue([x | rest], q) { enqueue(rest, push(q, x)) }
+
+export fn to_list(${front, back}) { collect(reverse(front, 'end), collect(back, [])) }
+fn collect('end, acc) { acc }
+fn collect(${x, rest}, acc) { collect(rest, [x | acc]) }

@@ -1,0 +1,68 @@
+import lists;
+
+fn plus(x, acc) { acc + x }
+fn minus(x, acc) { acc - x }
+fn scale(by) { fn(x, acc) { acc + x * by } }
+fn peer(pid) {
+    receive { 'go => pid ! 'ran }
+}
+
+// Build the list before waking the peer. The final poll cannot wait.
+fn fair() {
+    xs = lists.seq(1, 4096);
+    f = scale(3);
+    p = spawn peer(self);
+    p ! 'go;
+    answer = lists.foldl(xs, 0, f);
+    receive { 'ran => answer; after 0 => exit 'starved }
+}
+
+// Same code identity, different environments. Then change code while
+// retaining exactly the same arity, including a non-arithmetic body.
+fn reuse() {
+    xs = lists.seq(1, 256);
+    65792 = lists.foldl(xs, 0, scale(2));
+    98688 = lists.foldl(xs, 0, scale(3));
+    32896 = lists.foldl(xs, 0, fn plus);
+    -32896 = lists.foldl(xs, 0, fn minus);
+    2305843009213693958 = lists.foldl([1, 2], 2305843009213693952, scale(2));
+    9.0 = lists.foldl([1.0, 2.0], 0, scale(3));
+    256 = lists.foldl(xs, 0, fn(x, n) { self ! x; n + 1 });
+    drain(1)
+}
+fn drain(257) { receive { _ => exit 'extra; after 0 => 'ok } }
+fn drain(n) { receive { n => drain(n + 1); _ => exit 'wrong; after 0 => exit 'missing } }
+
+fn switch_target() {
+    xs = lists.seq(1, 256);
+    32896 = lists.foldl(xs, 0, fn plus);
+    -32896 = lists.foldl(xs, 0, fn minus);
+    2305843009213693952 = lists.foldl([1], 2305843009213693951, fn plus);
+    32896 = lists.foldl(xs, 0, fn plus);
+    'ok
+}
+
+// The callback register changes at a backedge within one invocation.
+fn alternate(0, _, acc) { acc }
+fn alternate(n, f, acc) {
+    result = f.(n, acc);
+    if n == 257 { alternate(n - 1, fn minus, result) }
+    else { alternate(n - 1, f, result) }
+}
+fn change() { alternate(1024, fn plus, 0) }
+
+fn overflow() {
+    32896 = lists.foldl(lists.seq(1, 256), 0, fn plus);
+    lists.foldl([9223372036854775807], 1, fn plus)
+}
+
+// A direct call pays for the body and return without the tuple prologue.
+fn score(x, acc) { acc + x * 3 }
+fn sum([], acc) { acc }
+fn sum([x | rest], acc) { sum(rest, score(x, acc)) }
+fn fixed() {
+    25171968 = sum(lists.seq(1, 4096), 0);
+    9.0 = sum([1.0, 2.0], 0);
+    2305843009213693954 = sum([1], 2305843009213693951);
+    'ok
+}

@@ -10,8 +10,8 @@ mk nervous
 ```
 
 It prints `[${'counter, 2}, ${'logger, 1}]`. Duplicate announcements
-from one node occupy a single set entry. A map cursor visits the
-services in name order.
+from one node occupy a single set entry. The example folds updates into a map of sets and
+transforms the values into counts in name order.
 
 ## Design
 
@@ -52,6 +52,7 @@ root=`{pwd}
 mkdir -p /tmp/nervous
 rc tests/process/collections.rc $root /tmp/nervous/m43-check-$pid
 rc tests/process/functions.rc $root /tmp/nervous/m43-functions-check-$pid
+rc tests/process/iteration.rc $root /tmp/nervous/m43-iteration-$pid
 rc tests/run.rc
 mk jit-check
 ```
@@ -113,3 +114,57 @@ The fix also passed the limb JIT checks and ordinary suite. A first
 limb run stopped on a closed socket during the supervised TCP trickle
 test. The unchanged rerun passed all 553 checks. The optimized and
 sanitized macOS builds passed again with the explicit index.
+
+## Iteration and queues
+
+The iteration and queue APIs run entirely in Nervous. The [library guide](../docs/collections.md)
+covers short-circuiting predicates, stable sorting and grouping by a computed
+key, exact map updates, ordered map and set traversal, a double-ended FIFO
+and a persistent min-priority queue with stable ties.
+
+[Password Philosophy](../examples/password_philosophy.nv) folds lines
+from a reader actor. [Warehouse](../examples/sprawling_warehouse.nv) folds a
+bulk cursor. Both propagate parse errors immediately. Pausing returns the
+source to resume from, including bytes already read past the boundary.
+[Service counts](../examples/service_counts.nv) uses a set per service.
+
+The [iteration fixture](../tests/process/iteration.nv) exercises callback
+order and failure, actor and cursor resumption, moving collection, 4,096
+alternating removals and stable priority order. [Performance and raw measurements](../bench/runs/m43-library/README.md)
+cover the interpreter and the opt-in JIT on limb. The initial AMD64 and
+macOS runs above predate this library work. The [follow-up on zombie](#amd64-callback-fallback)
+includes it.
+
+Both full suites on limb passed 554 checks each. `mk jit-check` passed
+139 checks. No runtime, compiler, bytecode or JIT changes were needed.
+Recompile saved images to use the new library operations.
+
+## Callback execution
+
+The [interpreter](../docs/bytecode.md#indirect-register-entry) can enter a
+verified function with captures and arguments in registers. The opt-in
+[ARM64 loop JIT](../tools/jit/README.md#guarded-callbacks) can guard and
+inline a stable, nonallocating leaf. Direct `callregs` helpers can use
+the same emitter with their shorter original instruction charge.
+Both optimizations work with the original library and saved bytecode.
+
+[Executor tests](../tests/process/exectest.c) compare register entry with
+traced tuple dispatch at quanta 1 through 16. They check stack growth,
+an allocation retry with a shorter grant, moving roots, overlapping tail
+arguments and a function that still reads X0. [JIT checks](../tests/jit/callbacks.rc)
+cover capture changes, swapping functions during a loop, floating point,
+integer widening and overflow, actor messages, peer progress, GC stress,
+a heap cap and two schedulers. On limb both full suites passed 555 checks
+each and `mk jit-check` passed 148. [Measurements and raw samples](../bench/runs/m43-calls/README.md)
+compare five configurations on identical saved bytecode.
+
+## AMD64 callback fallback
+
+Zombie built the updated tree with `6c`. Both the ordinary suite and
+the suite with loop and AVL compilation enabled passed all 555 checks.
+All 132 AMD64 JIT checks passed. These runs cover the library additions,
+the verified second entry and the interpreter fallback. The ARM64 leaf
+compiler remains disabled on this backend. The named and capturing
+folds took 43% and 42% less time in the interpreter. Under the JIT
+each took 35% less than before. [Matched calls, line folds and
+Warehouse on zombie](../bench/runs/m43-calls/amd64/README.md)

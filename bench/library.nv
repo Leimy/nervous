@@ -1,0 +1,57 @@
+// Count the same terms in the same order. Build each input once per run.
+import lines;
+import lists;
+import maps;
+
+fn add(x, acc) { acc + x * 3 }
+fn inline_sum([], acc) { acc }
+fn inline_sum([x | rest], acc) { inline_sum(rest, acc + x * 3) }
+fn direct_sum([], acc) { acc }
+fn direct_sum([x | rest], acc) { direct_sum(rest, add(x, acc)) }
+
+fn loop(_, _, 0, total) { total }
+fn loop(xs, f, n, total) { loop(xs, f, n - 1, lists.foldl(xs, total, f)) }
+fn manual(_, 0, total) { total }
+fn manual(xs, n, total) { manual(xs, n - 1, inline_sum(xs, total)) }
+fn static_calls(_, 0, total) { total }
+fn static_calls(xs, n, total) { static_calls(xs, n - 1, direct_sum(xs, total)) }
+
+fn hand(size, n) { manual(lists.seq(1, size), n, 0) }
+fn direct(size, n) { static_calls(lists.seq(1, size), n, 0) }
+fn named(size, n) { loop(lists.seq(1, size), fn add, n, 0) }
+fn times(factor) { fn(x, acc) { acc + x * factor } }
+fn capture(size, n) { loop(lists.seq(1, size), times(3), n, 0) }
+
+fn table(size) {
+    lists.foldl(lists.seq(1, size), maps.new(), fn(x, tree) { maps.put(tree, x, x * 3) })
+}
+fn walk(it, acc) {
+    match maps.next(it) {
+        'end => acc;
+        ${_, v, next} => walk(next, acc + v)
+    }
+}
+fn iterate(_, 0, total) { total }
+fn iterate(m, n, total) { iterate(m, n - 1, walk(maps.iterator(m), total)) }
+fn sum_value(_, v, acc) { acc + v }
+fn reduce(_, 0, total) { total }
+fn reduce(m, n, total) { reduce(m, n - 1, maps.fold(m, total, fn sum_value)) }
+fn cursor(size, n) { iterate(table(size), n, 0) }
+fn folded(size, n) { reduce(table(size), n, 0) }
+
+fn count_lines(cursor, n) {
+    match lines.next(cursor) {
+        'eof => ${'ok, n};
+        ${'ok, "log", rest} => count_lines(rest, n + 1);
+        err => err
+    }
+}
+fn count_one("log", n) { n + 1 }
+fn read_hand(input) {
+    ${'ok, n} = count_lines(lines.bulk(input), 0);
+    n
+}
+fn read_fold(input) {
+    ${'ok, n} = lines.fold(lines.bulk(input), 0, fn count_one);
+    n
+}

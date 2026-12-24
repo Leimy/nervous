@@ -3,22 +3,15 @@ import lists;
 import maps;
 import sets;
 
-fn index([], services) { services }
-fn index([${node, name} | rest], services) {
-    nodes = maps.get(services, name, sets.new());
-    index(rest, maps.put(services, name, sets.add(nodes, node)))
-}
-
-fn counts(it, result) {
-    match maps.next(it) {
-        'end => lists.reverse(result);
-        ${name, nodes, rest} => counts(rest, [${name, sets.size(nodes)} | result])
-    }
+fn announce(${node, name}, services) {
+    maps.update_with(services, name, fn(nodes) { sets.add(nodes, node) },
+                     sets.add(sets.new(), node))
 }
 
 fn main() {
     events = [${'limb, 'logger}, ${'zombie, 'counter},
               ${'limb, 'counter}, ${'limb, 'logger}];
-    services = index(events, maps.new());
-    counts(maps.iterator(services), [])
+    services = lists.foldl(events, maps.new(), fn announce);
+    counts = maps.map(services, fn(_, nodes) { sets.size(nodes) });
+    maps.to_list(counts)
 }

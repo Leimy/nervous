@@ -142,3 +142,60 @@ fn same(a, b) {
         }
     }
 }
+
+// Missing keys never invoke f. The four-argument form inserts the
+// supplied initial value on a miss. Existing keys retain their identity.
+export fn update(tree, key, value) {
+    update_with(tree, key, fn(_) { value })
+}
+export fn update_with(tree, key, f) when is_function(f) {
+    match get(tree, key) {
+        'none => 'none;
+        ${'ok, value} => ${'ok, put(tree, key, f.(value))}
+    }
+}
+fn update_with(tree, key, f, initial) when is_function(f) {
+    match get(tree, key) {
+        'none => put(tree, key, initial);
+        ${'ok, value} => put(tree, key, f.(value))
+    }
+}
+
+export fn take(tree, key) {
+    match get(tree, key) {
+        'none => 'none;
+        ${'ok, value} => ${'ok, value, remove(tree, key)}
+    }
+}
+
+// In-order traversal gives callbacks deterministic order and bounds
+// the depth of pending calls by the AVL height.
+export fn fold(tree, initial, f) when is_function(f) { walk(tree, initial, f) }
+fn walk('empty_map, acc, _) { acc }
+fn walk(${k, v, _, _, left, right}, acc, f) {
+    before = walk(left, acc, f);
+    walk(right, f.(k, v, before), f)
+}
+
+export fn map(tree, f) when is_function(f) { transform(tree, f) }
+fn transform('empty_map, _) { 'empty_map }
+fn transform(${k, v, h, n, left, right}, f) {
+    a = transform(left, f);
+    item = f.(k, v);
+    ${k, item, h, n, a, transform(right, f)}
+}
+
+export fn filter(tree, f) when is_function(f) {
+    fold(tree, new(), fn(k, v, acc) {
+        match f.(k, v) {
+            'true => put(acc, k, v);
+            'false => acc
+        }
+    })
+}
+
+export fn merge_with(a, b, f) when is_function(f) {
+    fold(b, a, fn(k, v, acc) {
+        update_with(acc, k, fn(old) { f.(k, old, v) }, v)
+    })
+}

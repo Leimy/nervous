@@ -2,7 +2,8 @@
 
 Use [lists](#lists) for sequences, [maps](#maps) for lookup by any term,
 [sets](#sets) for unique elements and [intmap](#integer-maps) for
-integer-only keys. Import the modules you need and compile with `-L lib`.
+integer-only keys. Use a [deque](#fifo-queues) for arrival order or a
+[priority queue](#priority-queues) to choose the next job by cost. Import the modules you need and compile with `-L lib`.
 All updates leave earlier versions usable. Some older APIs, including
 the FIFO implementation, also use explicit tuple chains.
 
@@ -77,6 +78,31 @@ left to right, in the calling actor. They can send, receive or fault.
 The traversal uses constant frame depth. The callback can use its own frames.
 [Function values and capture rules](semantics.md#function-values)
 
+The executor can pass arguments and captures in registers. On ARM64,
+the opt-in JIT can compile a simple arithmetic callback into a hot loop.
+A different function at the same site is safe. Keep callback order and
+side effects in mind when choosing an operation.
+[Call measurements](../bench/runs/m43-calls/README.md)
+
+### More list operations
+
+| Operation | Behavior |
+|---|---|
+| `lists.any(xs, p)`, `lists.all(xs, p)` | Stop at the first decisive boolean. On `[]` return `'false` and `'true`, respectively. |
+| `lists.find(xs, p)` | Stop at the first true predicate and return `${'ok, x}`. Return `'none` if none matches. |
+| `lists.partition(xs, p)` | Return `${matching, other}`, preserving input order in both lists. |
+| `lists.flatmap(xs, f)` | Concatenate the proper lists returned by `f.(x)`, one level deep. |
+| `lists.foreach(xs, f)` | Call for effects in order. Ignore results and return `'ok`. |
+| `lists.foldr(xs, initial, f)` | Call `f.(x, acc)` from last to first, using a reversed list and bounded stack space. |
+| `lists.sort_by(xs, key)` | Stable ascending order by `key.(x)`. Equal keys retain arrival order. |
+| `lists.group_by(xs, key)` | Return a map of key to matching items in arrival order. |
+
+Predicates must return `'true` or `'false`. Callbacks run in the caller
+and faults propagate. Both key operations evaluate each key once in
+input order, even if the function sends a message. The sorter uses the
+original position to break ties. The grouping operation uses exact map
+keys. Keep `maps.nv` alongside `lists.nv` when copying the library.
+
 ## Maps
 
 `maps` accepts any Nervous term as a key or value. This example records a
@@ -112,6 +138,38 @@ lookup or the specialized AVL JIT.
 | `maps.iterator(m)`, `maps.next(it)` | Snapshot cursor, then `${key, value, next_cursor}` or `'end` |
 | `maps.equal(a, b)` | Same keys and structurally equal values, independent of tree shape |
 
+### Updating and traversing maps
+
+`maps.update_with` is handy for counting without a separate missing-key
+case in the caller.
+
+```nv
+import lists;
+import maps;
+
+fn frequencies(words) {
+    lists.foldl(words, maps.new(), fn(word, counts) {
+        maps.update_with(counts, word, fn(n) { n + 1 }, 1)
+    })
+}
+```
+
+| Operation | Result |
+|---|---|
+| `maps.update(m, k, v)` | Replace an existing value. Return `${'ok, updated}` or `'none`. |
+| `maps.update_with(m, k, f)` | Same result shape, computing `f.(old)` on a hit only. |
+| `maps.update_with(m, k, f, initial)` | Return the new map directly. Insert `initial` on a miss and call `f.(old)` on a hit. The argument `initial` is evaluated in either case. |
+| `maps.take(m, k)` | Return `${'ok, value, remaining_map}` or `'none`. |
+| `maps.fold(m, initial, f)` | Call `f.(key, value, acc)` in key order and return the final accumulator. |
+| `maps.map(m, f)` | Keep the keys and replace each value with `f.(key, value)`. |
+| `maps.filter(m, p)` | Keep entries where `p.(key, value)` returns `'true`. |
+| `maps.merge_with(a, b, f)` | Keep one-sided entries. For shared keys use `f.(key, left_value, right_value)`. |
+
+Map and set callbacks run in ascending key order. `maps.fold` walks
+the tree directly with O(log n) pending frames. `maps.map` preserves
+the tree shape. Filtering rebuilds the selected bindings, with up to
+O(n log n) comparisons. Keep an iterator for partial or resumable scans.
+
 ## Sets
 
 `sets.from_list(["west", "east", "east"])` contains two distinct binaries.
@@ -126,6 +184,11 @@ uses a map with one fixed value per key.
 | `sets.union(a, b)`, `sets.intersection(a, b)`, `sets.difference(a, b)` | Either input, both inputs, or elements in `a` absent from `b` |
 | `sets.is_subset(a, b)`, `sets.is_disjoint(a, b)`, `sets.equal(a, b)` | All of `a` in `b`, no shared element, or identical members |
 | `sets.iterator(s)`, `sets.next(it)` | Snapshot cursor, then `${element, next_cursor}` or `'end` |
+
+`sets.fold(s, initial, f)` passes `f.(element, acc)` each member once.
+`sets.filter(s, p)` keeps members with true predicates. `sets.map(s, f)`
+returns a new set of `f.(element)` results. Equal results collapse to
+one member, so the new set can be smaller.
 
 ## Key equality and order
 
@@ -198,6 +261,44 @@ reader per stream. `lines.reader(input)` remains the 256-byte cursor.
 For a reader PID with a close request and owner monitoring, use
 `lines.open(input)`.
 
+### Folding lines
+
+Pass a `lines.reader(input)` or `lines.bulk(input)` cursor, or the PID
+returned by `lines.open(input)`. The callback runs in the consumer.
+The caller still owns the source and closes a reader PID with `lines.close`.
+
+- `lines.fold(source, initial, f)` calls `f.(line, acc)`. Every return
+  value becomes the next accumulator. EOF returns `${'ok, acc}`.
+- `lines.foreach(source, f)` calls `f.(line)` for effects and returns
+  `'ok` at EOF. An I/O error propagates from all three operations.
+- `lines.fold_while(source, initial, f)` expects `${'cont, acc}` to keep
+  reading, `${'error, reason}` to return an error immediately or
+  `${'halt, acc}` to pause after this line. EOF returns `${'ok, acc}`.
+  A pause returns `${'halt, acc, rest}`. Resume from `rest` to preserve
+  unread bytes, including the second half of a CRLF across chunks.
+
+```nv
+import lines;
+import lists;
+
+fn headers(source) {
+    result = lines.fold_while(source, [], fn(line, acc) {
+        if line == "" { ${'halt, lists.reverse(acc)} }
+        else { ${'cont, [line | acc]} }
+    });
+    match result {
+        ${'ok, reversed} => ${'ok, lists.reverse(reversed)};
+        other => other
+    }
+}
+```
+
+After `${'halt, headers, rest}`, `lines.fold(rest, 0, fn(_, n) { n + 1 })`
+counts the body lines. The reader requests no further line after a halt.
+A device read may already have buffered more data. See the
+[reader actor](../examples/password_philosophy.nv) and
+[bulk cursor](../examples/sprawling_warehouse.nv) examples.
+
 ## Byte grids
 
 `bytegrid.read(input)` reads a nonempty rectangle of bytes through a local `lines.bulk` cursor. It stops at EOF or the first error and leaves the device open. On malformed input, read-ahead may already have consumed bytes after the bad row. It returns `${'ok, grid}`, an I/O error, or a shape error (`'empty_grid`, `'empty_row`, or `'ragged_row` wrapped in an error tuple). To build a grid one row at a time, start with `bytegrid.new()` and keep the grid returned by each `bytegrid.add_row(grid, binary)`. A grid returned by `read` stores a flat immutable binary. The reader validates each line and joins the rows once at EOF. Lookup at either a cell ID or an (x, y) coordinate takes constant time. The returned byte is an unsigned integer from 0 through 255. Repeated `add_row` calls starting from `new()` use an integer map of rows, with logarithmic row lookup and insertion. Appending to a grid returned by `read` copies its flat binary. In both cases older grid values stay usable.
@@ -225,4 +326,38 @@ Use a **byte grid** when each position contains a byte, such as a tree marker or
 
 ## FIFO queues
 
-Start with `fifo.new()`. Append any term with `next = fifo.push(queue, item)`. Calling `fifo.pop(next)` returns `${'ok, oldest, rest}` or `'empty`. Pass the returned queue to the next operation. Older versions retain their contents. The queue uses two pair chains. Following one sequence of updates, each item moves to the front chain at most once, giving amortized constant time per operation.
+Start with `fifo.new()`. Append any term with `next = fifo.push(queue, item)`. Calling `fifo.pop(next)` returns `${'ok, oldest, rest}` or `'empty`. Pass the returned queue to the next operation. Older versions retain their contents. `fifo.push_front(q, x)` and `fifo.pop_back(q)` give the same operations
+at the opposite ends. `fifo.is_empty(q)` takes constant time.
+`fifo.size(q)`, `fifo.from_list(xs)` and `fifo.to_list(q)` take linear time.
+List order is front to back.
+
+The existing two-chain representation is unchanged. When the requested
+end is empty, split the other side roughly in half. Along a single
+sequence of updates this gives amortized constant time at either end.
+Repeatedly popping the same saved version can repeat the split.
+
+## Priority queues
+
+Use the persistent [heap](../lib/heap.nv) when a lower priority key
+should run first. Equal priorities are served in insertion order. The
+queue compares only priority keys and a local insertion number.
+
+```nv
+import heap;
+
+fn main() {
+    a = heap.push(heap.new(), 5, 'report);
+    b = heap.push(a, 1, 'retry);
+    c = heap.push(b, 1, 'ack);
+    ${'ok, 1, 'retry, rest} = heap.pop(c);
+    heap.peek(rest)
+}
+```
+
+This returns `${'ok, 1, 'ack}`. `heap.peek(a)` still yields
+`${'ok, 5, 'report}`. Empty queues return `'empty` from both operations.
+`heap.size`, `heap.is_empty` and `heap.peek` take constant time. Push and
+pop use O(log n) comparisons along the short right spines of a leftist
+heap. Its left spine can be deep. For large queues, keep the structure
+in the owning actor and exchange jobs through messages. Copies of whole
+queues are subject to term depth and message limits.

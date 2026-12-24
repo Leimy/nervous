@@ -520,7 +520,7 @@ edge(NvFunc *f, int to, ulong *out, ulong *in, uchar *seen, int *queued, int *qu
 }
 
 static int
-verifyflow(NvFunc *f, int nargs, char *err, int nerr)
+verifyflow(NvFunc *f, int entry, char *err, int nerr)
 {
 	ulong *in, out[Nword];
 	uchar *seen;
@@ -535,7 +535,7 @@ verifyflow(NvFunc *f, int nargs, char *err, int nerr)
 	if(in == nil || seen == nil || queue == nil || queued == nil){
 		free(in); free(seen); free(queue); free(queued);
 		snprint(err, nerr, "%s: out of memory", f->name);
-		return -1;
+		return -2; /* never publish a different entry on allocation failure */
 	}
 	qh = 0;
 	qt = f->ninsn == 1 ? 0 : 1;
@@ -544,11 +544,11 @@ verifyflow(NvFunc *f, int nargs, char *err, int nerr)
 	queued[0] = 1;
 	seen[0] = 1;
 	setreg(in, 0);
-	if(nargs > 0){
+	if(entry > 0){
 		memset(out, 0, sizeof out);
-		for(j = 1; j <= nargs; j++)
+		for(j = 1; j < entry; j++)
 			setreg(out, j);
-		edge(f, nargs+1, out, in, seen, queued, queue, &qt, &nq);
+		edge(f, entry, out, in, seen, queued, queue, &qt, &nq);
 	}
 	while(nq > 0){
 		pc = queue[qh];
@@ -754,14 +754,35 @@ findloop(NvFunc *f, NvLoop *l)
 	}
 }
 
+/* Unlike callregs, apply can always use the original tuple entry.
+ * The extra flow edge must prove that no path needs the missing X0,
+ * including guard failure, a later clause or a jump into the prologue. */
+static int
+regentry(NvFunc *f)
+{
+	NvInsn *p;
+	int i, n;
+
+	p = f->insn;
+	n = p->b;
+	if(p->op != Otestarity || p->a != 0 || n < 0 || n >= f->nreg || n+1 >= f->ninsn)
+		return 0;
+	for(i = 0; i < n; i++){
+		p++;
+		if(p->op != Ogetelem || p->a != i+1 || p->b != 0 || p->c != i)
+			return -1;
+	}
+	return n+1;
+}
+
 /* A register call skips only the arity test and ordered tuple projections.
  * Check both entry states in the ordinary definite-initialization analysis. */
 static int
-verifycalls(NvModule *m, uchar *arity, char *err, int nerr)
+verifycalls(NvModule *m, ushort *entry, char *err, int nerr)
 {
 	NvFunc *f, *target;
-	NvInsn *in, *p;
-	int j, pc, idx, k, n;
+	NvInsn *in;
+	int j, pc, idx, start;
 
 	for(j = 0; j < m->nfunc; j++){
 		f = &m->func[j];
@@ -771,18 +792,12 @@ verifycalls(NvModule *m, uchar *arity, char *err, int nerr)
 			idx = nvfuncindex(m, m->konst[in->b].text);
 			if(idx < 0) return bad(err,nerr,f,pc,"missing callregs target");
 			target = m->func+idx;
-			n = in->d;
-			p = target->insn;
-			if(n >= target->nreg || n+1 >= target->ninsn ||
-			   p->op != Otestarity || p->a != 0 || p->b != n)
+			start = entry[idx] ? entry[idx] : regentry(target);
+			if(start < 0)
+				return bad(err,nerr,f,pc,"bad callregs projection");
+			if(start != in->d+1)
 				return bad(err,nerr,f,pc,"bad callregs entry");
-			if(arity[idx] == n) continue;
-			for(k = 0; k < n; k++){
-				p++;
-				if(p->op != Ogetelem || p->a != k+1 || p->b != 0 || p->c != k)
-					return bad(err,nerr,f,pc,"bad callregs projection");
-			}
-			arity[idx] = n;
+			entry[idx] = start;
 		}
 	}
 	return 0;
@@ -792,8 +807,9 @@ int
 nvverify(NvModule *m, char *err, int nerr)
 {
 	NvFunc *f;
-	uchar *arity;
-	int ok;
+	ushort *entry;
+	char scratch[128];
+	int ok, pc;
 	static Lock publish;
 	NvLoop loop;
 #ifdef NVNATIVE
@@ -812,13 +828,28 @@ nvverify(NvModule *m, char *err, int nerr)
 		if(verifyguards(f, err, nerr) < 0)
 			return -1;
 	}
-	arity = mallocz(m->nfunc+1, 1);
-	if(arity == nil){ snprint(err,nerr,"out of memory"); return -1; }
-	ok = verifycalls(m, arity, err, nerr);
-	for(i = 0; ok == 0 && i < m->nfunc; i++)
-		ok = verifyflow(&m->func[i], arity[i], err, nerr);
-	free(arity);
-	if(ok < 0) return -1;
+	entry = mallocz((m->nfunc+1)*sizeof *entry, 1);
+	if(entry == nil){ snprint(err,nerr,"out of memory"); return -1; }
+	ok = verifycalls(m, entry, err, nerr);
+	for(i = 0; ok == 0 && i < m->nfunc; i++){
+		f = &m->func[i];
+		if(!entry[i] && (pc = regentry(f)) > 0){
+			ok = verifyflow(f, pc, scratch, sizeof scratch);
+			if(ok == 0){
+				entry[i] = pc;
+				continue;
+			}
+			if(ok == -2){
+				snprint(err, nerr, "%s", scratch);
+				break;
+			}
+		}
+		ok = verifyflow(f, entry[i], err, nerr);
+	}
+	if(ok < 0){
+		free(entry);
+		return -1;
+	}
 	/* A second scheduler can verify an already executing immutable module.
 	 * Serialize first publication and never rewrite an identical descriptor. */
 #ifdef NVNATIVE
@@ -827,6 +858,8 @@ nvverify(NvModule *m, char *err, int nerr)
 	lock(&publish);
 	for(i=0; i<m->nfunc; i++){
 		f = &m->func[i];
+		if(f->applypc != entry[i])
+			f->applypc = entry[i];
 		findloop(f, &loop);
 #ifdef NVNATIVE
 		if(loop.cost == 0 && image != nil && image[i].index >= 0){
@@ -839,5 +872,6 @@ nvverify(NvModule *m, char *err, int nerr)
 			f->loop = loop;
 	}
 	unlock(&publish);
+	free(entry);
 	return 0;
 }

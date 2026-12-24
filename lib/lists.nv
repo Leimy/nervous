@@ -1,3 +1,5 @@
+import maps;
+
 // Proper lists. All linear walks are tail-recursive.
 export fn length(xs) { count(xs, 0) }
 fn count([], n) { n }
@@ -126,3 +128,63 @@ fn filter_into([x | xs], f, acc) {
 export fn foldl(xs, initial, f) when is_function(f) { fold(xs, initial, f) }
 fn fold([], acc, _) { acc }
 fn fold([x | xs], acc, f) { fold(xs, f.(x, acc), f) }
+
+export fn foldr(xs, initial, f) when is_function(f) { fold(reverse(xs), initial, f) }
+
+export fn foreach(xs, f) when is_function(f) { visit(xs, f) }
+fn visit([], _) { 'ok }
+fn visit([x | rest], f) {
+    f.(x);
+    visit(rest, f)
+}
+
+// Stop at the first decisive predicate. Non-booleans fail as in filter.
+export fn any(xs, f) when is_function(f) { decide(xs, f, 'true) }
+export fn all(xs, f) when is_function(f) { decide(xs, f, 'false) }
+fn decide([], _, want) { not want }
+fn decide([x | rest], f, want) {
+    match f.(x) {
+        'true => if want { 'true } else { decide(rest, f, want) };
+        'false => if want { decide(rest, f, want) } else { 'false }
+    }
+}
+
+export fn find(xs, f) when is_function(f) { search(xs, f) }
+fn search([], _) { 'none }
+fn search([x | rest], f) {
+    match f.(x) {
+        'true => ${'ok, x};
+        'false => search(rest, f)
+    }
+}
+
+export fn partition(xs, f) when is_function(f) { divide(xs, f, [], []) }
+fn divide([], _, yes, no) { ${reverse(yes), reverse(no)} }
+fn divide([x | rest], f, yes, no) {
+    match f.(x) {
+        'true => divide(rest, f, [x | yes], no);
+        'false => divide(rest, f, yes, [x | no])
+    }
+}
+
+export fn flatmap(xs, f) when is_function(f) { expand(xs, f, []) }
+fn expand([], _, acc) { reverse(acc) }
+fn expand([x | rest], f, acc) { expand(rest, f, reverse_into(f.(x), acc)) }
+
+// Compute each key once. Position breaks ties before comparing payloads.
+export fn sort_by(xs, key) when is_function(key) {
+    undecorate(sort(decorate(xs, key, 0, [])), [])
+}
+fn decorate([], _, _, acc) { acc }
+fn decorate([x | rest], key, i, acc) {
+    decorate(rest, key, i + 1, [${key.(x), i, x} | acc])
+}
+fn undecorate([], acc) { reverse(acc) }
+fn undecorate([${_, _, x} | rest], acc) { undecorate(rest, [x | acc]) }
+
+export fn group_by(xs, key) when is_function(key) {
+    buckets = foldl(xs, maps.new(), fn(x, groups) {
+        maps.update_with(groups, key.(x), fn(items) { [x | items] }, [x])
+    });
+    maps.map(buckets, fn(_, items) { reverse(items) })
+}

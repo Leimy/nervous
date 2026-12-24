@@ -1,0 +1,188 @@
+import fifo;
+import heap;
+import lines;
+import lists;
+import maps;
+import sets;
+
+fn boom(_) { exit 'unexpected_call }
+fn trace(x) { self ! x; x }
+fn check_order([]) { receive { _ => exit 'extra; after 0 => 'ok } }
+fn check_order([x | rest]) {
+    receive { x => 'ok; _ => exit 'out_of_order; after 0 => exit 'missing };
+    check_order(rest)
+}
+fn sequences() {
+    xs = [3, 1, 2, 4, 5];
+    'false = lists.any([], fn boom);
+    'true = lists.all([], fn boom);
+    'none = lists.find([], fn boom);
+    'ok = lists.foreach([], fn boom);
+    'true = lists.any(xs, fn(x) { trace(x) == 1 });
+    check_order([3, 1]);
+    'false = lists.all(xs, fn(x) { trace(x) > 2 });
+    check_order([3, 1]);
+    ${'ok, 2} = lists.find(xs, fn(x) { trace(x) % 2 == 0 });
+    check_order([3, 1, 2]);
+    'none = lists.find(xs, fn(x) { x > 5 });
+    ${[2, 4], [3, 1, 5]} = lists.partition(xs, fn(x) { x % 2 == 0 });
+    [1, 2, 2, 3, 3, 3] = lists.flatmap([0, 1, 2, 3], fn(x) {
+        lists.map(lists.seq(1, x), fn(_) { x })
+    });
+    'ok = lists.foreach(xs, fn trace);
+    check_order(xs);
+    xs = lists.foldr(xs, [], fn(x, acc) { [trace(x) | acc] });
+    check_order([5, 4, 2, 1, 3]);
+    key = fn(x) { trace(x) % 2 };
+    [2, 4, 3, 1, 5] = lists.sort_by(xs, key);
+    check_order(xs);
+    groups = lists.group_by(xs, key);
+    [${0, [2, 4]}, ${1, [3, 1, 5]}] = maps.to_list(groups);
+    check_order(xs);
+    'ok
+}
+fn tables() {
+    m = maps.from_list([${2, 'b}, ${3, 'c}, ${1, 'a}]);
+    'none = maps.update(m, 4, 'd);
+    'none = maps.update_with(m, 4, fn boom);
+    'none = maps.take(m, 4);
+    m1 = maps.update_with(m, 4, fn boom, 'd);
+    ${'ok, m2} = maps.update(m1, 2, 'x);
+    ${'ok, m3} = maps.update_with(m2, 2, fn(x) { ${x} });
+    ${'ok, ${'x}, rest} = maps.take(m3, 2);
+    [1, 3, 4] = maps.keys(rest);
+    ${'ok, 'b} = maps.get(m, 2);
+    [${3, 'c}, ${2, 'b}, ${1, 'a}] = maps.fold(m, [], fn(k, v, a) { [${k, v} | a] });
+    t = maps.map(m, fn(k, v) { ${trace(k), v} });
+    check_order([1, 2, 3]);
+    [${1, 'a}, ${2, 'b}, ${3, 'c}] = maps.values(t);
+    [1, 3] = maps.keys(maps.filter(t, fn(k, v) { trace(k) != 2 }));
+    check_order([1, 2, 3]);
+    right = maps.from_list([${3, 30}, ${1, 10}, ${5, 50}]);
+    merged = maps.merge_with(m, right, fn(k, a, b) { trace(k); ${a, b} });
+    check_order([1, 3]);
+    [${'a, 10}, 'b, ${'c, 30}, 50] = maps.values(merged);
+    unique()
+}
+fn unique() {
+    s = sets.from_list([3, 2, 1, 4, 1]);
+    10 = sets.fold(s, 0, fn(x, n) { n + trace(x) });
+    check_order([1, 2, 3, 4]);
+    [0, 1] = sets.to_list(sets.map(s, fn(x) { x % 2 }));
+    [1, 3] = sets.to_list(sets.filter(s, fn(x) { x % 2 == 1 }));
+    [1, 2, 3, 4] = sets.to_list(s);
+    'ok
+}
+
+fn ends(q, lo, hi) when lo > hi {
+    'true = fifo.is_empty(q);
+    'empty = fifo.pop_back(q);
+    'empty = fifo.pop(q);
+    'ok
+}
+fn ends(q, lo, hi) {
+    ${'ok, lo, a} = fifo.pop(q);
+    if lo == hi { ends(a, lo + 1, hi) } else {
+        ${'ok, hi, b} = fifo.pop_back(a);
+        ends(b, lo + 1, hi - 1)
+    }
+}
+fn queues() {
+    q = fifo.from_list([1, 2, 3]);
+    a = fifo.push(fifo.push_front(q, 0), 4);
+    5 = fifo.size(a);
+    [0, 1, 2, 3, 4] = fifo.to_list(a);
+    'ok = ends(a, 0, 4);
+    [1, 2, 3] = fifo.to_list(q);
+    'ok = ends(fifo.push_front(fifo.new(), 1), 1, 1);
+    h = heap.push(heap.new(), 1.0, 'later);
+    b = heap.push(heap.push(h, 1, 'z), 1, 'a);
+    3 = heap.size(b);
+    ${'ok, 1, 'z} = heap.peek(b);
+    ${'ok, 1, 'z, c} = heap.pop(b);
+    ${'ok, 1, 'a, d} = heap.pop(c);
+    ${'ok, 1.0, 'later, e} = heap.pop(d);
+    'true = heap.is_empty(e);
+    'empty = heap.pop(e);
+    'empty = heap.peek(e);
+    ${'ok, 1.0, 'later} = heap.peek(h);
+    'ok
+}
+fn main() {
+    'ok = sequences();
+    'ok = tables();
+    queues()
+}
+
+// Probe buffered read-ahead and resume without issuing a second read.
+fn feed(chunks, n) {
+    receive {
+        ${'read, caller, ref, _} => match chunks {
+            [bytes | rest] => { caller ! ${ref, ${'ok, bytes}}; feed(rest, n + 1) };
+            [] => { caller ! ${ref, 'eof}; feed([], n + 1) };
+            'broken => { caller ! ${ref, ${'error, 'broken}}; feed('broken, n + 1) }
+        };
+        ${'reads, owner} => { owner ! ${'reads, n}; feed(chunks, n) };
+        'quit => 'ok
+    }
+}
+fn first(line, _) { ${'halt, line} }
+fn see(source, dev) {
+    ${'halt, "one", rest} = lines.fold_while(source, 0, fn first);
+    dev ! ${'reads, self};
+    receive { ${'reads, 1} => 'ok; _ => exit 'read_ahead };
+    ${'ok, ["last", "", "two"]} = lines.fold(rest, [], fn(x, acc) { [x | acc] });
+    dev ! 'quit;
+    'ok
+}
+fn stream() {
+    chunks = ["one\ntwo\r", "\n\nlast"];
+    a = spawn feed(chunks, 0);
+    'ok = see(lines.reader(a), a);
+    b = spawn feed(chunks, 0);
+    'ok = see(lines.bulk(b), b);
+    c = spawn feed(chunks, 0);
+    r = lines.open(c);
+    'ok = see(r, c);
+    'ok = lines.close(r);
+    d = spawn feed('broken, 0);
+    ${'error, 'broken} = lines.fold(lines.bulk(d), 0, fn boom);
+    d ! 'quit;
+    more(chunks)
+}
+fn more(chunks) {
+    e = spawn feed(chunks, 0);
+    'ok = lines.foreach(lines.bulk(e), fn trace);
+    check_order(["one", "two", "", "last"]);
+    e ! 'quit;
+    f = spawn feed(["bad\n"], 0);
+    ${'error, 'bad} = lines.fold_while(lines.bulk(f), 0, fn(_, _) { ${'error, 'bad} });
+    f ! ${'reads, self};
+    receive { ${'reads, 1} => 'ok; _ => exit 'read_ahead };
+    f ! 'quit;
+    'ok
+}
+
+fn drain(h, [], _) { 'empty = heap.pop(h); 'ok }
+fn drain(h, [x | rest], key) {
+    p = key.(x);
+    ${'ok, p, x, next} = heap.pop(h);
+    drain(next, rest, key)
+}
+fn large() {
+    xs = lists.seq(1, 4096);
+    'ok = ends(fifo.from_list(xs), 1, 4096);
+    front = lists.foldl(xs, fifo.new(), fn(x, q) { fifo.push_front(q, 4097 - x) });
+    ${'ok, 4096, q} = fifo.pop_back(front);
+    'ok = ends(q, 1, 4095);
+    8390656 = lists.foldr(xs, 0, fn(x, acc) { x + acc });
+    key = fn(x) { x % 97 };
+    h = lists.foldl(xs, heap.new(), fn(x, acc) { heap.push(acc, key.(x), x) });
+    4096 = heap.size(h);
+    'ok = drain(h, lists.sort_by(xs, key), key);
+    97 = maps.size(lists.group_by(xs, key));
+    'ok
+}
+
+fn invalid() { lists.any([1], fn(x) { x }) }
+fn faulty() { maps.map(maps.put(maps.new(), 1, 'value), fn(_, x) { exit x }) }

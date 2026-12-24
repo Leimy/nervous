@@ -1,0 +1,28 @@
+#!/bin/rc
+rfork e
+root=$1
+tmp=$2
+cd $root && mkdir $tmp || exit setup
+src=tests/process/iteration.nv
+bc=$tmp/iteration.nvb
+./nervous -L lib -c $src >$bc || exit compile
+fn check {
+    ./nervous $* >$tmp/out && grep -s '^''ok$' $tmp/out || {echo failed $*; exit result}
+}
+for(mode in source saved){
+    args=(-L lib -r $src)
+    if(~ $mode saved)args=(-X $bc)
+    check $args main
+    check $args stream
+    check -p 1 $args large
+}
+check -G -o 1 -X $bc main
+check -G -p 2 -X $bc stream
+fn reject {
+    if(./nervous -X $bc $1 >$tmp/out >[2]$tmp/err)exit accepted
+    grep -s $2 $tmp/err || {cat $tmp/err; exit wrong-error}
+}
+reject invalid match_fail
+reject faulty 'exit ''value'
+rm -r $tmp || exit cleanup
+echo ok - callback order, persistent queues, stable priorities, line folds and early resume

@@ -1,0 +1,72 @@
+#!/bin/rc
+# From the root after mk jit. Redirect stdout to a TSV file.
+# Optional argument: pre-fold Warehouse source for the application comparison.
+rfork e
+mkdir -p /tmp/nervous || exit parent
+work=/tmp/nervous/library-$pid
+mkdir $work || exit scratch
+fn fail { echo 'library benchmark failed' $* 'in' $work >[1=2]; exit bench }
+./nervous -L lib -c bench/library.nv >$work/library.nvb || fail compile
+awk 'BEGIN {for(i=0; i<65536; i++)print "log"}' >$work/input || fail input
+apps=()
+if(~ $#* 1){
+    apps=(old_actor fold_actor fold_bulk)
+    awk 'BEGIN {for(i=0; i<8192; i++)print "acc = acc + 1"}' >$work/warehouse || fail rows
+    file=examples/sprawling_warehouse.nv
+    awk '
+        /result = lines.fold_while/ {
+            print "    reader = lines.open(input);"
+            sub(/lines[.]bulk[(]input[)]/, "reader")
+        }
+        /^    match result/ {print "    lines.close(reader);"}
+        {print}
+    ' $file >$work/actor.nv || fail actor
+    grep -s 'fold_while\(reader,' $work/actor.nv || fail variant
+    ./nervous -L lib -c $1 >$work/old_actor.nvb &&
+    ./nervous -L lib -c $work/actor.nv >$work/fold_actor.nvb &&
+    ./nervous -L lib -c $file >$work/fold_bulk.nvb || fail warehouse
+}
+nervous_loopjit=1
+nervous_avljit=1
+fn measure {
+    bin=./nervous
+    if(~ $1 jit)bin=./nervous-jit
+    args=(-X $work/library.nvb $2 4096 256)
+    input=$work/input
+    want=6444023808
+    if(~ $2 read_hand read_fold){
+        args=(-I -X $work/library.nvb $2)
+        want=65536
+    }
+    if(~ $2 old_actor fold_actor fold_bulk){
+        args=(-I -X $work/$2.nvb main)
+        input=$work/warehouse
+        want=10218
+    }
+    $bin -p 1 -s $args <$input >$work/out >[2]$work/stats || fail $*
+    grep -s '^'^$want^'$' $work/out || fail answer $*
+    awk -v 'trial='^$trial -v 'mode='^$1 -v 'entry='^$2 '
+        /^stats: wall / {ms=int(1000*$3+0.5)}
+        /^stats: dispatches / {r=$5}
+        /^stats: GC / {g=$3; bad=$5}
+        /^stats: loop JIT / {j=$8}
+        END {
+            if(!ms || !r || bad || g=="")exit 1
+            printf "%d\t%s\t%s\t%d\t%d\t%d\t%d\n", trial, mode, entry, ms, r, g, j
+        }' $work/stats || fail stats $*
+}
+awk 'BEGIN {print "trial\tmode\tentry\tms\treductions\tcollections\tnative_reductions"}'
+for(trial in 1 2 3 4 5 6 7 8 9 10 11 12){
+    modes=(stock jit)
+    entries=(hand direct named capture cursor folded read_hand read_fold)
+    if(~ $trial 2 4 6 8 10 12){
+        modes=(jit stock)
+        entries=(read_fold read_hand folded cursor capture named direct hand)
+    }
+    if(~ $#apps 3){
+        if(~ $modes(1) jit)entries=(fold_bulk fold_actor old_actor $entries)
+        if not entries=($entries $apps)
+    }
+    for(entry in $entries)for(mode in $modes)measure $mode $entry
+}
+rm -r $work || exit cleanup

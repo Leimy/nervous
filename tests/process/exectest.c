@@ -87,6 +87,117 @@ frameoracle(NvTerm arg)
 	print("ok - frame re-entry matches traced dispatch through GC and yields at quanta 1..32\n");
 }
 
+/* X1..X3 move right by one in the tail case, overwriting both a
+ * source argument and the closure. The large target forces stack growth.
+ * Compare each boundary with traced tuple dispatch, including moving
+ * collection while only the new frame retains the boxed capture. */
+static void
+applyoracle(NvTerm arg)
+{
+	NvInsn caller[] = {
+		{Oloadk,1,0}, {Oloadk,2,1}, {Oloadk,3,2}, {Otuple,4,1,1},
+		{Oclosure,4,3,4,1}, {Oapply,5,4,1,3}, {Oreturn,5},
+	};
+	NvInsn leaf[] = {
+		{Otestarity,0,4,7}, {Ogetelem,1,0,0}, {Ogetelem,2,0,1},
+		{Ogetelem,3,0,2}, {Ogetelem,4,0,3}, {Otuple,5,1,4},
+		{Oreturn,5}, {Ofail,4},
+	};
+	NvFunc fn[] = {
+		{"caller",6,nelem(caller),caller}, {"leaf",96,nelem(leaf),leaf},
+	};
+	NvConst k[5];
+	NvModule m = {nelem(k),k,nelem(fn),fn};
+	NvExec a, b;
+	NvTerm *x, *y;
+	char err[128];
+	int tail, q, state, i, entered, split;
+
+	memset(k,0,sizeof k);
+	k[0].ival = 7; k[1].ival = 8; k[2].ival = 9;
+	k[3].kind = Kfunc; k[3].text = "leaf";
+	k[4].kind = Katom; k[4].text = "bad_arity";
+	for(tail = 0; tail <= 1; tail++){
+		if(tail)
+			caller[5] = (NvInsn){Otailapply,4,1,3,0};
+		if(nvverify(&m,err,sizeof err) < 0 || fn[1].applypc != 5)
+			fail("apply register entry");
+		/* The small initial heap cannot cover this stack growth. The
+		 * retry may have a smaller grant and must fit the tuple too. */
+		if(nvexecinit(&a,&m,"caller",arg,0,nil,0,err,sizeof err) < 0 ||
+		   nvexecinit(&b,&m,"caller",arg,0,nil,1,err,sizeof err) < 0)
+			fail("apply retry init");
+		if(nvexecrun(&a,16) != NvCollect || nvexecrun(&b,16) != NvCollect ||
+		   a.reductions != 5 || b.reductions != 5 || a.gcneed != b.gcneed)
+			fail("apply retry reservation");
+		nvexecgc(&a);
+		nvexecgc(&b);
+		if(nvexecrun(&a,1) != NvYield || nvexecrun(&b,1) != NvYield ||
+		   nvexecruninline(&a,16) != NvDone || nvexecruninline(&b,16) != NvDone ||
+		   nvtermequal(a.result->root,b.result->root) != 1 ||
+		   a.reductions != 14-tail || b.reductions != 14-tail)
+			fail("apply retry result");
+		nvexecfree(&a);
+		nvexecfree(&b);
+		entered = split = 0;
+		for(q = 1; q <= 16; q++){
+			if(nvexecinit(&a,&m,"caller",arg,0,nil,0,err,sizeof err) < 0 ||
+			   nvexecinit(&b,&m,"caller",arg,0,nil,1,err,sizeof err) < 0)
+				fail("apply init");
+			/* Leave room for the stack charge. A GC retry deliberately
+			 * selects tuple dispatch, which we test separately. */
+			if(nvexeccollect(&a,128) || nvexeccollect(&b,128))
+				fail("apply reservation");
+			do{
+				state = nvexecrun(&a,q);
+				if(state != nvexecrun(&b,q) || a.reductions != b.reductions ||
+				   a.fp != b.fp || a.sp != b.sp || a.nframe != b.nframe)
+					fail("apply boundary");
+				if(state == NvCollect){
+					nvexecgc(&a);
+					nvexecgc(&b);
+					continue;
+				}
+				if(state != NvYield)
+					break;
+				x = a.stack+a.fp;
+				y = b.stack+b.fp;
+				if(memcmp(x,y,NvFramehdr*sizeof *x))
+					fail("apply pc");
+				if(x[NvFramefunc] == 1){
+					x += NvFramehdr;
+					y += NvFramehdr;
+					if(x[0] == NvNil)
+						entered++;
+					else
+						split++;
+					for(i = 1; i < fn[1].nreg; i++)
+						if(x[i] != y[i] && nvtermequal(x[i],y[i]) != 1)
+							fail("apply registers");
+				}
+				if(nvexeccollect(&a,128) || nvexeccollect(&b,128))
+					fail("apply moving roots");
+			}while(state == NvYield || state == NvCollect);
+			if(state != NvDone || nvtermequal(a.result->root,b.result->root) != 1 ||
+			   a.reductions != 14-tail)
+				fail("apply result");
+			nvexecfree(&a);
+			nvexecfree(&b);
+		}
+		if(!entered || !split)
+			fail("apply oracle coverage");
+	}
+	/* A matching prefix alone is insufficient. This valid target
+	 * returns the original arguments, so X0 has to remain available. */
+	leaf[6].a = 0;
+	if(nvverify(&m,err,sizeof err) < 0 || fn[1].applypc != 0 ||
+	   nvexecinit(&a,&m,"caller",arg,0,nil,0,err,sizeof err) < 0 ||
+	   nvexecruninline(&a,100) != NvDone || nvtuplelen(a.result->root) != 4)
+		fail("apply tuple fallback");
+	nvexecfree(&a);
+	print("ok - indirect entry, overlapping tail arguments, moving captures and quanta 1..16\n");
+}
+
 /* Pause inside a legacy binary match, then read a different binary with a
  * one-instruction quantum. The next legacy read must resume its own cursor. */
 static void
@@ -1122,6 +1233,7 @@ main(void)
 	equalityquanta(arg, Oguardne);
 	searchoracle(arg);
 	frameoracle(arg);
+	applyoracle(arg);
 	pairoracle(arg);
 	byteatslice();
 	bintests();

@@ -1,0 +1,46 @@
+#!/bin/rc
+rfork e
+work=$1
+src=tests/jit/callbacks.nv
+bc=$work/callbacks.nvb
+fn fail { echo 'callback JIT failed' $* 'in' $work >[1=2]; exit callbacks }
+./nervous -L lib -c $src >$bc || fail compile
+p=1
+fn check {
+    entry=$1
+    echo $2 >$work/want
+    shift 2
+    for(mode in stock off on){
+        nervous_loopjit=1
+        nervous_callbackjit=0
+        bin=./nervous-jit
+        if(~ $mode stock)bin=./nervous
+        if(~ $mode on)nervous_callbackjit=1
+        $bin -s -p $p $* -X $bc $entry >$work/out >[2]$work/$mode.stats || fail run $entry $mode
+        cmp $work/out $work/want || fail answer $entry $mode
+        awk '/^stats: dispatches /{print $5; n++} END{exit n!=1}' $work/$mode.stats >$work/$mode.cost || fail cost
+        cmp $work/stock.cost $work/$mode.cost || fail reductions $entry $mode
+        if(~ $objtype arm64 && ~ $mode on && ~ $p 1 && ~ $#* 0){
+            if(! ~ $entry fixed)
+                grep -s '^stats: JIT callbacks [1-9]' $work/on.stats || fail missed $entry
+            if(~ $entry fair fixed)
+                awk '/^stats: loop JIT / && $8>90000 {ok=1} END{exit !ok}' $work/on.stats || fail activity
+        }
+        if not if(grep -s '^stats: JIT callbacks [1-9]' $work/$mode.stats)fail bypass $entry
+    }
+    echo ok - guarded callbacks $entry -p $p $*
+}
+check fair 25171968
+check fixed '''ok'
+check reuse '''ok'
+check switch_target '''ok'
+check change 459008
+check switch_target '''ok' -G
+check switch_target '''ok' -H 65536
+p=2
+check reuse '''ok'
+nervous_callbackjit=1
+nervous_loopjit=1
+if(./nervous-jit -p 1 -s -X $bc overflow >$work/out >[2]$work/error)fail overflow-accepted
+grep -s 'fault overflow' $work/error || fail overflow
+echo ok - callback overflow after warmup

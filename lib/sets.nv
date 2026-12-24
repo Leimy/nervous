@@ -57,3 +57,13 @@ fn check(it, other, want) {
         ${x, rest} => if member(other, x) == want { check(rest, other, want) } else { 'false }
     }
 }
+
+export fn fold(${'set, m}, initial, f) when is_function(f) {
+    maps.fold(m, initial, fn(x, _, acc) { f.(x, acc) })
+}
+export fn map(set, f) when is_function(f) {
+    fold(set, new(), fn(x, acc) { add(acc, f.(x)) })
+}
+export fn filter(${'set, m}, f) when is_function(f) {
+    ${'set, maps.filter(m, fn(x, _) { f.(x) })}
+}
