@@ -1,0 +1,40 @@
+// Shared journal mechanics. The owner decides whether a short final
+// record is recoverable. A complete write precedes any positive reply.
+import io;
+import port;
+
+fn adler(<<>>, a, b) { b * 65536 + a }
+fn adler(<<byte:8, rest/binary>>, a, b) {
+    next = (a + byte) % 65521;
+    adler(rest, next, (b + next) % 65521)
+}
+export fn checksum(data, seed) { adler(data, seed % 65536, seed / 65536) }
+
+export fn write(fd, data) {
+    match io.iowriteall(fd, data) {
+        'ok => 'ok;
+        err => exit ${'journal_write_failed, err}
+    }
+}
+
+export fn exact(_, 0, data) { ${'ok, data} }
+fn exact(fd, left, data) {
+    match io.ioread(fd, left) {
+        ${'ok, bytes} => exact(fd, left - port.packet_size(bytes), <<data/binary, bytes/binary>>);
+        'eof => if data == "" { 'eof } else { ${'short, data} };
+        err => exit ${'journal_read_failed, err}
+    }
+}
+
+fn skip(_, 0) { 'ok }
+fn skip(fd, left) {
+    n = if left < 2048 { left } else { 2048 };
+    match io.ioread(fd, n) {
+        ${'ok, bytes} => skip(fd, left - port.packet_size(bytes));
+        err => exit ${'journal_seek_failed, err}
+    }
+}
+export fn resume(fd, offset) {
+    'ok = io.iorewind(fd);
+    skip(fd, offset)
+}

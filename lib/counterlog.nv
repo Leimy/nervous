@@ -1,25 +1,13 @@
 // Commands use the original 25-byte NVC1 format. A compact journal starts
 // with one snapshot (NVS1 through NVS3), followed by commands and retirements.
 import io;
+import recordio;
 import intmap;
 import counterseq;
 import port;
 
-fn adler(<<>>, a, b) { b * 65536 + a }
-fn adler(<<byte:8, rest/binary>>, a, b) {
-    next = (a + byte) % 65521;
-    adler(rest, next, (b + next) % 65521)
-}
-fn checksum(data, seed) { adler(data, seed % 65536, seed / 65536) }
-
-fn write(fd, data) {
-    match io.iowriteall(fd, data) {
-        'ok => 'ok;
-        err => exit ${'journal_write_failed, err}
-    }
-}
 fn frame(fd, magic, payload) {
-    write(fd, <<magic/binary, payload/binary, (checksum(payload, 1)):32>>)
+    recordio.write(fd, <<magic/binary, payload/binary, (recordio.checksum(payload, 1)):32>>)
 }
 export fn append(fd, id, cmd) {
     ${kind, operand} = cmd;
@@ -36,14 +24,6 @@ export fn retire(fd, id) {
     frame(fd, "NVR1", <<0:8, id:64, 0:64>>)
 }
 
-fn exact(_, 0, data) { ${'ok, data} }
-fn exact(fd, left, data) {
-    match io.ioread(fd, left) {
-        ${'ok, bytes} => exact(fd, left - port.packet_size(bytes), <<data/binary, bytes/binary>>);
-        'eof => if data == "" { 'eof } else { ${'short, data} };
-        err => exit ${'journal_read_failed, err}
-    }
-}
 fn invalid() { exit 'invalid_counter_journal }
 
 fn command(magic, <<op:8, key:64/signed, operand:64/signed>>) {
@@ -68,12 +48,12 @@ fn entry_bytes(id, ${${kind, operand}, outcome}) {
     <<(receipt_code(kind, outcome)):8, id:64/signed, operand:64/signed>>
 }
 fn save_receipts(fd, 'end, count, sum) {
-    write(fd, <<255:8, count:64, sum:32, "END1"/binary>>)
+    recordio.write(fd, <<255:8, count:64, sum:32, "END1"/binary>>)
 }
 fn save_receipts(fd, ${id, entry, iter}, count, sum) {
     data = entry_bytes(id, entry);
-    write(fd, data);
-    save_receipts(fd, intmap.next(iter), count + 1, checksum(data, sum))
+    recordio.write(fd, data);
+    save_receipts(fd, intmap.next(iter), count + 1, recordio.checksum(data, sum))
 }
 
 // The high endpoint advances the ordering check past a whole retired range.
@@ -99,10 +79,10 @@ fn entry(<<code:8, id:64/signed, operand:64/signed>>, format) when code <= 2 {
 fn entry(_, _) { invalid() }
 
 fn read_entry(fd) {
-    match exact(fd, 1, "") {
+    match recordio.exact(fd, 1, "") {
         ${'ok, <<code:8>>} => {
             n = if code == 3 or code == 5 { 8 } else { 16 };
-            match exact(fd, n, "") {
+            match recordio.exact(fd, n, "") {
                 ${'ok, tail} => ${'ok, <<code:8, tail/binary>>};
                 _ => 'unsealed
             }
@@ -121,7 +101,7 @@ fn load_receipts(fd, format, value, version, seen, last, count, sum, size) {
             if id <= last { invalid() } else {
                 next = intmap.put(seen, id, item);
                 load_receipts(fd, format, value, version, next, hi, count + 1,
-                    checksum(data, sum), size + port.packet_size(data))
+                    recordio.checksum(data, sum), size + port.packet_size(data))
             }
         };
         _ => 'unsealed
@@ -132,7 +112,7 @@ fn load_header(fd, format, <<value:64/signed, version:32, 0:32, 0:8>>) {
 }
 fn load_header(_, _, _) { invalid() }
 fn decode(fd, <<magic:4/binary, data:17/binary, sum:32>>) {
-    if checksum(data, 1) != sum { invalid() } else {
+    if recordio.checksum(data, 1) != sum { invalid() } else {
         match magic {
             "NVC1" => command(magic, data);
             "NVO1" => command(magic, data);
@@ -153,7 +133,7 @@ fn decode(fd, <<magic:4/binary, data:17/binary, sum:32>>) {
     }
 }
 export fn next(fd) {
-    match exact(fd, 25, "") {
+    match recordio.exact(fd, 25, "") {
         ${'ok, record} => decode(fd, record);
         ${'short, <<78:8, 86:8, 83:8, _/binary>>} => 'unsealed;
         ${'short, _} => 'incomplete;
@@ -161,18 +141,7 @@ export fn next(fd) {
     }
 }
 
-fn skip(_, 0) { 'ok }
-fn skip(fd, left) {
-    n = if left < 2048 { left } else { 2048 };
-    match io.ioread(fd, n) {
-        ${'ok, bytes} => skip(fd, left - port.packet_size(bytes));
-        err => exit ${'journal_seek_failed, err}
-    }
-}
-export fn resume(fd, offset) {
-    'ok = io.iorewind(fd);
-    skip(fd, offset)
-}
+export fn resume(fd, offset) { recordio.resume(fd, offset) }
 
 fn open(files, path, mode) {
     match io.ioopen(files, path, mode) {
@@ -182,7 +151,7 @@ fn open(files, path, mode) {
 }
 fn copy(src, dst) {
     match io.ioread(src, 4096) {
-        ${'ok, data} => { write(dst, data); copy(src, dst) };
+        ${'ok, data} => { recordio.write(dst, data); copy(src, dst) };
         'eof => 'ok;
         err => exit ${'journal_read_failed, err}
     }
@@ -234,11 +203,11 @@ export fn compact(files, journal, state) {
 // server journal. Never interpret one file as the other.
 export fn outbox_write(fd, <<data:17/binary>>) { frame(fd, "NVB1", data) }
 export fn outbox_next(fd) {
-    match exact(fd, 25, "") {
+    match recordio.exact(fd, 25, "") {
         'eof => 'eof;
         ${'short, _} => 'incomplete;
         ${'ok, <<78:8, 86:8, 66:8, 49:8, data:17/binary, sum:32>>} => {
-            if checksum(data, 1) == sum { data } else { exit 'invalid_outbox }
+            if recordio.checksum(data, 1) == sum { data } else { exit 'invalid_outbox }
         };
         _ => exit 'invalid_outbox
     }

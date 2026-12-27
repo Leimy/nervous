@@ -1,0 +1,765 @@
+import server;
+import recordio;
+import jobclient;
+import jobservice;
+import joblog;
+import rpc;
+import node;
+import io;
+
+// Test-only relay. The real writer must return receipt 1 before the
+// independent barrier can complete. Also exercise a lost resolution.
+fn hold(owner, writer) {
+    receive {
+        ${'remote, _, ${"submit", id, body}} => {
+            ${'ok, ${'ok, id, 1}} = rpc.call(writer, ${"submit", id, body}, 5000000000);
+            ${'ok, 1} = rpc.call(writer, "count", 5000000000);
+            eprint(${'job_receipt_withheld, id, 1});
+            barrier(owner)
+        }
+        ${'remote, _, ${"reconcile", 45003}} => {
+            expected = ${'ok, ${'ok, ${"done", 1, "receipt-91"}}};
+            expected = rpc.call(writer, ${"reconcile", 45003}, 7000000000);
+            expected = rpc.call(writer, ${"status", 45003}, 5000000000);
+            eprint('job_resolution_withheld);
+            barrier(owner)
+        }
+        ${'stop, owner} => 'ok
+    }
+}
+fn barrier(owner) {
+    receive { ${'remote, peer, "committed"} => peer ! 'true }
+    receive { ${'stop, owner} => 'ok }
+}
+fn cut_server(_, files) { cut_session(files, jobservice.start(files)) }
+fn cut_session(files, ${'ok, writer, w}) {
+    ${relay, rw} = spawn_monitor hold(self, writer);
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "jobs@zombie", "client@limb",
+        [${"jobs", relay}]);
+    sw = monitor(s);
+    receive { ${'down, sw, s, _, _} => 'ok }
+    relay ! ${'stop, self};
+    receive { ${'down, rw, relay, 'normal, _} => 'ok }
+    jobservice.stop(writer, w)
+}
+fn retry_server(_, files) { jobservice.listen(files) }
+
+fn connect(files) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    s
+}
+fn send_first(parent, files, s) {
+    result = jobclient.request(files, s, ${'submit, 45001, "mk tests"}, 'infinity);
+    parent ! ${self, result}
+}
+fn cut_client(_, files) { drop(files, 'lan) }
+fn local_cut(_, files) { drop(files, 'pipe) }
+fn drop(files, mode) {
+    'empty = jobclient.status(files);
+    s = connect(files);
+    child = spawn send_first(self, files, s);
+    disconnect(s, child, mode);
+    ${'pending, 45001, "mk tests"} = jobclient.status(files);
+    eprint('job_disconnected_pending_on_disk);
+    'ok
+}
+
+fn disconnect(s, child, mode) {
+    ${'ok, 'true} = node.call(s, "jobs", "committed", 10000000000);
+    eprint('job_committed_rpc_pending);
+    if mode == 'pipe { node.disconnect(s) } else { 'ok }
+    receive {
+        ${child, ${'error, 'noconnection}} => 'ok;
+        ${child, other} => exit ${'unexpected_job_result, other};
+        after 15000000000 => exit 'no_disconnect
+    }
+}
+
+// No ID or job body is supplied on the retry command line.
+fn retry_client(_, files) {
+    ${'pending, id, body} = jobclient.status(files);
+    s = connect(files);
+    ${'ok, 1} = node.call(s, "jobs", "count", 5000000000);
+    ${'ok, ${'ok, 1, body}} = node.call(s, "jobs", ${"lookup", id}, 5000000000);
+    eprint(${'job_recovered, id, 1});
+    ${'error, 'pending} = jobclient.request(files, s, ${'submit, id + 1, body}, 5000000000);
+    ${'ok, id, 1} = jobclient.request(files, s, 'resume, 5000000000);
+    ${'accepted, id, 1} = jobclient.status(files);
+    ${'error, 'no_pending} = jobclient.request(files, s, 'resume, 5000000000);
+    ${'ok, ${'error, "job ID conflict"}} =
+        node.call(s, "jobs", ${"submit", id, "changed job"}, 5000000000);
+    ${'ok, 1} = node.call(s, "jobs", "count", 5000000000);
+    ${'ok, ${'ok, 1, body}} = node.call(s, "jobs", ${"lookup", id}, 5000000000);
+    node.disconnect(s);
+    eprint(${'job_retry_once_conflict_rejected, id, 1});
+    'ok
+}
+
+fn check_client(files) {
+    ${'accepted, 45001, 1} = jobclient.status(files);
+    'ok
+}
+fn pending(files) {
+    ${'error, 'pending} = jobclient.compact(files, 'none, 45001, 1000000000);
+    ${'pending, 45001, "mk tests"} = jobclient.status(files);
+    'ok
+}
+fn second(files) {
+    ${'ok, p, w} = jobservice.start(files);
+    ${'ok, 1} = rpc.call(p, "count", 'infinity);
+    ${'ok, ${'error, "bad job"}} = rpc.call(p, ${"submit", 0, "x"}, 'infinity);
+    ${'ok, ${'error, "bad job"}} = rpc.call(p, ${"submit", 2, ""}, 'infinity);
+    ${'ok, ${'ok, 2, 2}} = rpc.call(p, ${"submit", 2, <<0:8, 255:8>>}, 'infinity);
+    ${'ok, 2} = rpc.call(p, "count", 'infinity);
+    jobservice.stop(p, w)
+}
+fn verify_two(files) {
+    ${'ok, p, w} = jobservice.start(files);
+    ${'ok, ${'ok, 45001, 1}} = rpc.call(p, ${"submit", 45001, "mk tests"}, 'infinity);
+    ${'ok, ${'ok, 2, <<0:8, 255:8>>}} = rpc.call(p, ${"lookup", 2}, 'infinity);
+    ${'ok, 2} = rpc.call(p, "count", 'infinity);
+    jobservice.stop(p, w)
+}
+fn corrupt(files) {
+    ${'error, ${'down, 'exit, 'invalid_job_record}} = jobservice.start(files);
+    'ok
+}
+fn duplicate(files) {
+    fd = joblog.open(files, "jobs.journal");
+    ${"NVJ1", 45001, 1, body} = joblog.next(fd, 0);
+    'ok = joblog.append(fd, "NVJ1", 45001, 2, body);
+    'ok = io.ioclose(fd);
+    ${'error, ${'down, 'exit, 'invalid_job_journal}} = jobservice.start(files);
+    'ok
+}
+
+// The observer runs on the worker's host. It independently reads the
+// start frame while the real pool worker is blocked before its result.
+fn policy("square 12") { 'idempotent }
+fn policy("append") { 'once }
+fn policy(_) { 'reject }
+
+fn task(files, observer, job) {
+    'ok = apply_effect(files, job);
+    observer ! ${'entered, self, job};
+    receive {
+        'crash => 1 / 0;
+        'finish => <<(12 * 12):16>>
+    }
+}
+fn started(files, effects, id, serial, n, body, index, mark) {
+    receive {
+        ${'entered, pid, ${id, n, body}} => {
+            fd = joblog.open(files, "jobs.journal");
+            'ok = recordio.resume(fd, index * 256);
+            ${"NVJS", id, serial, <<n:8>>} = joblog.next(fd, index);
+            'eof = joblog.next(fd, index + 1);
+            'ok = io.ioclose(fd);
+            'ok = io.iowriteall(effects, mark);
+            pid
+        };
+        ${'entered, _, other} => exit ${'unexpected_attempt, other}
+    }
+}
+fn crash(pid) {
+    ref = monitor(pid);
+    pid ! 'crash;
+    receive { ${'down, ref, pid, 'fault, 'divide_by_zero} => 'ok }
+}
+fn observe(files) {
+    effects = joblog.open(files, "effects");
+    first = started(files, effects, 45002, 1, 1, "square 12", 1, "I");
+    crash(first);
+    retry = started(files, effects, 45002, 1, 2, "square 12", 2, "R");
+    'true = retry != first;
+    retry ! 'finish;
+    once = started(files, effects, 45003, 2, 1, "append", 5, "O");
+    crash(once);
+    'ok = io.ioclose(effects);
+    eprint('job_two_worker_faults_after_start)
+}
+fn work_server(_, files) {
+    ${observer, watch} = spawn_monitor observe(files);
+    'ok = jobservice.listen(files, fn(body) { policy(body) }, fn(job) { task(files, observer, job) });
+    receive { ${'down, watch, observer, 'normal, _} => 'ok }
+}
+fn inspect_server(_, files) {
+    // A new policy must not make an old job eligible again.
+    jobservice.listen(files, fn(_) { 'idempotent }, fn(_) { exit 'unexpected_run })
+}
+
+fn settled(_, _, _, 0) { exit 'job_stalled }
+fn settled(mode, target, id, tries) {
+    command = ${"status", id};
+    reply = if mode == 'local { rpc.call(target, command, 5000000000) }
+            else { node.call(target, "jobs", command, 5000000000) };
+    match reply {
+        ${'ok, ${'ok, ${state, n, value}}} => {
+            if state == "running" or state == "queued" {
+                receive {
+                    'abort => exit 'aborted;
+                    after 10000000 => settled(mode, target, id, tries - 1)
+                }
+            } else { ${state, n, value} }
+        };
+        other => exit ${'job_status_error, other}
+    }
+}
+fn results(s) {
+    ${'ok, 2} = node.call(s, "jobs", "count", 5000000000);
+    ${"done", 2, <<144:16>>} = settled('lan, s, 45002, 100);
+    ${"uncertain", 1, ""} = settled('lan, s, 45003, 100);
+    'ok
+}
+fn work_client(_, files) {
+    s = connect(files);
+    ${'error, 'unsupported} = jobclient.request(files, s, ${'submit, 45000, "unknown"}, 5000000000);
+    ${'rejected, 45000} = jobclient.status(files);
+    ${'ok, 45002, 1} = jobclient.request(files, s, ${'submit, 45002, "square 12"}, 5000000000);
+    ${"done", 2, <<144:16>>} = settled('lan, s, 45002, 100);
+    ${'ok, 45003, 2} = jobclient.request(files, s, ${'submit, 45003, "append"}, 5000000000);
+    'ok = results(s);
+    node.disconnect(s);
+    eprint('job_45002_done_2_result_144_45003_uncertain_1);
+    'ok
+}
+fn inspect_client(_, files) {
+    ${'accepted, 45003, 2} = jobclient.status(files);
+    s = connect(files);
+    'ok = results(s);
+    ${'error, "no resolver"} = jobclient.reconcile(s, 45003, 5000000000);
+    ${'ok, ${'ok, 45002, 1}} = node.call(s, "jobs", ${"submit", 45002, "square 12"}, 5000000000);
+    ${'ok, ${'ok, 45003, 2}} = node.call(s, "jobs", ${"submit", 45003, "append"}, 5000000000);
+    ${'ok, ${'error, "job ID conflict"}} =
+        node.call(s, "jobs", ${"submit", 45003, "square 12"}, 5000000000);
+    'ok = results(s);
+    node.disconnect(s);
+    eprint('job_terminals_survived_restart_and_duplicate_submits);
+    'ok
+}
+
+// Simulate a service stopping after persisting a start but before
+// recording the worker's outcome. Include a legacy, inert receipt.
+fn orphan(files, tag) {
+    fd = joblog.open(files, "jobs.journal");
+    'ok = joblog.append(fd, "NVJ1", 20, 1, "legacy");
+    'ok = joblog.append(fd, tag, 21, 2, "job");
+    'ok = joblog.append(fd, "NVJS", 21, 2, <<1:8>>);
+    io.ioclose(fd)
+}
+fn recover(files, expected, work) {
+    ${'ok, p, w} = jobservice.start(files, fn(_) { 'reject }, work);
+    ${"accepted", 0, ""} = settled('local, p, 20, 100);
+    expected = settled('local, p, 21, 100);
+    jobservice.stop(p, w)
+}
+fn retry_orphan(files) {
+    'ok = orphan(files, "NVJI");
+    recover(files, ${"done", 2, "recovered"}, fn(job) {
+        ${21, 2, "job"} = job;
+        "recovered"
+    })
+}
+fn fail_again(files) {
+    'ok = orphan(files, "NVJI");
+    expected = ${"uncertain", 2, ""};
+    'ok = recover(files, expected, fn(_) { 1 / 0 });
+    recover(files, expected, fn(_) { "wrong" })
+}
+fn unsafe_orphan(files) {
+    'ok = orphan(files, "NVJO");
+    recover(files, ${"uncertain", 1, ""}, fn(_) { "wrong" })
+}
+fn bad_retry(files) {
+    'ok = orphan(files, "NVJO");
+    fd = joblog.open(files, "jobs.journal");
+    'ok = recordio.resume(fd, 768);
+    'ok = joblog.append(fd, "NVJS", 21, 2, <<2:8>>);
+    'ok = io.ioclose(fd);
+    ${'error, ${'down, 'exit, 'invalid_job_journal}} = jobservice.start(files);
+    'ok
+}
+
+// The writer must stay responsive while a callback is running. A
+// duplicate is a receipt lookup, and the next job gets the new worker.
+fn blocked(parent, ${31, 1, "append"}) {
+    parent ! ${'waiting, self};
+    receive { 'crash => 1 / 0 }
+}
+fn blocked(_, ${32, 1, "square 12"}) { "144" }
+fn queue_check(files) {
+    parent = self;
+    ${'ok, p, w} = jobservice.start(files, fn(b) { policy(b) }, fn(j) { blocked(parent, j) }, 'none, 2);
+    a = ${"submit", 31, "append"};
+    ${'ok, ${'ok, 31, 1}} = rpc.call(p, a, 'infinity);
+    receive {
+        ${'waiting, worker} => {
+            ${'ok, ${'ok, 31, 1}} = rpc.call(p, a, 'infinity);
+            ${'ok, ${'ok, 32, 2}} = rpc.call(p, ${"submit", 32, "square 12"}, 'infinity);
+            ${'ok, ${'ok, 2, 2}} = rpc.call(p, "capacity", 'infinity);
+            ${'ok, ${'error, "busy"}} = rpc.call(p, ${"submit", 33, "append"}, 'infinity);
+            ${'ok, ${'ok, ${"running", 1, ""}}} = rpc.call(p, ${"status", 31}, 'infinity);
+            ${'ok, ${'ok, ${"queued", 0, ""}}} = rpc.call(p, ${"status", 32}, 'infinity);
+            crash(worker)
+        }
+    }
+    ${"done", 1, "144"} = settled('local, p, 32, 100);
+    ${"uncertain", 1, ""} = settled('local, p, 31, 100);
+    jobservice.stop(p, w)
+}
+
+// This test target is separate from the job journal. A repeated effect
+// would append a second copy. A missing or ambiguous receipt proves nothing.
+fn apply_effect(files, ${45003, 1, "append"}) {
+    fd = joblog.open(files, "target");
+    recordio.exact(fd, 128, "");
+    'ok = io.iowriteall(fd, "45003:append:receipt-91");
+    io.ioclose(fd)
+}
+fn apply_effect(_, _) { 'ok }
+
+fn verify_effect(files, ${45003, 1, "append"}) {
+    ${'ok, fd} = io.ioopen(files, "target", 'read);
+    evidence = recordio.exact(fd, 128, "");
+    'ok = io.ioclose(fd);
+    match evidence {
+        ${'short, "45003:append:receipt-91"} => ${'applied, "receipt-91"};
+        _ => 'unknown
+    }
+}
+fn verify_effect(_, _) { 'unknown }
+
+fn resolve_server(_, files) {
+    writer = jobservice.start(files, fn(_) { 'reject }, fn(_) { exit 'unexpected_run },
+        fn(job) { verify_effect(files, job) });
+    cut_session(files, writer)
+}
+fn pending_check(parent, s) {
+    parent ! ${self, jobclient.reconcile(s, 45003, 'infinity)}
+}
+fn resolve_client(_, files) { lose_decision(files, 'lan) }
+fn local_resolve(_, files) { lose_decision(files, 'pipe) }
+fn lose_decision(files, mode) {
+    ${'accepted, 45003, 2} = jobclient.status(files);
+    s = connect(files);
+    child = spawn pending_check(self, s);
+    disconnect(s, child, mode);
+    eprint('job_resolution_reply_lost);
+    'ok
+}
+fn proof_client(_, files) {
+    ${'accepted, 45003, 2} = jobclient.status(files);
+    s = connect(files);
+    expected = ${"done", 1, "receipt-91"};
+    expected = settled('lan, s, 45003, 100);
+    ${'ok, expected} = jobclient.reconcile(s, 45003, 5000000000);
+    ${'ok, ${'ok, 45003, 2}} = node.call(s, "jobs", ${"submit", 45003, "append"}, 5000000000);
+    ${'ok, ${'error, "bad request"}} =
+        node.call(s, "jobs", ${"reconcile", 45003, "forged"}, 5000000000);
+    ${'ok, 2} = node.call(s, "jobs", "count", 5000000000);
+    expected = settled('lan, s, 45003, 100);
+    node.disconnect(s);
+    eprint('job_45003_reconciled_once_receipt_91);
+    'ok
+}
+
+// A faulty or inconclusive resolver cannot consume the chance to check
+// later. An explicit exit carrying a plausible result is still a failure.
+fn review(files, f, expected) {
+    ${'ok, p, w} = jobservice.start(files, 'none, 'none, f);
+    ${'ok, expected} = rpc.call(p, ${"reconcile", 21}, 'infinity);
+    ${"uncertain", 1, ""} = settled('local, p, 21, 50);
+    jobservice.stop(p, w)
+}
+fn inconclusive(files) {
+    'ok = orphan(files, "NVJO");
+    'ok = review(files, fn(_) { 'unknown }, ${'ok, ${"uncertain", 1, ""}});
+    failed = ${'error, "reconciliation failed"};
+    'ok = review(files, fn(_) { 1 / 0 }, failed);
+    'ok = review(files, fn(_) { exit ${'applied, "false"} }, failed);
+    review(files, fn(_) { ${'not_applied, ""} }, failed)
+}
+
+fn hold_check(parent, ${21, 1, "job"}) {
+    parent ! ${'checking, self};
+    receive { 'release => ${'not_applied, "void-21"} }
+}
+fn wait_check(parent, writer) {
+    parent ! ${'decision, rpc.call(writer, ${"reconcile", 21}, 'infinity)}
+}
+fn negative(files) {
+    parent = self;
+    ${'ok, p, w} = jobservice.start(files, fn(_) { 'once },
+        fn(j) { blocked(parent, j) }, fn(j) { hold_check(parent, j) });
+    ${'ok, ${'error, "unknown job"}} = rpc.call(p, ${"reconcile", 999}, 'infinity);
+    ${'ok, ${'error, "not uncertain"}} = rpc.call(p, ${"reconcile", 20}, 'infinity);
+    spawn wait_check(self, p);
+    receive {
+        ${'checking, reader} => {
+            ${'ok, ${'error, "reconciliation busy"}} = rpc.call(p, ${"reconcile", 21}, 'infinity);
+            ${"uncertain", 1, ""} = settled('local, p, 21, 50);
+            ${'ok, ${'ok, 31, 3}} = rpc.call(p, ${"submit", 31, "append"}, 'infinity);
+            receive {
+                ${'waiting, worker} => {
+                    reader ! 'release;
+                    receive { ${'decision, ${'ok, ${'ok, ${"not_applied", 1, "void-21"}}}} => 'ok }
+                    crash(worker)
+                }
+            }
+        }
+    }
+    ${"uncertain", 1, ""} = settled('local, p, 31, 100);
+    jobservice.stop(p, w)
+}
+fn negative_again(files) {
+    ${'ok, p, w} = jobservice.start(files);
+    ${'ok, ${'ok, ${"not_applied", 1, "void-21"}}} = rpc.call(p, ${"reconcile", 21}, 'infinity);
+    ${'ok, ${'ok, 21, 2}} = rpc.call(p, ${"submit", 21, "job"}, 'infinity);
+    ${"not_applied", 1, "void-21"} = settled('local, p, 21, 10);
+    jobservice.stop(p, w)
+}
+fn contradictory(files) {
+    fd = joblog.open(files, "jobs.journal");
+    'ok = recordio.resume(fd, 8 * 256);
+    'ok = joblog.append(fd, "NVJA", 21, 2, "contradictory");
+    'ok = io.ioclose(fd);
+    ${'error, ${'down, 'exit, 'invalid_job_journal}} = jobservice.start(files);
+    'ok
+}
+
+// A caller can disappear before the lookup completes. Its reply address
+// is disposable, but a verified decision must still survive shutdown.
+fn late_check(parent, p) {
+    outcome = rpc.call(p, ${"reconcile", 21}, 100000000);
+    parent ! ${'late, outcome}
+}
+fn late_close(files) {
+    'ok = orphan(files, "NVJO");
+    parent = self;
+    ${'ok, p, w} = jobservice.start(files, 'none, 'none, fn(j) { hold_check(parent, j) });
+    spawn late_check(self, p);
+    receive {
+        ${'checking, reader} => {
+            receive { ${'late, ${'error, 'timeout}} => 'ok }
+            'ok = server.cast(p, 'close);
+            reader ! 'release
+        }
+    }
+    receive { ${'down, w, p, 'normal, _} => 'ok }
+    negative_again(files)
+}
+fn check_deadline(files) {
+    'ok = orphan(files, "NVJO");
+    review(files, fn(_) { receive { 'unreachable => 'unknown } },
+        ${'error, "reconciliation failed"})
+}
+
+// The gate witnesses each worker invocation, in order. The first worker
+// stays blocked until the client has filled all 32 remaining places.
+// Block again across compaction with one active and one queued.
+fn pause_job(id, files) {
+    receive { ${'remote, proxy, ${"held", id}} => proxy ! 'true }
+    receive {
+        ${'remote, proxy, ${"release", id}} => {
+            fd = joblog.open(files, "jobs.journal");
+            frames = if id == 45101 { 34 } else { 5 };
+            'ok = recordio.resume(fd, frames * 256);
+            'eof = io.ioread(fd, 1);
+            'ok = io.ioclose(fd);
+            proxy ! 'true
+        }
+    }
+}
+fn witness(files) {
+    fd = joblog.open(files, "runs");
+    observe_queue(files, fd, 45101)
+}
+fn observe_queue(_, fd, 45136) {
+    'ok = io.ioclose(fd);
+    eprint('job_35_callbacks_once_in_order)
+}
+fn observe_queue(files, fd, id) {
+    receive {
+        ${'working, pid, ${id, 1, "work"}} => {
+            'ok = io.iowriteall(fd, <<id:32>>);
+            if id == 45101 or id == 45134 { pause_job(id, files) } else { 'ok }
+            pid ! 'continue;
+            observe_queue(files, fd, id + 1)
+        };
+        ${'working, _, other} => exit ${'unexpected_job, other}
+    }
+}
+fn queue_work(gate, job) {
+    gate ! ${'working, self, job};
+    receive { 'continue => "finished" }
+}
+fn queue_server(_, files) {
+    ${gate, gw} = spawn_monitor witness(files);
+    ${'ok, writer, w} = jobservice.start(files, fn(_) { 'once }, fn(j) { queue_work(gate, j) });
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "jobs@zombie", "client@limb",
+        [${"jobs", writer}, ${"gate", gate}]);
+    sw = monitor(s);
+    receive { ${'down, sw, s, _, _} => 'ok }
+    jobservice.stop(writer, w);
+    receive { ${'down, gw, gate, 'normal, _} => 'ok }
+}
+
+fn request(s, cmd) {
+    ${'ok, result} = node.call(s, "jobs", cmd, 5000000000);
+    result
+}
+fn admit(files, s, id) {
+    serial = id - 45100;
+    ${'ok, id, serial} = jobclient.request(files, s, ${'submit, id, "work"}, 5000000000);
+    'ok
+}
+fn fill(_, _, 45134) { 'ok }
+fn fill(files, s, id) {
+    'ok = admit(files, s, id);
+    fill(files, s, id + 1)
+}
+fn full(files, s) {
+    'ok = fill(files, s, 45101);
+    ${'ok, 'true} = node.call(s, "gate", ${"held", 45101}, 5000000000);
+    ${'ok, 33, 33} = request(s, "capacity");
+    ${'error, 'busy} = jobclient.request(files, s, ${'submit, 45134, "work"}, 5000000000);
+    ${'busy, 45134} = jobclient.status(files);
+    ${'error, "unknown job"} = request(s, ${"lookup", 45134});
+    ${'ok, 45102, 2} = request(s, ${"submit", 45102, "work"});
+    ${'error, "job ID conflict"} = request(s, ${"submit", 45102, "other"});
+    ${'error, "unfinished jobs"} = jobclient.compact(files, s, 45133, 5000000000);
+    33 = request(s, "count");
+    ${'ok, 'true} = node.call(s, "gate", ${"release", 45101}, 5000000000);
+    ${"done", 1, "finished"} = settled('lan, s, 45133, 500);
+    eprint('job_full_33_busy_no_admission_duplicate_receipt)
+}
+fn queue_client(_, files) {
+    s = connect(files);
+    full(files, s);
+    'ok = admit(files, s, 45134);
+    ${'ok, 'true} = node.call(s, "gate", ${"held", 45134}, 5000000000);
+    'ok = admit(files, s, 45135);
+    ${'error, "unfinished jobs"} = jobclient.compact(files, s, 45134, 5000000000);
+    ${'ok, 45133} = jobclient.compact(files, s, 45133, 10000000000);
+    ${'ok, 2, 33} = request(s, "capacity");
+    ${'ok, ${"running", 1, ""}} = request(s, ${"status", 45134});
+    ${'ok, ${"queued", 0, ""}} = request(s, ${"status", 45135});
+    ${'accepted, 45135, 35} = jobclient.status(files);
+    ${'ok, 'true} = node.call(s, "gate", ${"release", 45134}, 5000000000);
+    ${"done", 1, "finished"} = settled('lan, s, 45135, 100);
+    ${'ok, 0, 33} = request(s, "capacity");
+    node.disconnect(s);
+    eprint('job_compacted_33_while_34_running_35_queued);
+    'ok
+}
+
+fn fresh(${45136, 1, "work"}) { "new result" }
+fn fresh(_) { exit 'old_job_ran }
+fn reopened_server(_, files) {
+    jobservice.listen(files, fn(_) { 'once }, fn(j) { fresh(j) })
+}
+fn retired_ids(_, 45134) { 'ok }
+fn retired_ids(s, id) {
+    ${'error, "job retired"} = request(s, ${"submit", id, "work"});
+    retired_ids(s, id + 1)
+}
+fn reopened_client(_, files) {
+    ${'accepted, 45135, 35} = jobclient.status(files);
+    s = connect(files);
+    35 = request(s, "count");
+    ${'ok, 0, 33} = request(s, "capacity");
+    ${'ok, 45133} = jobclient.compact(files, s, 45133, 5000000000);
+    'ok = retired_ids(s, 45101);
+    ${'error, 'retired} = jobclient.request(files, s, ${'submit, 45133, "changed"}, 5000000000);
+    ${'retired, 45133} = jobclient.status(files);
+    ${'error, "job retired"} = request(s, ${"status", 45101});
+    ${'error, "job retired"} = jobclient.reconcile(s, 45133, 5000000000);
+    ${'ok, 45134, 34} = request(s, ${"submit", 45134, "work"});
+    ${'ok, ${"done", 1, "finished"}} = request(s, ${"status", 45135});
+    35 = request(s, "count");
+    'ok = admit(files, s, 45136);
+    ${"done", 1, "new result"} = settled('lan, s, 45136, 100);
+    36 = request(s, "count");
+    node.disconnect(s);
+    eprint('job_restart_refused_all_33_retained_34_35_fresh_36);
+    'ok
+}
+
+// Compact across an ID/receipt ordering inversion. Keep the unresolved
+// effect above the cutoff, and fail closed if asked to forget it.
+fn prepare_image(files) {
+    ${'error, ${'down, 'exit, 'invalid_job_limit}} =
+        jobservice.start(files, 'none, 'none, 'none, 0);
+    fd = joblog.open(files, "jobs.journal");
+    'ok = joblog.append(fd, "NVJ1", 92, 1, "retain");
+    'ok = joblog.append(fd, "NVJ1", 20, 2, "retire");
+    'ok = joblog.append(fd, "NVJO", 99, 3, "uncertain");
+    'ok = joblog.append(fd, "NVJS", 99, 3, <<1:8>>);
+    'ok = io.ioclose(fd);
+    ${'ok, p, w} = jobservice.start(files);
+    ${'ok, ${'error, "unfinished jobs"}} = rpc.call(p, ${"compact", 99}, 'infinity);
+    ${'ok, ${'ok, 20}} = rpc.call(p, ${"compact", 20}, 'infinity);
+    jobservice.stop(p, w)
+}
+fn verify_image(files) {
+    ${'accepted, 45135, 35} = jobclient.status(files);
+    ${'ok, p, w} = jobservice.start(files);
+    ${'ok, ${'error, "job retired"}} = rpc.call(p, ${"submit", 20, "retire"}, 'infinity);
+    ${'ok, ${'error, "job retired"}} = rpc.call(p, ${"submit", 4, "hole"}, 'infinity);
+    ${'ok, ${'ok, 1, "retain"}} = rpc.call(p, ${"lookup", 92}, 'infinity);
+    ${"uncertain", 1, ""} = settled('local, p, 99, 10);
+    ${'ok, 3} = rpc.call(p, "count", 'infinity);
+    jobservice.stop(p, w)
+}
+fn partial_image(files) {
+    fd = joblog.open(files, "jobs.pending");
+    'ok = joblog.append(fd, "NVQ1", 92, 3, <<1:32>>);
+    'ok = io.iowriteall(fd, "NVQ");
+    io.ioclose(fd)
+}
+fn missing_seal(files) {
+    ${'error, ${'down, 'exit, 'invalid_job_journal}} = jobservice.start(files);
+    'ok
+}
+fn compact_again(files) {
+    ${'ok, p, w} = jobservice.start(files, 'none, 'none, fn(_) { ${'applied, "found"} });
+    ${'ok, ${'ok, ${"done", 1, "found"}}} = rpc.call(p, ${"reconcile", 99}, 'infinity);
+    ${'ok, ${'ok, 99}} = rpc.call(p, ${"compact", 99}, 'infinity);
+    ${'ok, ${'ok, 99}} = rpc.call(p, ${"compact", 20}, 'infinity);
+    'ok = jobservice.stop(p, w);
+    ${'ok, next, watch} = jobservice.start(files);
+    ${'ok, ${'error, "job retired"}} = rpc.call(next, ${"submit", 92, "retain"}, 'infinity);
+    ${'ok, ${'ok, 100, 4}} = rpc.call(next, ${"submit", 100, "new"}, 'infinity);
+    jobservice.stop(next, watch)
+}
+
+// A bounded callback can block in receive or run forever on CPU. Neither
+// case has an application timeout. The independent observer must see a
+// deadline fault for every interrupted attempt, on the actual worker PID.
+fn timed_policy("retry") { 'idempotent }
+fn timed_policy("spin") { 'idempotent }
+fn timed_policy("post") { 'once }
+fn timed_policy("next") { 'once }
+fn timed_policy(_) { 'reject }
+
+fn spin_forever() { spin_forever() }
+fn timed_work(observer, job) {
+    observer ! ${'attempt, self, job};
+    receive {
+        'block => { receive { 'never => "unexpected" } };
+        'spin => spin_forever();
+        'finish => "completed"
+    }
+}
+fn invoked(fd, job, mark) {
+    receive {
+        ${'attempt, pid, job} => {
+            'ok = io.iowriteall(fd, mark);
+            pid
+        };
+        ${'attempt, _, other} => exit ${'unexpected_attempt, other}
+    }
+}
+fn expired(fd, job, mark, mode) {
+    pid = invoked(fd, job, mark);
+    ref = monitor(pid);
+    pid ! mode;
+    receive {
+        ${'down, ref, pid, 'fault, 'deadline_exceeded} => pid;
+        ${'down, ref, pid, kind, why} => exit ${'unexpected_death, kind, why}
+    }
+}
+fn observe_deadlines(files) {
+    fd = joblog.open(files, "attempts");
+    first = expired(fd, ${45201, 1, "retry"}, "I", 'block);
+    replacement = invoked(fd, ${45201, 2, "retry"}, "R");
+    'true = replacement != first;
+    replacement ! 'finish;
+    once = expired(fd, ${45202, 1, "post"}, "O", 'block);
+    a = expired(fd, ${45203, 1, "spin"}, "A", 'spin);
+    b = expired(fd, ${45203, 2, "spin"}, "B", 'spin);
+    next = invoked(fd, ${45204, 1, "next"}, "Q");
+    'true = once != a and a != b and b != next;
+    'ok = io.ioclose(fd);
+    next ! 'finish;
+    eprint('job_four_deadline_faults_replacements_confirmed)
+}
+fn deadline_server(_, files) {
+    ${observer, w} = spawn_monitor observe_deadlines(files);
+    'ok = jobservice.listen(files, fn(b) { timed_policy(b) },
+        fn(j) { timed_work(observer, j) }, 'none, 4, 1000000000);
+    receive {
+        ${'down, w, observer, 'normal, _} => 'ok;
+        ${'down, w, observer, _, why} => exit why
+    }
+}
+fn timed_submit(files, s, id, body) {
+    serial = id - 45200;
+    ${'ok, id, serial} = jobclient.request(files, s, ${'submit, id, body}, 5000000000);
+    'ok
+}
+fn outcomes(s) {
+    ${'ok, ${"done", 2, "completed"}} = request(s, ${"status", 45201});
+    ${'ok, ${"uncertain", 1, ""}} = request(s, ${"status", 45202});
+    ${'ok, ${"uncertain", 2, ""}} = request(s, ${"status", 45203});
+    ${'ok, ${"done", 1, "completed"}} = request(s, ${"status", 45204});
+    4 = request(s, "count");
+    'ok
+}
+fn deadline_client(_, files) {
+    s = connect(files);
+    'ok = timed_submit(files, s, 45201, "retry");
+    'ok = timed_submit(files, s, 45202, "post");
+    'ok = timed_submit(files, s, 45203, "spin");
+    'ok = timed_submit(files, s, 45204, "next");
+    ${'ok, ${"queued", 0, ""}} = request(s, ${"status", 45204});
+    eprint('job_45204_queued_behind_stuck_work);
+    ${"done", 1, "completed"} = settled('lan, s, 45204, 900);
+    'ok = outcomes(s);
+    ${'ok, 0, 4} = request(s, "capacity");
+    ${'error, "unfinished jobs"} = jobclient.compact(files, s, 45204, 5000000000);
+    node.disconnect(s);
+    eprint('job_retry_done_once_uncertain_spin_exhausted_queue_drained);
+    'ok
+}
+fn deadline_reopen(_, files) {
+    ${'accepted, 45204, 4} = jobclient.status(files);
+    s = connect(files);
+    'ok = outcomes(s);
+    ${'ok, 45202, 2} = request(s, ${"submit", 45202, "post"});
+    ${'ok, 45203, 3} = request(s, ${"submit", 45203, "spin"});
+    'ok = outcomes(s);
+    node.disconnect(s);
+    eprint('job_deadline_outcomes_survived_restart);
+    'ok
+}
+
+// Shutdown must join a stuck callback and persist a non-retryable
+// interruption even though the writer will not dispatch another job.
+fn bad_duration(files, ns) {
+    ${'error, ${'down, 'exit, 'invalid_job_deadline}} =
+        jobservice.start(files, fn(_) { 'once }, fn(_) { "unused" }, 'none, 1, ns);
+    'ok
+}
+fn deadline_stop(files) {
+    'ok = bad_duration(files, 0);
+    'ok = bad_duration(files, -1);
+    'ok = bad_duration(files, 1000000000000000001);
+    parent = self;
+    ${'ok, p, w} = jobservice.start(files, fn(_) { 'once },
+        fn(j) { blocked(parent, j) }, 'none, 1, 300000000);
+    ${'ok, ${'ok, 31, 1}} = rpc.call(p, ${"submit", 31, "append"}, 'infinity);
+    receive {
+        ${'waiting, worker} => {
+            ref = monitor(worker);
+            'ok = jobservice.stop(p, w);
+            receive { ${'down, ref, worker, 'fault, 'deadline_exceeded} => 'ok }
+        }
+    }
+    fd = joblog.open(files, "jobs.journal");
+    ${"NVJO", 31, 1, "append"} = joblog.next(fd, 0);
+    ${"NVJS", 31, 1, <<1:8>>} = joblog.next(fd, 1);
+    ${"NVJU", 31, 1, <<1:8>>} = joblog.next(fd, 2);
+    'eof = joblog.next(fd, 3);
+    io.ioclose(fd)
+}

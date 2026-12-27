@@ -1,0 +1,50 @@
+// One storage format, distinct tags for the accepted queue, client intent
+// and confirmed receipt. A new fixed-size frame covers any torn tail.
+import io;
+import recordio;
+import port;
+
+export fn valid(id, body) when is_int(id) and id > 0 and id <= 2147483647 and is_binary(body) {
+    match body {
+        "" => 'false;
+        <<_:239/binary, _/binary>> => 'false;
+        _ => 'true
+    }
+}
+fn valid(_, _) { 'false }
+
+export fn open(files, path) {
+    match io.ioopen(files, path, 'rdwr) {
+        ${'ok, fd} => fd;
+        err => exit ${'job_log_open, path, err}
+    }
+}
+fn pad(0, data) { data }
+fn pad(n, data) when n >= 8 { pad(n - 8, <<data/binary, 0:64>>) }
+fn pad(n, data) { pad(n - 1, <<data/binary, 0:8>>) }
+
+export fn append(fd, tag, id, serial, body) {
+    'true = valid(id, body);
+    n = port.packet_size(body);
+    bytes = pad(238 - n, <<tag/binary, id:32, serial:32, n:16, body/binary>>);
+    recordio.write(fd, <<bytes/binary, (recordio.checksum(bytes, 1)):32>>)
+}
+
+fn decode(<<tag:4/binary, id:32, serial:32, n:16, data/binary>>) when n > 0 and n <= 238 {
+    <<body:n/binary, rest/binary>> = data;
+    if valid(id, body) and rest == pad(238 - n, "") {
+        ${tag, id, serial, body}
+    } else { exit 'invalid_job_record }
+}
+fn decode(_) { exit 'invalid_job_record }
+
+export fn next(fd, index) {
+    match recordio.exact(fd, 256, "") {
+        'eof => 'eof;
+        ${'short, _} => { recordio.resume(fd, index * 256); 'eof };
+        ${'ok, <<data:252/binary, check:32>>} => {
+            if recordio.checksum(data, 1) == check { decode(data) }
+            else { exit 'invalid_job_record }
+        }
+    }
+}

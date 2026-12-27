@@ -1,0 +1,285 @@
+// The writer validates the same transitions for replay and live appends.
+// The record index counts every frame. Receipt positions count jobs only.
+import fifo;
+import io;
+import joblog;
+import jobcheckpoint;
+import maps;
+
+fn invalid() { exit 'invalid_job_journal }
+
+fn policy("NVJ1") { 'inert }
+fn policy("NVJI") { 'idempotent }
+fn policy("NVJO") { 'once }
+fn policy(_) { invalid() }
+
+fn advance('none, tag, serial, body, count) when serial == count + 1 {
+    kind = policy(tag);
+    state = if kind == 'inert { "accepted" } else { "queued" };
+    ${serial, body, kind, ${state, 0, ""}}
+}
+fn advance(${'ok, ${serial, body, kind, ${"queued", 0, ""}}}, "NVJS", serial, <<1:8>>, _) {
+    ${serial, body, kind, ${"running", 1, ""}}
+}
+fn advance(${'ok, ${serial, body, 'idempotent, ${"running", 1, ""}}}, "NVJS", serial, <<2:8>>, _) {
+    ${serial, body, 'idempotent, ${"running", 2, ""}}
+}
+fn advance(${'ok, ${serial, body, kind, ${"running", n, ""}}}, "NVJD", serial, result, _) {
+    ${serial, body, kind, ${"done", n, result}}
+}
+fn advance(${'ok, ${serial, body, kind, ${"running", n, ""}}}, "NVJU", serial, data, _) {
+    if data != <<n:8>> { invalid() }
+    else { ${serial, body, kind, ${"uncertain", n, ""}} }
+}
+fn advance(${'ok, ${serial, body, kind, ${"uncertain", n, ""}}}, "NVJA", serial, result, _) {
+    ${serial, body, kind, ${"done", n, result}}
+}
+fn advance(${'ok, ${serial, body, kind, ${"uncertain", n, ""}}}, "NVJN", serial, proof, _) {
+    ${serial, body, kind, ${"not_applied", n, proof}}
+}
+fn advance(_, _, _, _, _) { invalid() }
+
+// One worker means only the oldest outstanding job can advance.
+// Drop terminal jobs as we replay instead of queuing the whole history.
+fn pending(q, 'none, "NVJ1", _) { q }
+fn pending(q, 'none, _, id) { fifo.push(q, id) }
+// Uncertain jobs already left the FIFO. The head may be another job.
+fn pending(q, _, "NVJA", _) { q }
+fn pending(q, _, "NVJN", _) { q }
+fn pending(q, _, tag, id) {
+    match fifo.pop(q) {
+        ${'ok, id, rest} => if tag == "NVJS" { fifo.push_front(rest, id) } else { rest };
+        _ => invalid()
+    }
+}
+
+// Count admissions over the lifetime of the journal, including retired
+// jobs. A checkpoint can contain gaps in serial numbers, never reordering.
+fn apply(${fd, jobs, q, meta}, ${tag, id, serial, data}, loading) {
+    ${files, limit, total, floor, used} = meta;
+    if id <= floor { invalid() } else {
+        previous = maps.get(jobs, id);
+        first = previous == 'none;
+        if first and (serial <= total or serial > 2147483647) { invalid() }
+        else {
+            before = if loading and first { serial - 1 } else { total };
+            entry = advance(previous, tag, serial, data, before);
+            queue = pending(q, previous, tag, id);
+            count = if first { serial } else { total };
+            slots = if first and tag != "NVJ1" { used + 1 }
+                    else if tag == "NVJD" or tag == "NVJU" { used - 1 }
+                    else { used };
+            ${fd, maps.put(jobs, id, entry), queue, ${files, limit, count, floor, slots}}
+        }
+    }
+}
+fn append(store, tag, id, serial, data) {
+    ${fd, _, _, _} = store;
+    next = apply(store, ${tag, id, serial, data}, 'false);
+    'ok = joblog.append(fd, tag, id, serial, data);
+    next
+}
+fn empty(files, fd, limit, floor) {
+    ${fd, maps.new(), fifo.new(), ${files, limit, 0, floor, 0}}
+}
+
+fn snapshot(files, fd, limit, ${"NVQ1", floor, total, <<kept:32>>}) {
+    if total > 2147483647 or kept >= total or total - kept > floor { invalid() }
+    else {
+        check = jobcheckpoint.sum(${"NVQ1", floor, total, <<kept:32>>}, 1);
+        load_image(empty(files, fd, limit, floor), 1, total, kept, check)
+    }
+}
+fn snapshot(_, _, _, 'eof) { 'unsealed }
+fn snapshot(_, _, _, _) { invalid() }
+
+fn load_image(store, index, total, kept, check) {
+    ${fd, jobs, q, ${files, limit, last, floor, used}} = store;
+    match joblog.next(fd, index) {
+        'eof => 'unsealed;
+        ${"NVQE", floor, total, <<n:64, check:32>>} => {
+            if n != index - 1 or maps.size(jobs) != kept or last > total { invalid() }
+            else {
+                next = ${fd, jobs, q, ${files, limit, total, floor, used}};
+                ${'sealed, next, index + 1}
+            }
+        };
+        record => load_image(apply(store, record, 'true), index + 1, total,
+            kept, jobcheckpoint.sum(record, check))
+    }
+}
+fn verify(fd) {
+    match snapshot('none, fd, 0, joblog.next(fd, 0)) {
+        ${'sealed, _, _} => 'sealed;
+        'unsealed => 'unsealed
+    }
+}
+fn replay(fd, index, store) {
+    match joblog.next(fd, index) {
+        'eof => store;
+        record => replay(fd, index + 1, apply(store, record, 'false))
+    }
+}
+fn load(files, fd, limit) {
+    first = joblog.next(fd, 0);
+    match first {
+        'eof => empty(files, fd, limit, 0);
+        ${"NVQ1", _, _, _} => {
+            match snapshot(files, fd, limit, first) {
+                ${'sealed, store, next} => replay(fd, next, store);
+                _ => invalid()
+            }
+        };
+        record => replay(fd, 1, apply(empty(files, fd, limit, 0), record, 'false))
+    }
+}
+export fn open(files, limit) when is_int(limit) and limit > 0 {
+    fd = jobcheckpoint.open(files, 'server, fn(src) { verify(src) });
+    load(files, fd, limit)
+}
+fn open(_, _) { exit 'invalid_job_limit }
+export fn close(${fd, _, _, _}) { io.ioclose(fd) }
+
+// The client explicitly relinquishes the whole numeric prefix, including
+// gaps. Unfinished jobs or unresolved effects prevent advancing the fence.
+fn keep(_, _, _, 'blocked) { 'blocked }
+fn keep(through, id, ${_, _, _, ${state, _, _}}, kept) {
+    if id > through { kept + 1 }
+    else if state == "done" or state == "not_applied" or state == "accepted" { kept }
+    else { 'blocked }
+}
+fn compact(store, through) {
+    ${fd, jobs, _, ${files, limit, total, floor, _}} = store;
+    if through <= floor { ${store, ${'ok, floor}} }
+    else if not maps.has(jobs, through) { ${store, ${'error, "unknown job"}} }
+    else {
+        match maps.fold(jobs, 0, fn(id, entry, acc) { keep(through, id, entry, acc) }) {
+            'blocked => ${store, ${'error, "unfinished jobs"}};
+            kept => {
+                next = jobcheckpoint.save(files, fd, through, total, kept, fn(src) { verify(src) });
+                ${load(files, next, limit), ${'ok, through}}
+            }
+        }
+    }
+}
+
+fn classify('none, _) { "NVJ1" }
+fn classify(f, body) {
+    match f.(body) {
+        'idempotent => "NVJI";
+        'once => "NVJO";
+        _ => 'reject
+    }
+}
+fn accept(store, f, id, body) {
+    ${_, jobs, _, ${_, limit, total, floor, used}} = store;
+    match maps.get(jobs, id) {
+        ${'ok, ${serial, body, _, _}} => ${store, ${'ok, id, serial}};
+        ${'ok, _} => ${store, ${'error, "job ID conflict"}};
+        'none when id <= floor => ${store, ${'error, "job retired"}};
+        'none when used >= limit => ${store, ${'error, "busy"}};
+        'none => {
+            serial = total + 1;
+            tag = classify(f, body);
+            if serial > 2147483647 { ${store, ${'error, "journal full"}} }
+            else if tag == 'reject { ${store, ${'error, "unsupported job"}} }
+            else { ${append(store, tag, id, serial, body), ${'ok, id, serial}} }
+        }
+    }
+}
+export fn request(store, f, ${"submit", id, body}) {
+    if joblog.valid(id, body) { accept(store, f, id, body) }
+    else { ${store, ${'error, "bad job"}} }
+}
+fn request(store, _, "count") {
+    ${_, _, _, ${_, _, total, _, _}} = store;
+    ${store, total}
+}
+fn request(store, _, "capacity") {
+    ${_, _, _, ${_, limit, _, _, used}} = store;
+    ${store, ${'ok, used, limit}}
+}
+fn request(store, _, ${"compact", through}) when is_int(through) and through > 0 and through <= 2147483647 {
+    compact(store, through)
+}
+fn request(store, _, ${"lookup", id}) when is_int(id) { query(store, id, 'lookup) }
+fn request(store, _, ${"status", id}) when is_int(id) { query(store, id, 'status) }
+fn request(store, _, _) { ${store, ${'error, "bad request"}} }
+
+fn query(store, id, op) {
+    ${_, jobs, _, ${_, _, _, floor, _}} = store;
+    match maps.get(jobs, id) {
+        ${'ok, ${serial, body, _, state}} => {
+            answer = if op == 'lookup { ${'ok, serial, body} } else { ${'ok, state} };
+            ${store, answer}
+        };
+        'none when id > 0 and id <= floor => ${store, ${'error, "job retired"}};
+        'none => ${store, ${'error, "unknown job"}}
+    }
+}
+fn retryable('idempotent, 1) { 'true }
+fn retryable(_, _) { 'false }
+
+// Keep the head until terminal. An unpaired start is interrupted work
+// both after a worker fault and when a new writer replays the journal.
+export fn dispatch(store, enabled) {
+    ${_, jobs, q, _} = store;
+    match fifo.pop(q) {
+        'empty => ${store, 'idle};
+        ${'ok, id, _} => {
+            ${'ok, ${serial, body, kind, ${state, n, _}}} = maps.get(jobs, id);
+            if state == "running" and not retryable(kind, n) {
+                dispatch(append(store, "NVJU", id, serial, <<n:8>>), enabled)
+            } else if not enabled { exit 'job_executor_required }
+            else {
+                started = append(store, "NVJS", id, serial, <<(n + 1):8>>);
+                ${started, ${id, n + 1, body}}
+            }
+        }
+    }
+}
+
+// A confirmed worker death (including expiry) leaves a retryable
+// start for dispatch or restart. Persist every other outcome here,
+// even during shutdown when there will be no next dispatch.
+export fn finish(store, id, answer) {
+    ${_, jobs, _, _} = store;
+    ${'ok, ${serial, _, kind, ${"running", n, _}}} = maps.get(jobs, id);
+    match answer {
+        ${'ok, value} =>
+            if joblog.valid(id, value) { append(store, "NVJD", id, serial, value) }
+            else { append(store, "NVJU", id, serial, <<n:8>>) };
+        ${'error, ${'worker, _, _}} =>
+            if retryable(kind, n) { store }
+            else { append(store, "NVJU", id, serial, <<n:8>>) };
+        other => exit ${'job_dispatch_failed, other}
+    }
+}
+
+// Only uncertain jobs need an external read. Repeating a completed
+// check returns the stored outcome even if the resolver is offline.
+export fn inspect(${_, jobs, _, ${_, _, _, floor, _}}, id) {
+    match maps.get(jobs, id) {
+        ${'ok, ${_, body, _, ${"uncertain", n, ""}}} => ${'check, ${id, n, body}};
+        ${'ok, ${_, _, _, ${"done", n, result}}} => ${'ok, ${"done", n, result}};
+        ${'ok, ${_, _, _, ${"not_applied", n, proof}}} => ${'ok, ${"not_applied", n, proof}};
+        ${'ok, _} => ${'error, "not uncertain"};
+        'none when id > 0 and id <= floor => ${'error, "job retired"};
+        'none => ${'error, "unknown job"}
+    }
+}
+
+// Only the monitored application callback supplies this decision.
+// Neither an absent record nor a failed lookup proves absence of effects.
+export fn resolve(store, id, ${'applied, result}) { record(store, id, "NVJA", result) }
+fn resolve(store, id, ${'not_applied, proof}) { record(store, id, "NVJN", proof) }
+fn resolve(store, id, 'unknown) { query(store, id, 'status) }
+fn resolve(store, _, _) { ${store, ${'error, "reconciliation failed"}} }
+
+fn record(store, id, tag, data) {
+    ${_, jobs, _, _} = store;
+    ${'ok, ${serial, _, _, ${"uncertain", _, ""}}} = maps.get(jobs, id);
+    if joblog.valid(id, data) {
+        query(append(store, tag, id, serial, data), id, 'status)
+    } else { ${store, ${'error, "reconciliation failed"}} }
+}

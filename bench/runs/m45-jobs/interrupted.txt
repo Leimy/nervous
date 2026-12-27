@@ -1,0 +1,12 @@
+M45 limb arm64 to zombie amd64
+'job_45002_done_2_result_144_45003_uncertain_1
+'ok
+jobwork receiver=0 backend=0 Broken=0
+zombie: two admissions, three starts (IRO), one result, one uncertain
+'job_two_worker_faults_after_start
+'job_terminals_survived_restart_and_duplicate_submits
+'ok
+jobinspect receiver=0 backend=0 Broken=0
+zombie: same seven frames after restart and duplicate submissions
+ok - lost job acknowledgement, both VMs restarted, job 45001 accepted once at position 1
+ok - worker crashes after durable start, 45002 retried once, 45003 uncertain, neither replayed on restart

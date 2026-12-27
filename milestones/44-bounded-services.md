@@ -1,6 +1,6 @@
 # M44 bounded services
 
-In progress. Local and remote clients share a bounded worker pool. A service can
+Acceptance checks passed. Local and remote clients share a bounded worker pool. A service can
 decline work explicitly and recover its worker count after a callback
 fault. [API](../docs/pool.md) · [Example](../examples/pool.nv) ·
 [Four-scheduler measurements](../bench/runs/m44-pool/README.md)
@@ -215,6 +215,6 @@ Both SSH audits returned zero receivers, backends and Broken processes.
 
 ## Remaining scope
 
-Persistent remote jobs remain open. All peers still share the outer
+[M45](45-durable-jobs.md) covers durable job admission and recovery. All peers still share the outer
 restart budget. A deadline bounds execution at VM checkpoints. A
 timed-out operation may already have made an external change.

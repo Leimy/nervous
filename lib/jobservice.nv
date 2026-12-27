@@ -1,0 +1,182 @@
+// One writer serializes admission and attempt records for one client.
+// Only a trusted local classifier can opt a new job into automatic retry.
+import jobstate;
+import node;
+import pool;
+import rpc;
+import server;
+
+export fn start(files) { start(files, 'none, 'none) }
+fn start(files, classify, work) { start(files, classify, work, 'none) }
+// The limit includes the active worker. The default leaves 32 waiting slots.
+fn start(files, classify, work, resolve) { start(files, classify, work, resolve, 33) }
+fn start(files, classify, work, resolve, limit) {
+    start(files, classify, work, resolve, limit, 'infinity)
+}
+fn start(files, classify, work, resolve, limit, ns) {
+    server.await_ready(spawn_monitor init(self, files, classify, work, resolve, limit, ns))
+}
+export fn stop(pid, watch) {
+    server.cast(pid, 'close);
+    receive {
+        ${'down, watch, pid, 'normal, _} => 'ok;
+        ${'down, watch, pid, _, why} => exit why
+    }
+}
+
+// Bound the callback itself. The caller below must still wait for the
+// pool to observe the worker's death before a retry can be dispatched.
+fn executor('none, 'none, _) { 'none }
+fn executor(classify, work, ns) when is_function(classify) and is_function(work) {
+    ${'ok, p, w} = if ns == 'infinity { pool.start(1, 0, work) }
+                  else { pool.start(1, 0, work, ns) };
+    ${p, w}
+}
+fn init(owner, files, classify, work, resolve, limit, ns) {
+    if not rpc.duration(ns) or ns == 0 { exit 'invalid_job_deadline } else { 'ok }
+    w = monitor(owner);
+    store = jobstate.open(files, limit);
+    workers = executor(classify, work, ns);
+    ${next, active} = pump(store, workers);
+    server.ready(owner);
+    serve(${owner, w, classify, workers}, next, active, ${resolve, 'idle})
+}
+
+// A monitored caller keeps the writer responsive while the pool runs.
+// Only the writer dispatches and it never has two outstanding attempts.
+fn invoke(p, job) { exit pool.call(p, job, 'infinity) }
+fn pump(store, workers) {
+    match jobstate.dispatch(store, workers != 'none) {
+        ${next, 'idle} => ${next, 'idle};
+        ${next, ${id, attempt, body}} => {
+            ${p, _} = workers;
+            ${pid, ref} = spawn_monitor invoke(p, ${id, attempt, body});
+            ${next, ${pid, ref, id}}
+        }
+    }
+}
+
+fn handle(cfg, store, 'idle, checks) {
+    ${_, _, _, workers} = cfg;
+    ${next, active} = pump(store, workers);
+    serve(cfg, next, active, checks)
+}
+fn handle(cfg, store, active, checks) { serve(cfg, store, active, checks) }
+
+fn reply(${'local, from}, answer) { server.reply(from, answer) }
+fn reply(${'remote, proxy}, answer) { proxy ! answer }
+
+fn serve(cfg, store, active, checks) {
+    ${owner, w, _, workers} = cfg;
+    match server.next() {
+        ${'call, from, cmd} => ask(cfg, store, active, checks, ${'local, from}, cmd);
+        ${'info, ${'remote, proxy, cmd}} =>
+            ask(cfg, store, active, checks, ${'remote, proxy}, cmd);
+        ${'cast, 'close} => close(store, workers, active, checks);
+        ${'info, ${'down, w, owner, _, _}} => close(store, workers, active, checks);
+        ${'info, ${'down, ref, pid, kind, answer}} =>
+            down(cfg, store, active, checks, pid, ref, kind, answer);
+        _ => serve(cfg, store, active, checks)
+    }
+}
+
+fn ask(cfg, store, active, checks, from, ${"reconcile", id}) when is_int(id) {
+    match jobstate.inspect(store, id) {
+        ${'check, job} => serve(cfg, store, active, begin(checks, from, job));
+        answer => {
+            reply(from, answer);
+            serve(cfg, store, active, checks)
+        }
+    }
+}
+fn ask(cfg, store, active, checks, from, cmd) {
+    ${_, _, classify, _} = cfg;
+    ${next, answer} = jobstate.request(store, classify, cmd);
+    reply(from, answer);
+    handle(cfg, next, active, checks)
+}
+
+// One independent, time-limited, read-only lookup per writer. The writer
+// remains available to record worker results and serve status requests.
+fn begin(${'none, 'idle}, from, _) {
+    reply(from, ${'error, "no resolver"});
+    ${'none, 'idle}
+}
+fn begin(${resolve, 'idle}, from, job) {
+    ${id, _, _} = job;
+    ticket = mkref;
+    ${pid, ref} = spawn_monitor investigate(ticket, resolve, job);
+    ${resolve, ${pid, ref, ticket, id, from}}
+}
+fn begin(checks, from, _) {
+    reply(from, ${'error, "reconciliation busy"});
+    checks
+}
+fn investigate(ticket, resolve, job) {
+    key = arm_deadline(5000000000);
+    answer = resolve.(job);
+    'true = clear_deadline(key);
+    exit ${ticket, answer}
+}
+
+// A callback exit, fault or timeout must never be mistaken for evidence.
+fn decision(ticket, 'exit, ${ticket, answer}) { answer }
+fn decision(_, _, _) { 'failed }
+
+fn complete(store, ticket, id, from, kind, detail) {
+    ${next, answer} = jobstate.resolve(store, id, decision(ticket, kind, detail));
+    reply(from, answer);
+    next
+}
+fn down(cfg, store, active, ${resolve, ${pid, ref, ticket, id, from}}, pid, ref, kind, detail) {
+    next = complete(store, ticket, id, from, kind, detail);
+    serve(cfg, next, active, ${resolve, 'idle})
+}
+fn down(cfg, store, ${pid, ref, id}, checks, pid, ref, 'exit, answer) {
+    handle(cfg, jobstate.finish(store, id, answer), 'idle, checks)
+}
+fn down(_, _, ${pid, ref, _}, _, pid, ref, _, why) { exit ${'caller_failed, why} }
+fn down(${_, _, _, ${pid, ref}}, _, _, _, pid, ref, _, why) { exit ${'pool_failed, why} }
+fn down(cfg, store, active, checks, _, _, _, _) { serve(cfg, store, active, checks) }
+
+// On disconnect, commit a pending decision even if its reply is lost.
+fn close(store, workers, active, ${_, 'idle}) { drain(store, workers, active) }
+fn close(store, workers, active, ${_, ${pid, ref, ticket, id, from}}) {
+    receive {
+        ${'down, ref, pid, kind, detail} =>
+            drain(complete(store, ticket, id, from, kind, detail), workers, active)
+    }
+}
+
+// Finish the in-flight attempt. Leave further dispatch for the next owner.
+fn drain(store, ${p, w}, ${pid, ref, id}) {
+    receive {
+        ${'down, ref, pid, 'exit, answer} => drain(jobstate.finish(store, id, answer), ${p, w}, 'idle);
+        ${'down, ref, pid, _, why} => exit ${'caller_failed, why};
+        ${'down, w, p, _, why} => exit ${'pool_failed, why}
+    }
+}
+fn drain(store, ${p, w}, 'idle) {
+    'ok = pool.stop(p);
+    receive { ${'down, w, p, 'normal, _} => 'ok }
+    jobstate.close(store)
+}
+fn drain(store, 'none, 'idle) { jobstate.close(store) }
+
+// The launcher authenticates this peer and assigns its private journal.
+export fn listen(files) { listen(files, 'none, 'none) }
+fn listen(files, classify, work) { listen(files, classify, work, 'none) }
+fn listen(files, classify, work, resolve) { listen(files, classify, work, resolve, 33) }
+fn listen(files, classify, work, resolve, limit) {
+    listen(files, classify, work, resolve, limit, 'infinity)
+}
+fn listen(files, classify, work, resolve, limit, ns) {
+    ${'ok, writer, watch} = start(files, classify, work, resolve, limit, ns);
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "jobs@zombie", "client@limb",
+        [${"jobs", writer}]);
+    sw = monitor(s);
+    receive {
+        ${'down, sw, s, _, _} => stop(writer, watch);
+        ${'down, watch, writer, _, reason} => { node.disconnect(s); exit reason }
+    }
+}

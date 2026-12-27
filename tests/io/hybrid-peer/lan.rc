@@ -5,13 +5,14 @@ if(! ~ $#* 2 3 || ! ~ $2 /*) exit usage
 source=tests/io/node-stream.nv
 mode=regression
 if(~ $#* 3){
-    ~ $3 -batch -actor -pipeline -channels -groups -admission || exit usage
+    ~ $3 -batch -actor -pipeline -channels -groups -admission -jobs || exit usage
     mode=batch
     if(~ $3 -actor) mode=actor
     source=bench/retirement.nv
     if(~ $3 -pipeline -channels -groups){mode=pipeline; source=bench/pipeline.nv}
     if(~ $3 -channels) mode=channels
     if(~ $3 -groups) mode=groups
+    if(~ $3 -jobs){mode=jobs; source=tests/io/job-stream.nv}
     if(~ $3 -admission){mode=admission; source=tests/io/pool-stream.nv}
 }
 root=`{pwd}
@@ -27,6 +28,8 @@ cp $bin endpoint && cp $root/tests/io/hybrid-peer/peer.rc peer.rc || exit inputs
     rc $root/tests/io/hybrid-peer/build-client.rc $work/strict || exit build
 if(~ $mode regression admission)
     $root/nervous -L $root/lib -c $root/tests/io/pool-stream.nv >admission.nvb || exit admission-build
+if(~ $mode regression jobs)
+    $root/nervous -L $root/lib -c $root/tests/io/job-stream.nv >jobs.nvb || exit jobs-build
 for(k in client next){
     auth/rsagen -b 2048 -t 'service=ssh' >$k.key && chmod 600 $k.key &&
         auth/rsa2ssh $k.key >$k.pub || {rm -f client.key next.key; exit client-key}
@@ -288,10 +291,107 @@ fn fairness {
     echo 'ok - two replacements, three A faults, two B rejections, three B completions, no replay'
     echo 'ok - A quarantined across gateways, B completed its queue and new work, 2 of 5 pool credits left'
 }
+# New client VM and backend per trial. Both preserve only their files.
+fn durable_jobs {
+    rfork n
+    mkdir jobclient && touch jobclient/client.lock jobclient/job.outbox jobclient/job.pending || exit jobs-state
+    echo >success
+    mkdir runclient && touch runclient/client.lock runclient/job.outbox runclient/job.pending || exit runclient
+    mkdir qclient && touch qclient/client.lock qclient/job.outbox qclient/job.pending || exit qclient
+    mkdir timeclient && touch timeclient/client.lock timeclient/job.outbox timeclient/job.pending || exit timeclient
+    for(t in jobcut jobretry jobwork jobinspect jobresolve jobproof jobqueue jobopen jobdeadline jobcheck){
+        mkdir $t.pipe && bind '#|' $t.pipe || exit pipe
+        entry=cut_client
+        if(~ $t jobretry) entry=retry_client
+        state=jobclient
+        if(~ $t jobwork jobinspect jobresolve jobproof) state=runclient
+        if(~ $t jobwork) entry=work_client
+        if(~ $t jobinspect) entry=inspect_client
+        if(~ $t jobresolve) entry=resolve_client
+        if(~ $t jobproof) entry=proof_client
+        if(~ $t jobqueue jobopen) state=qclient
+        if(~ $t jobqueue) entry=queue_client
+        if(~ $t jobopen) entry=reopened_client
+        if(~ $t jobdeadline jobcheck) state=timeclient
+        if(~ $t jobdeadline) entry=deadline_client
+        if(~ $t jobcheck) entry=deadline_reopen
+        @{cd $state && alarm 35 lock client.lock $root/nervous -O -D -X $work/jobs.nvb $entry <$work/$t.pipe/data >$work/$t.pipe/data >[2]$work/$t.client
+          echo $status >$work/$t.result} &
+        clientpid=$apid
+        trial $t host.pin client host
+        result=$status
+        wait $clientpid
+        cat $t.client
+        @{audit $t} || exit $t^-shutdown
+        ~ $result '' && cmp success $t.result && grep -s '^''ok$' $t.client &&
+            grep -s 'kex=mlkem768x25519-sha256' $t.server || exit $t^-trial
+        remote receipt $t >$t.receipt || exit $t^-journal
+        cat $t.receipt
+        if(~ $t jobdeadline jobcheck){
+            grep -s '^ok$' $t.exit && grep -s '^''ok$' $t.server || exit job-deadline-exit
+            if(~ $t jobdeadline){
+                grep job_four_deadline_faults_replacements_confirmed $t.server &&
+                    grep -s job_45204_queued_behind_stuck_work $t.client &&
+                    grep -s job_retry_done_once_uncertain_spin_exhausted_queue_drained $t.client || exit job-deadline
+            }
+            if not grep -s job_deadline_outcomes_survived_restart $t.client || exit job-deadline-restart
+        }
+        if not if(~ $t jobqueue jobopen){
+            grep -s '^ok$' $t.exit && grep -s '^''ok$' $t.server &&
+                ! test -s qclient/job.pending || exit job-queue-exit
+            if(~ $t jobqueue){
+                grep job_35_callbacks_once_in_order $t.server && grep -s job_full_33_busy $t.client &&
+                    grep -s job_compacted_33 $t.client && ~ `{wc -c <qclient/job.outbox} 256 || exit job-compact
+                echo 'limb: one 256-byte outbox checkpoint'
+            }
+            if not grep -s job_restart_refused_all_33 $t.client || exit job-retired
+        }
+        if not if(~ $t jobresolve){
+            grep job_resolution_withheld $t.server && grep -s job_resolution_reply_lost $t.client &&
+                cmp job.accepted runclient/job.outbox || exit jobs-resolution
+        }
+        if not if(~ $t jobproof){
+            grep -s '^ok$' $t.exit && grep -s '^''ok$' $t.server &&
+                grep -s job_45003_reconciled_once_receipt_91 $t.client &&
+                cmp job.accepted runclient/job.outbox || exit jobs-proof
+        }
+        if not if(~ $t jobwork jobinspect){
+            grep -s '^ok$' $t.exit && grep -s '^''ok$' $t.server || exit jobs-worker
+            if(~ $t jobwork){
+                grep job_two_worker_faults_after_start $t.server &&
+                    grep -s job_45002_done_2_result_144_45003_uncertain_1 $t.client || exit jobs-interrupted
+            }
+            if not {
+                grep -s job_terminals_survived_restart_and_duplicate_submits $t.client &&
+                    cp runclient/job.outbox job.accepted || exit jobs-terminal
+            }
+        }
+        if not if(~ $t jobcut){
+            grep -s job_receipt_withheld $t.server && grep -s job_disconnected_pending_on_disk $t.client &&
+                cmp job.pending jobclient/job.outbox || exit jobs-intent
+        }
+        if not {
+            grep -s '^ok$' $t.exit && grep -s '^''ok$' $t.server &&
+                grep -s job_retry_once_conflict_rejected $t.client &&
+                ~ `{wc -c <jobclient/job.outbox} 512 || exit jobs-replay
+            @{cd jobclient && $root/nervous -D -X $work/jobs.nvb check_client} || exit jobs-confirmation
+        }
+    }
+    echo 'ok - lost job acknowledgement, both VMs restarted, job 45001 accepted once at position 1'
+    echo 'ok - worker crashes after durable start, 45002 retried once, 45003 uncertain, neither replayed on restart'
+    echo 'ok - reconciled 45003 from external receipt, lost reply, restarted both sides, one effect'
+    echo 'ok - bounded jobs, overload, live compaction, both VMs restarted, 33 old IDs refused'
+    echo 'ok - durable deadlines, safe retry only, queued job finished, outcomes survived both restarts'
+}
+
 fn check {
     for(k in host hostnext){
         awk '{print "-----BEGIN KEY-----"; print $2; print "-----END KEY-----"}' $k.pub |
             auth/pemdecode KEY | sha1sum -2 256 | awk '{print "ssh sha256=" $1}' >$k.pin
+    }
+    if(~ $mode regression jobs){
+        @{durable_jobs} || exit durable-jobs
+        if(~ $mode jobs)exit ''
     }
     if(~ $mode regression admission){
         @{admission} || exit admission
@@ -405,7 +505,7 @@ if(~ $result '' && ~ $mode regression){
 rm -f client.key next.key
 remote clean || exit remote-clean
 if(! ~ $result ''){
-    rm -rf native.tgz endpoint strict stream.nvb admission.nvb peer.rc client.pub next.pub host.pub hostnext.pub *.pin *.addr *.launch
+    rm -rf native.tgz endpoint strict stream.nvb admission.nvb jobs.nvb peer.rc client.pub next.pub host.pub hostnext.pub *.pin *.addr *.launch
     echo $result in $work >[1=2]
     exit $result
 }

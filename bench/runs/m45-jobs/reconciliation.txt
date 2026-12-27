@@ -1,0 +1,15 @@
+M45 limb arm64 to zombie amd64
+zombie: same seven frames after restart and duplicate submissions
+'job_committed_rpc_pending
+'job_resolution_reply_lost
+'ok
+jobresolve receiver=0 backend=0 Broken=0
+zombie: one reconciliation frame added, one external receipt for 45003
+'job_resolution_withheld
+'job_45003_reconciled_once_receipt_91
+'ok
+jobproof receiver=0 backend=0 Broken=0
+zombie: same eight frames and identical target after restart, repeated check and submit
+ok - lost job acknowledgement, both VMs restarted, job 45001 accepted once at position 1
+ok - worker crashes after durable start, 45002 retried once, 45003 uncertain, neither replayed on restart
+ok - reconciled 45003 from external receipt, lost reply, restarted both sides, one effect

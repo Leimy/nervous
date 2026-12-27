@@ -1,0 +1,158 @@
+#!/bin/rc
+# Both processes exit between exchanges. The retry gets only the files.
+rfork e
+root=$1
+work=$2
+mkdir $work && cd $work || exit directory
+bin=$root/nervous
+src=$root/tests/io/job-stream.nv
+$bin -L $root/lib -c $src >jobs.nvb || exit compile
+$bin -L $root/lib -c $root/examples/durable_jobs.nv >example.nvb || exit example
+touch jobs.pending job.pending || exit pending-files
+echo >success
+fn pair {
+    echo pending >client.status
+    @{alarm 20 $bin -O -D $args $1 <[0=3] >[1=3] >[3=] >[2]client
+      echo $status >client.status} |[3=3] alarm 20 $bin -O -D $args $2 <[0=3] >[1=3] >[3=] >[2]server || exit server
+    cmp success client.status && grep -s '^''ok$' client && grep -s '^''ok$' server || exit client
+}
+fn check {
+    alarm 20 $bin -D $args $1 >answer && grep -s '^''ok$' answer || exit $1
+}
+for(mode in source saved){
+    args=(-L $root/lib -r $src)
+    if(~ $mode saved) args=(-p 4 -X jobs.nvb)
+    echo -n >jobs.journal
+    echo -n >job.outbox
+    pair local_cut cut_server || exit cut
+    grep -s job_receipt_withheld server && grep -s job_disconnected_pending_on_disk client &&
+        ~ `{wc -c <jobs.journal} 256 && ~ `{wc -c <job.outbox} 256 || exit lost
+    cp jobs.journal first && cp job.outbox intent || exit snapshot
+    pair retry_client retry_server || exit retry
+    grep -s job_retry_once_conflict_rejected client && cmp first jobs.journal &&
+        ~ `{wc -c <job.outbox} 512 || exit duplicate
+    check check_client
+    echo ok - job accepted once after lost acknowledgement and two restarts $mode
+}
+# Losing part of the confirmation must leave the original intent pending.
+cp job.outbox confirmed && cp intent job.outbox && echo -n NVA1 >>job.outbox || exit tear
+check pending
+pair retry_client retry_server && cmp confirmed job.outbox && cmp first jobs.journal || exit resume
+echo -n NVJ1 >>jobs.journal
+check second
+~ `{wc -c <jobs.journal} 512 || exit second-size
+check verify_two
+# A whole invalid record or repeated on-disk ID must prevent startup.
+awk 'BEGIN{for(i=0;i<256;i++)printf "x"}' >>jobs.journal
+check corrupt
+cp first jobs.journal || exit restore
+check duplicate
+echo ok - torn job records recovered, corrupt and duplicate admissions refused
+
+for(mode in source saved){
+    args=(-L $root/lib -r $src)
+    if(~ $mode saved) args=(-p 4 -X jobs.nvb)
+    echo -n >jobs.journal
+    echo -n >job.outbox
+    echo -n >effects
+    echo -n >target
+    pair work_client work_server || exit work
+    grep -s job_two_worker_faults_after_start server &&
+        grep -s job_45002_done_2_result_144_45003_uncertain_1 client &&
+        ~ `{cat effects} IRO && ~ `{wc -c <jobs.journal} 1792 || exit attempts
+    cp jobs.journal terminal || exit terminal
+    pair inspect_client inspect_server || exit inspect
+    grep -s job_terminals_survived_restart_and_duplicate_submits client &&
+        cmp terminal jobs.journal && ~ `{cat effects} IRO || exit replayed
+    echo ok - interrupted jobs, idempotent retry and uncertain result survive restart $mode
+    cp job.outbox accepted && cp target original && ~ `{cat target} 45003:append:receipt-91 || exit target
+    pair local_resolve resolve_server || exit resolve
+    grep -s job_resolution_withheld server && grep -s job_resolution_reply_lost client &&
+        ~ `{wc -c <jobs.journal} 2048 && cp jobs.journal resolved || exit resolution
+    pair proof_client inspect_server || exit proof
+    grep -s job_45003_reconciled_once_receipt_91 client && cmp resolved jobs.journal &&
+        cmp accepted job.outbox && cmp original target && ~ `{cat effects} IRO || exit effect-replayed
+    echo ok - lost reconciliation reply, one external effect across both restarts $mode
+    echo -n >jobs.journal
+    check inconclusive
+    ~ `{wc -c <jobs.journal} 1024 || exit premature-decision
+    echo -n NVJN >>jobs.journal
+    check negative
+    check negative_again
+    ~ `{wc -c <jobs.journal} 2048 || exit extra-decision
+    check contradictory
+    echo ok - unknown and failed checks stay uncertain, negative proof survives, contradiction refused $mode
+    for(case in late_close queue_check retry_orphan unsafe_orphan fail_again bad_retry){
+        echo -n >jobs.journal
+        check $case
+    }
+    echo ok - orphaned starts respect stored policy, retry cap and inert receipts $mode
+}
+
+# Exercise the real five-second resolver deadline once, in the saved VM.
+echo -n >jobs.journal
+check check_deadline
+~ `{wc -c <jobs.journal} 1024 || exit deadline-decision
+echo ok - expired resolver left no decision
+
+for(mode in source saved){
+    args=(-L $root/lib -r $src)
+    if(~ $mode saved) args=(-p 4 -X jobs.nvb)
+    echo -n >jobs.journal
+    echo -n >job.outbox
+    echo -n >runs
+    pair queue_client queue_server || exit queue
+    grep -s job_35_callbacks_once_in_order server && grep -s job_compacted_33 client &&
+        ~ `{wc -c <jobs.journal} 2048 && ~ `{wc -c <job.outbox} 256 &&
+        ~ `{wc -c <runs} 140 && ! test -s jobs.pending && ! test -s job.pending || exit checkpoint
+    cp runs observed && cp job.outbox client.image || exit runs
+    pair reopened_client reopened_server || exit reopen
+    grep -s job_restart_refused_all_33 client && cmp observed runs &&
+        ~ `{wc -c <jobs.journal} 2816 || exit old-job
+    echo ok - full durable queue, compact with active work and reject retired IDs after restart $mode
+}
+
+# A partial stage loses to the original log. A complete stage must
+# restore either log even after the active file was truncated.
+echo -n >jobs.journal
+cp client.image job.outbox || exit outbox
+check prepare_image
+cp jobs.journal server.image || exit image
+check partial_image
+echo -n NVQC >job.pending
+check verify_image
+cmp server.image jobs.journal && cmp client.image job.outbox &&
+    ! test -s jobs.pending && ! test -s job.pending || exit partial
+check partial_image
+cp jobs.pending jobs.journal && echo -n >jobs.pending || exit tear
+check missing_seal
+cp server.image jobs.pending && cp client.image job.pending || exit stage
+echo -n NVQ >jobs.journal
+echo -n NVQC >job.outbox
+check verify_image
+cmp server.image jobs.journal && cmp client.image job.outbox &&
+    ! test -s jobs.pending && ! test -s job.pending || exit install
+check compact_again
+~ `{wc -c <jobs.journal} 768 || exit second-compact
+echo ok - sealed job checkpoints recover, gaps and uncertain work preserved, repeated compaction
+
+for(mode in source saved){
+    args=(-L $root/lib -r $src)
+    if(~ $mode saved) args=(-p 4 -X jobs.nvb)
+    echo -n >jobs.journal
+    echo -n >job.outbox
+    echo -n >attempts
+    pair deadline_client deadline_server || exit deadline
+    grep -s job_four_deadline_faults_replacements_confirmed server &&
+        grep -s job_45204_queued_behind_stuck_work client &&
+        grep -s job_retry_done_once_uncertain_spin_exhausted_queue_drained client &&
+        ~ `{cat attempts} IROABQ && ~ `{wc -c <jobs.journal} 3584 || exit attempts
+    cp jobs.journal expired || exit expired
+    pair deadline_reopen inspect_server || exit deadline-restart
+    grep -s job_deadline_outcomes_survived_restart client && cmp expired jobs.journal &&
+        ~ `{cat attempts} IROABQ || exit repeated
+    echo ok - durable deadlines, one safe retry, retry exhaustion, queued work and restart $mode
+    echo -n >jobs.journal
+    check deadline_stop
+    echo ok - durable deadline validation, shutdown joined a stuck worker and recorded uncertainty $mode
+}

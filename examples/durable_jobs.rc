@@ -1,0 +1,35 @@
+#!/bin/rc
+# One state directory per authenticated peer. Run from the project root.
+rfork e
+fn usage {
+    echo 'usage: rc examples/durable_jobs.rc directory (init-server | init-client | server | submit id | resume | status)' >[1=2]
+    exit usage
+}
+if(! ~ $#* 2 3) usage
+root=`{pwd}
+state=$1
+entry=$2
+flags=(-O -D)
+args=()
+if(! ~ $entry submit && ! ~ $#* 2) usage
+switch($entry){
+case init-server init-client
+    mkdir -m 700 $state && cd $state && touch jobs.lock || exit init
+    if(~ $entry init-server) touch jobs.journal jobs.pending
+    if not touch job.outbox job.pending
+    exit $status
+case submit
+    if(! ~ $#* 3) usage
+    args=($3)
+case server resume
+case status
+    flags=(-D)
+case *
+    usage
+}
+cd $state && test -f jobs.lock || exit state
+if(~ $entry server){
+    test -f jobs.journal || exit missing-journal
+}
+if not test -f job.outbox || exit missing-outbox
+exec lock jobs.lock $root/nervous $flags -L $root/lib -r $root/examples/durable_jobs.nv $entry $args

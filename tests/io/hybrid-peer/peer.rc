@@ -31,6 +31,12 @@ case setup
             if(test -s build.log) tail -12 build.log >[1=2]
             exit build
         }
+    if(test -f $shared/jobs.nvb){
+        mkdir jobtime && touch jobtime/jobs.journal jobtime/jobs.pending jobtime/attempts || exit jobtime
+        mkdir jobq && touch jobq/jobs.journal jobq/jobs.pending jobq/runs || exit jobq
+        cp $shared/jobs.nvb . && touch jobs.journal jobs.pending || exit jobs-state
+        mkdir jobrun && touch jobrun/jobs.journal jobrun/jobs.pending jobrun/effects jobrun/target || exit jobrun
+    }
     if(test -f $shared/admission.nvb){cp $shared/admission.nvb . || exit admission}
     mkdir both && touch counter.journal counter.pending both/counter.journal both/counter.pending || exit counter-state
     mkdir groupstate && touch groupstate/counter.journal groupstate/counter.pending || exit groupstate
@@ -47,6 +53,65 @@ case overlap retire
     if not cp $shared/next.pub client.pins
 case receipt
     cd $work && test -f run.tag && ~ `{cat run.tag} $tag || exit directory
+    if(~ $5 jobdeadline jobcheck){
+        cd jobtime && ~ `{cat attempts} IROABQ && ~ `{wc -c <jobs.journal} 3584 || exit job-attempts
+        if(~ $5 jobdeadline){
+            cp jobs.journal expired || exit job-copy
+            echo 'zombie: 4 admissions, 6 starts, 2 results, 2 uncertain, queue drained'
+        }
+        if not {
+            cmp expired jobs.journal || exit job-replayed
+            echo 'zombie: identical 14 frames after restart and duplicate submissions'
+        }
+        exit ''
+    }
+    if(~ $5 jobqueue jobopen){
+        cd jobq && ~ `{wc -c <runs} 140 && ! test -s jobs.pending || exit job-queue
+        if(~ $5 jobqueue){
+            ~ `{wc -c <jobs.journal} 2048 && cp runs observed || exit job-compact
+            echo 'zombie: 35 ordered callbacks, 2048-byte journal after both retained jobs finished'
+        }
+        if not {
+            cmp observed runs && ~ `{wc -c <jobs.journal} 2816 || exit job-reopened
+            echo 'zombie: three additional frames for receipt 36, no old job ran again'
+        }
+        exit ''
+    }
+    if(~ $5 jobwork jobinspect jobresolve jobproof){
+        cd jobrun && ~ `{cat effects} IRO && ~ `{cat target} 45003:append:receipt-91 || exit job-effect
+        bytes=1792
+        if(~ $5 jobresolve jobproof) bytes=2048
+        ~ `{wc -c <jobs.journal} $bytes || exit job-frames
+        if(~ $5 jobwork){
+            cp jobs.journal before && cp target original || exit job-copy
+            echo 'zombie: two admissions, three starts (IRO), one result, one uncertain'
+        }
+        if not if(~ $5 jobresolve){
+            cp jobs.journal resolved || exit job-copy
+            echo 'zombie: one reconciliation frame added, one external receipt for 45003'
+        }
+        if not if(~ $5 jobproof){
+            cmp resolved jobs.journal && cmp original target || exit job-replayed
+            echo 'zombie: same eight frames and identical target after restart, repeated check and submit'
+        }
+        if not {
+            cmp before jobs.journal || exit job-changed
+            echo 'zombie: same seven frames after restart and duplicate submissions'
+        }
+        exit ''
+    }
+    if(~ $5 jobcut jobretry){
+        ~ `{wc -c <jobs.journal} 256 || exit job-count
+        if(~ $5 jobcut){
+            cp jobs.journal job.before || exit job-copy
+            echo 'zombie: one 256-byte admission after the lost reply'
+        }
+        if not {
+            cmp job.before jobs.journal || exit job-changed
+            echo 'zombie: identical journal after retry and ID conflict'
+        }
+        exit ''
+    }
     if(~ $5 bothcut bothretry bothcompact bothold batchcut batchretry) {cd both || exit counter-state}
     if(~ $5 pipecut piperetry){cd pipestate || exit pipestate}
     if(~ $5 groupcut groupretry){cd groupstate || exit groupstate}
@@ -100,6 +165,30 @@ case serve
     ~ $6 host hostnext || exit host-key
     entry=server
     image=stream.nvb
+    if(~ $5 jobcut jobretry){
+        image=jobs.nvb
+        entry=cut_server
+        if(~ $5 jobretry) entry=retry_server
+    }
+    if(~ $5 jobwork jobinspect jobresolve jobproof){
+        cd jobrun || exit jobrun
+        image=jobs.nvb
+        entry=work_server
+        if(~ $5 jobinspect jobproof) entry=inspect_server
+        if(~ $5 jobresolve) entry=resolve_server
+    }
+    if(~ $5 jobqueue jobopen){
+        cd jobq || exit jobq
+        image=jobs.nvb
+        entry=queue_server
+        if(~ $5 jobopen) entry=reopened_server
+    }
+    if(~ $5 jobdeadline jobcheck){
+        cd jobtime || exit jobtime
+        image=jobs.nvb
+        entry=deadline_server
+        if(~ $5 jobcheck) entry=inspect_server
+    }
     if(~ $5 faira fairb){
         image=admission.nvb
         entry=fair_a

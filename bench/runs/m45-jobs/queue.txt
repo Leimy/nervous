@@ -1,0 +1,16 @@
+M45 limb arm64 to zombie amd64
+'job_full_33_busy_no_admission_duplicate_receipt
+'job_compacted_33_while_34_running_35_queued
+'ok
+jobqueue receiver=0 backend=0 Broken=0
+zombie: 35 ordered callbacks, 2048-byte journal after both retained jobs finished
+'job_35_callbacks_once_in_order
+limb: one 256-byte outbox checkpoint
+'job_restart_refused_all_33_retained_34_35_fresh_36
+'ok
+jobopen receiver=0 backend=0 Broken=0
+zombie: three additional frames for receipt 36, no old job ran again
+ok - lost job acknowledgement, both VMs restarted, job 45001 accepted once at position 1
+ok - worker crashes after durable start, 45002 retried once, 45003 uncertain, neither replayed on restart
+ok - reconciled 45003 from external receipt, lost reply, restarted both sides, one effect
+ok - bounded jobs, overload, live compaction, both VMs restarted, 33 old IDs refused

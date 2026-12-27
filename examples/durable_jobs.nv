@@ -1,0 +1,15 @@
+// The body describes work. Neither endpoint executes it.
+import jobservice;
+import jobclient;
+import node;
+
+fn server(_, files) { jobservice.listen(files) }
+fn status(files) { jobclient.status(files) }
+fn submit(_, files, id) { connect(files, ${'submit, id, "mk tests"}) }
+fn resume(_, files) { connect(files, 'resume) }
+fn connect(files, action) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    reply = jobclient.request(files, s, action, 5000000000);
+    node.disconnect(s);
+    reply
+}

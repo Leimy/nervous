@@ -40,14 +40,18 @@ fn endpoints {
     if(~ $trial pipeline) limit=360
     if(~ $trial groups){limit=360; entry=groups}
     if(~ $trial channels){limit=360; entry=channels}
-    if(~ $trial faira fairb admitcut admitretry cut reconnect oldhost newhost bothcut bothretry bothcompact bothold batchcut batchretry pipecut piperetry groupcut groupretry){
+    if(~ $trial jobcut jobretry jobwork jobinspect jobresolve jobproof jobqueue jobopen jobdeadline jobcheck faira fairb admitcut admitretry cut reconnect oldhost newhost bothcut bothretry bothcompact bothold batchcut batchretry pipecut piperetry groupcut groupretry){
         alarm $limit ./strict/nvssh -d -R -T 0 -t $pin -u client@limb $address nervous <$trial.pipe/data1 >$trial.pipe/data1 >[2]$trial.ssh
     }
     if not @{alarm $limit $root/nervous -O -D -X stream.nvb $entry <[0=3] >[1=3] >[3=] >[2]$trial.client} |[3=3] alarm $limit ./strict/nvssh -d -R -T 0 -t $pin -u client@limb $address nervous <[0=3] >[1=3] >[3=] >[2]$trial.ssh
 }
-if(~ $trial admitcut cut bothcut batchcut pipecut groupcut){
+if(~ $trial jobcut jobresolve admitcut cut bothcut batchcut pipecut groupcut){
     progress=persistent.client
     marker=rpc_pending
+    if(~ $trial jobcut jobresolve){
+        progress=$trial.client
+        marker=job_committed_rpc_pending
+    }
     if(~ $trial admitcut){
         progress=admission.client
         marker=reservations_held
@@ -62,6 +66,10 @@ if(~ $trial admitcut cut bothcut batchcut pipecut groupcut){
     }
     grep -s $marker $progress || exit no-pending-rpc
     # The original VM is still waiting for its reply here.
+    if(~ $trial jobcut){
+        ~ `{wc -c <jobclient/job.outbox} 256 &&
+            cp jobclient/job.outbox job.pending || exit missing-job-intent
+    }
     if(~ $trial bothcut batchcut){
         bytes=50
         if(~ $trial batchcut) bytes=150

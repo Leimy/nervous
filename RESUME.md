@@ -4,6 +4,8 @@ The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M35 covers the 
 
 ## Last acceptance
 
+- **M45 durable worker deadlines.** [Set a deadline per attempt](docs/jobs.md#worker-deadlines) or [run the two-host check](milestones/45-durable-jobs.md#reproduction). All 590 ordinary checks on limb and the full LAN regression passed. Zombie retried only idempotent jobs, drained the queue after four deadline faults and retained both uncertain outcomes across restart. Earlier state directories need [the pending files](docs/jobs.md#try-it-on-9front).
+
 - **M44 per-client isolation.** [Set a threshold](docs/pool.md#per-client-failure-isolation) with the seventh argument to `pool.start`. All 571 ordinary checks on limb and the [LAN regression](milestones/44-bounded-services.md#per-client-failure-isolation) passed. After three faults A was quarantined across both gateways. B's queued jobs finished, with two of five pool credits left.
 
 - **M44 restart budgets.** [Bound replacements](docs/pool.md#restart-budgets) with `pool.start(width, pending, f, ns, maximum, period)`. All 570 ordinary checks on limb and the [LAN regression](milestones/44-bounded-services.md#restart-budgets) passed. After A's third crash B's queued work was rejected and its running jobs completed.

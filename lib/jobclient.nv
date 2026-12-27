@@ -1,0 +1,142 @@
+// One exclusive outbox per endpoint. Keep a pending submission through
+// ambiguous failures. Resume takes no ID or payload from the caller.
+import io;
+import joblog;
+import jobcheckpoint;
+import node;
+import rpc;
+
+fn advance(${'pending, id, body}, ${"NVA1", id, serial, body})
+        when serial > 0 and serial <= 2147483647 { ${'accepted, id, serial} }
+fn advance(${'pending, id, body}, ${"NVCF", id, 0, body}) { ${'conflict, id} }
+fn advance(${'pending, id, body}, ${"NVJR", id, 0, body}) { ${'rejected, id} }
+fn advance(${'pending, id, body}, ${"NVJB", id, 0, body}) { ${'busy, id} }
+fn advance(${'pending, id, body}, ${"NVJT", id, 0, body}) { ${'retired, id} }
+fn advance('empty, ${"NVQC", id, serial, <<1:8>>})
+        when serial > 0 and serial <= 2147483647 { ${'accepted, id, serial} }
+fn advance('empty, ${"NVQC", id, 0, <<2:8>>}) { ${'conflict, id} }
+fn advance('empty, ${"NVQC", id, 0, <<3:8>>}) { ${'rejected, id} }
+fn advance('empty, ${"NVQC", id, 0, <<4:8>>}) { ${'busy, id} }
+fn advance('empty, ${"NVQC", id, 0, <<5:8>>}) { ${'retired, id} }
+fn advance(${'pending, _, _}, _) { exit 'invalid_job_outbox }
+fn advance(_, ${"NVI1", id, 0, body}) { ${'pending, id, body} }
+fn advance(_, _) { exit 'invalid_job_outbox }
+
+fn replay(fd, index, state) {
+    match joblog.next(fd, index) {
+        'eof => state;
+        record => replay(fd, index + 1, advance(state, record))
+    }
+}
+fn finish(fd, value) { 'ok = io.ioclose(fd); value }
+export fn status(files) {
+    fd = open(files);
+    finish(fd, replay(fd, 0, 'empty))
+}
+
+fn send_job(fd, session, id, body, timeout) {
+    match node.call(session, "jobs", ${"submit", id, body}, timeout) {
+        ${'ok, ${'ok, id, serial}} when is_int(serial) and serial > 0 and serial <= 2147483647 => {
+            'ok = joblog.append(fd, "NVA1", id, serial, body);
+            ${'ok, id, serial}
+        };
+        ${'ok, ${'error, "job ID conflict"}} => {
+            'ok = joblog.append(fd, "NVCF", id, 0, body);
+            ${'error, 'conflict}
+        };
+        ${'ok, ${'error, "unsupported job"}} => {
+            'ok = joblog.append(fd, "NVJR", id, 0, body);
+            ${'error, 'unsupported}
+        };
+        ${'ok, ${'error, "busy"}} => {
+            'ok = joblog.append(fd, "NVJB", id, 0, body);
+            ${'error, 'busy}
+        };
+        ${'ok, ${'error, "job retired"}} => {
+            'ok = joblog.append(fd, "NVJT", id, 0, body);
+            ${'error, 'retired}
+        };
+        ${'ok, ${'error, reason}} => ${'error, reason};
+        ${'error, why} => ${'error, why};
+        _ => ${'error, 'bad_reply}
+    }
+}
+
+fn run(fd, s, ${'pending, id, body}, 'resume, timeout) {
+    send_job(fd, s, id, body, timeout)
+}
+fn run(_, _, ${'pending, _, _}, _, _) { ${'error, 'pending} }
+fn run(_, _, _, 'resume, _) { ${'error, 'no_pending} }
+fn run(fd, s, _, ${'submit, id, body}, timeout) {
+    if joblog.valid(id, body) {
+        'ok = joblog.append(fd, "NVI1", id, 0, body);
+        send_job(fd, s, id, body, timeout)
+    } else { ${'error, 'bad_job} }
+}
+fn run(_, _, _, _, _) { ${'error, 'bad_request} }
+
+export fn request(files, s, action, timeout) {
+    if not rpc.duration(timeout) or timeout == 0 { ${'error, 'bad_timeout} }
+    else {
+        fd = open(files);
+        finish(fd, run(fd, s, replay(fd, 0, 'empty), action, timeout))
+    }
+}
+
+// Request a read of the target system. No new intent, effect or retry.
+// A lost reply is safe to query again with the same job ID.
+export fn reconcile(session, id, timeout) {
+    match node.call(session, "jobs", ${"reconcile", id}, timeout) {
+        ${'ok, reply} => reply;
+        err => err
+    }
+}
+
+// Only the latest settled submission is needed to resume the client.
+// Compaction never discards a pending intent, even above the cutoff.
+fn checkpoint(${'accepted, id, serial}) { ${id, serial, <<1:8>>} }
+fn checkpoint(${'conflict, id}) { ${id, 0, <<2:8>>} }
+fn checkpoint(${'rejected, id}) { ${id, 0, <<3:8>>} }
+fn checkpoint(${'busy, id}) { ${id, 0, <<4:8>>} }
+fn checkpoint(${'retired, id}) { ${id, 0, <<5:8>>} }
+
+fn verify(fd) {
+    match joblog.next(fd, 0) {
+        'eof => 'unsealed;
+        ${"NVQC", id, serial, data} => {
+            advance('empty, ${"NVQC", id, serial, data});
+            'sealed
+        };
+        _ => exit 'invalid_job_outbox
+    }
+}
+fn open(files) { jobcheckpoint.open(files, 'client, fn(fd) { verify(fd) }) }
+
+fn save(_, fd, 'empty, reply) { finish(fd, reply) }
+fn save(files, fd, state, reply) {
+    ${id, serial, data} = checkpoint(state);
+    stage = jobcheckpoint.stage(files, 'client);
+    'ok = joblog.append(stage, "NVQC", id, serial, data);
+    next = jobcheckpoint.replace(files, 'client, fd, stage, fn(src) { verify(src) });
+    finish(next, reply)
+}
+
+export fn compact(files, session, through, timeout) {
+    if not rpc.duration(timeout) or timeout == 0 { ${'error, 'bad_timeout} }
+    else if not is_int(through) or through <= 0 or through > 2147483647 { ${'error, 'bad_job} }
+    else {
+        fd = open(files);
+        match replay(fd, 0, 'empty) {
+            ${'pending, _, _} => finish(fd, ${'error, 'pending});
+            state => {
+                match node.call(session, "jobs", ${"compact", through}, timeout) {
+                    ${'ok, ${'ok, floor}} when is_int(floor) and floor >= through and floor <= 2147483647 =>
+                        save(files, fd, state, ${'ok, floor});
+                    ${'ok, ${'error, why}} => finish(fd, ${'error, why});
+                    ${'error, why} => finish(fd, ${'error, why});
+                    _ => finish(fd, ${'error, 'bad_reply})
+                }
+            }
+        }
+    }
+}

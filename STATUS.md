@@ -2,7 +2,9 @@
 
 ## Current position
 
-[M44 bounded services](milestones/44-bounded-services.md) is in progress. The [local pool](docs/pool.md) passed overload, deadline and worker failure checks on both machines. [Four-scheduler measurements](bench/runs/m44-pool/README.md) cover normal load and saturated queues. [Remote admission](milestones/44-bounded-services.md#distributed-admission) passed over SSH. Zombie recovered all 36 places after a disconnect. [Two peers](milestones/44-bounded-services.md#per-peer-fairness) shared them 18 each and a lone peer filled the pool again. With all 36 jobs submitted by A, [B ran on its first turn](milestones/44-bounded-services.md#submitted-work) and all A jobs completed. [Worker deadlines](milestones/44-bounded-services.md#stuck-workers) restored all four workers after A blocked them and B received 44. With a [shared restart budget](milestones/44-bounded-services.md#restart-budgets), A exhausted two replacements. B received two queue rejections and three successful replies. With [per-client isolation](milestones/44-bounded-services.md#per-client-failure-isolation), B completed both queued jobs and new work while A was quarantined.
+[M45 durable jobs](milestones/45-durable-jobs.md) is in progress. Stable receipts, worker deadlines, recovery, reconciliation, bounded admission and compaction passed across two hosts. [Client and writer protocol](docs/jobs.md)
+
+[M44 bounded services](milestones/44-bounded-services.md) passed its bounded service checks. The [local pool](docs/pool.md) passed overload, deadline and worker failure checks on both machines. [Four-scheduler measurements](bench/runs/m44-pool/README.md) cover normal load and saturated queues. [Remote admission](milestones/44-bounded-services.md#distributed-admission) passed over SSH. Zombie recovered all 36 places after a disconnect. [Two peers](milestones/44-bounded-services.md#per-peer-fairness) shared them 18 each and a lone peer filled the pool again. With all 36 jobs submitted by A, [B ran on its first turn](milestones/44-bounded-services.md#submitted-work) and all A jobs completed. [Worker deadlines](milestones/44-bounded-services.md#stuck-workers) restored all four workers after A blocked them and B received 44. With a [shared restart budget](milestones/44-bounded-services.md#restart-budgets), A exhausted two replacements. B received two queue rejections and three successful replies. With [per-client isolation](milestones/44-bounded-services.md#per-client-failure-isolation), B completed both queued jobs and new work while A was quarantined.
 
 [M43 collections](milestones/43-collections.md) is complete. [Iteration, streaming folds and queues](milestones/43-collections.md#iteration-and-queues) passed on limb and zombie. [Callback measurements](bench/runs/m43-calls/README.md) cover register entry and guarded inlining on ARM64 and [AMD64](bench/runs/m43-calls/amd64-inline/README.md). The [library](docs/collections.md) now supports ordered maps and sets keyed by any term, list operations and a [service directory example](examples/service_counts.nv). [Function values](docs/semantics.md#function-values) support [list callbacks](examples/callbacks.nv).
 
@@ -84,12 +86,18 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 | 41 Actor services | complete | M40 | [Local calls, supervision, named-node RPC and durable retries](milestones/41-actor-services.md) |
 | 42 Native macOS runner | in progress | M41 | [Build, validation and limits](milestones/42-darwin.md) |
 | 43 Collections | complete | M32 | [Library APIs and regression coverage](milestones/43-collections.md) |
-| 44 Bounded services | in progress | M41, M43 | [Local and remote worker admission](milestones/44-bounded-services.md) |
+| 44 Bounded services | acceptance passed | M41, M43 | [Local and remote worker admission](milestones/44-bounded-services.md) |
+| 45 Durable jobs | in progress | M41, M44 | [Recovering submissions and interrupted workers](milestones/45-durable-jobs.md) |
 
 ## Task ledger
 
 | Task | Milestone / role | State | Dependencies | Write set and objective |
 |---|---|---|---|---|
+| Durable worker deadlines | M45 / coordinator | passed on limb and zombie | D109 and durable retry policy | [Execution deadlines](docs/jobs.md#worker-deadlines), [LAN evidence](bench/runs/m45-jobs/deadlines.txt) |
+| Bounded durable queues | M45 / coordinator | passed on limb and zombie | Reconciliation and persistent receipts | [Compaction](docs/jobs.md#queue-limits-and-compaction), [LAN evidence](bench/runs/m45-jobs/queue.txt) |
+| Job reconciliation | M45 / coordinator | passed on limb and zombie | Interrupted workers and target evidence | [Resolver protocol](docs/jobs.md#reconciling-uncertain-jobs), [LAN evidence](bench/runs/m45-jobs/reconciliation.txt) |
+| Interrupted workers | M45 / coordinator | passed on limb and zombie | Durable job admission and M44 pool | [Retry policy](docs/jobs.md#running-jobs), [LAN evidence](bench/runs/m45-jobs/interrupted.txt) |
+| Durable job admission | M45 / coordinator | passed on limb and zombie | Named RPC and durable client intent | [Stable receipts](docs/jobs.md), [LAN evidence](bench/runs/m45-jobs/acceptance.txt) |
 | Per-client isolation | M44 / coordinator | passed on limb and zombie | Restart budgets and peer labels | [Quarantine](docs/pool.md#per-client-failure-isolation), [LAN results](bench/runs/m44-pool/isolation.txt) |
 | Worker restart budgets | M44 / coordinator | passed on limb and zombie | Worker deadlines and supervision | [Policy](docs/pool.md#restart-budgets), [LAN results](bench/runs/m44-pool/restart-budget.txt) |
 | Worker deadlines | M44 / coordinator | passed on limb and zombie | D109 and submitted jobs | [Execution limit and recovery](docs/pool.md#worker-deadlines) |

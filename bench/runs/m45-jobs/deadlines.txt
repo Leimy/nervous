@@ -1,0 +1,12 @@
+M45 limb arm64 to zombie amd64, 1000000000 ns per attempt
+'job_45204_queued_behind_stuck_work
+'job_retry_done_once_uncertain_spin_exhausted_queue_drained
+'ok
+jobdeadline receiver=0 backend=0 Broken=0
+zombie: 4 admissions, 6 starts, 2 results, 2 uncertain, queue drained
+'job_four_deadline_faults_replacements_confirmed
+'job_deadline_outcomes_survived_restart
+'ok
+jobcheck receiver=0 backend=0 Broken=0
+zombie: identical 14 frames after restart and duplicate submissions
+ok - durable deadlines, safe retry only, queued job finished, outcomes survived both restarts

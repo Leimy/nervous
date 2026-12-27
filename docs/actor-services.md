@@ -196,6 +196,10 @@ Leave space for other users of a shared connection. Use ordinary
 for the new `rpc` open frame and older receivers can disconnect on it.
 [Paired measurements](../bench/runs/m41-channels/README.md)
 
+## Durable job submission
+
+[Job acceptance](jobs.md) uses the same named RPC and file capabilities as the counter. The client persists one pending job. The writer returns the original receipt on an identical retry and rejects conflicting bytes. [Enable a worker](jobs.md#running-jobs) to retry an interrupted idempotent job once or record an uncertain outcome. Use a [per-attempt deadline](jobs.md#worker-deadlines) to keep a stuck callback from blocking the queue. Query the service for results separately from the client outbox. [Reconcile uncertain effects](jobs.md#reconciling-uncertain-jobs) with a read-only server callback. [Set a queue limit and compact](jobs.md#queue-limits-and-compaction) once the client has consumed results.
+
 ## A durable distributed counter
 
 The [example](../examples/durable_counter.nv) exports `"durable"` on an

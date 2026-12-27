@@ -1,0 +1,13 @@
+M45 limb arm64 to zombie amd64
+${'job_receipt_withheld, 45001, 1}
+'job_committed_rpc_pending
+'job_disconnected_pending_on_disk
+'ok
+jobcut receiver=0 backend=0 Broken=0
+zombie: one 256-byte admission after the lost reply
+${'job_recovered, 45001, 1}
+${'job_retry_once_conflict_rejected, 45001, 1}
+'ok
+jobretry receiver=0 backend=0 Broken=0
+zombie: identical journal after retry and ID conflict
+ok - lost job acknowledgement, both VMs restarted, job 45001 accepted once at position 1

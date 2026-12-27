@@ -1,0 +1,97 @@
+// Stage the full replacement before truncating either log. The owner
+// validates the pending image with its normal reader. A short write
+// leaves the old log authoritative until a complete seal exists.
+import io;
+import joblog;
+import recordio;
+
+fn names('server) { ${"jobs.journal", "jobs.pending"} }
+fn names('client) { ${"job.outbox", "job.pending"} }
+
+fn create(files, path) {
+    ${'ok, fd} = io.ioopen(files, path, 'create);
+    fd
+}
+export fn stage(files, role) {
+    ${_, path} = names(role);
+    create(files, path)
+}
+fn clear(files, path) { 'ok = io.ioclose(create(files, path)) }
+fn copy(src, dst) {
+    match io.ioread(src, 4096) {
+        ${'ok, bytes} => { 'ok = recordio.write(dst, bytes); copy(src, dst) };
+        'eof => 'ok;
+        err => exit ${'job_copy_failed, err}
+    }
+}
+fn install(files, role, src) {
+    ${path, pending} = names(role);
+    'ok = io.iorewind(src);
+    dst = create(files, path);
+    'ok = copy(src, dst);
+    'ok = io.ioclose(dst);
+    'ok = io.ioclose(src);
+    clear(files, pending);
+    joblog.open(files, path)
+}
+
+fn recover(files, role, check, required) {
+    ${path, pending} = names(role);
+    src = joblog.open(files, pending);
+    status = match io.ioread(src, 1) {
+        'eof => 'empty;
+        ${'ok, _} => { 'ok = io.iorewind(src); check.(src) };
+        err => exit ${'job_stage_failed, err}
+    };
+    match status {
+        'sealed => {
+            'eof = io.ioread(src, 1);
+            install(files, role, src)
+        };
+        _ when required == 'true => exit 'incomplete_job_checkpoint;
+        state => {
+            'ok = io.ioclose(src);
+            if state == 'unsealed { clear(files, pending) } else { 'ok }
+            joblog.open(files, path)
+        }
+    }
+}
+export fn open(files, role, check) { recover(files, role, check, 'false) }
+export fn replace(files, role, log, stage, check) {
+    'ok = io.ioclose(stage);
+    'ok = io.ioclose(log);
+    recover(files, role, check, 'true)
+}
+
+// Include the header, every retained transition and their order in
+// the seal. Individual frames also carry their usual record checksum.
+export fn sum(${tag, id, serial, body}, seed) {
+    recordio.checksum(<<tag/binary, id:32, serial:32, body/binary>>, seed)
+}
+fn keep("NVQ1", _, _) { 'false }
+fn keep("NVQE", _, _) { 'false }
+fn keep(_, id, through) { id > through }
+
+fn transfer(src, dst, index, through, total, n, check) {
+    match joblog.next(src, index) {
+        'eof => joblog.append(dst, "NVQE", through, total, <<n:64, check:32>>);
+        ${tag, id, serial, data} => {
+            if keep(tag, id, through) {
+                'ok = joblog.append(dst, tag, id, serial, data);
+                next = sum(${tag, id, serial, data}, check);
+                transfer(src, dst, index + 1, through, total, n + 1, next)
+            } else { transfer(src, dst, index + 1, through, total, n, check) }
+        }
+    }
+}
+
+// Retain the original order of admissions and attempts, including
+// interrupted attempts, queued work and unresolved external effects.
+export fn save(files, fd, through, total, retained, check) {
+    dst = stage(files, 'server);
+    data = <<retained:32>>;
+    'ok = joblog.append(dst, "NVQ1", through, total, data);
+    'ok = io.iorewind(fd);
+    'ok = transfer(fd, dst, 0, through, total, 0, sum(${"NVQ1", through, total, data}, 1));
+    replace(files, 'server, fd, dst, check)
+}
