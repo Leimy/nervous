@@ -1,0 +1,66 @@
+// The launcher binds a private #| at offer and a leased srv board
+// at board. Only the authenticated local gate can offer a session.
+// Keep the sending side open between connections to prevent EOF.
+import io;
+import jobservice;
+
+export fn open(files) {
+    ${'ok, tap} = io.ioopen(files, "offer/data1", 'write);
+    ${'ok, input} = io.ioopen(files, "offer/data", 'read);
+    ${input, tap}
+}
+export fn close(${input, tap}) {
+    'ok = io.ioclose(input);
+    io.ioclose(tap)
+}
+
+// One short atomic pipe write per connection, containing only the
+// decimal clone ID. Never take a path or a peer name from the network.
+fn digits("") { 'true }
+fn digits(<<b:8, tail/binary>>) when b >= 48 and b <= 57 { digits(tail) }
+fn digits(_) { 'false }
+
+fn session(files, writer, id, local, peer) {
+    dir = <<"board/"/binary, id/binary, "/"/binary>>;
+    match io.ioopen(files, <<dir/binary, "done"/binary>>, 'write) {
+        ${'ok, done} => {
+            result = jobservice.attach(files, writer, <<dir/binary, "in"/binary>>,
+                <<dir/binary, "out"/binary>>, local, peer);
+            // A TCP cut may already have retired the gate and its lease.
+            io.iowrite(done, "Q");
+            io.ioclose(done);
+            result
+        };
+        _ => ${'error, 'noconnection}
+    }
+}
+
+// Keep the writer monitor live while waiting for a new connection.
+// Each session owns a fresh pair of handles, even after an abrupt cut.
+export fn accept(files, gate, writer) {
+    accept(files, gate, writer, "jobs@zombie", "client@limb")
+}
+fn accept(files, ${input, _}, writer, local, peer) {
+    ref = mkref;
+    w = monitor(writer);
+    r = monitor(input);
+    input ! ${'read, self, ref, 32};
+    receive {
+        ${'down, w, writer, _, why} => exit ${'writer_down, why};
+        ${'down, r, input, _, why} => exit ${'gateway_down, why};
+        ${ref, ${'ok, id}} => {
+            'true = demonitor(r);
+            'true = demonitor(w);
+            if id != "" and digits(id) { session(files, writer, id, local, peer) }
+            else { exit 'invalid_session_offer }
+        };
+        ${ref, err} => exit ${'gateway_read, err}
+    }
+}
+
+export fn serve(files, writer) { serve(files, writer, "jobs@zombie", "client@limb") }
+fn serve(files, writer, local, peer) { loop(files, open(files), writer, local, peer) }
+fn loop(files, gate, writer, local, peer) {
+    accept(files, gate, writer, local, peer);
+    loop(files, gate, writer, local, peer)
+}

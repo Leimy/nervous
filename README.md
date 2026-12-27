@@ -12,7 +12,9 @@ From the project root on 9front, build the interpreter with `mk nervous` if need
 
 It prints `51`. Start `./nervous -i` for an interactive actor shell. [REPL walkthrough](milestones/30-repl.md) · [Command manual](man/1/nervous) · [Runnable examples](examples/README.md)
 
-Build your first [stateful actor service](docs/actor-services.md) with calls, casts, deadlines and monitored shutdown. [Runnable meter](examples/meter.nv) Try the [bounded worker pool](docs/pool.md) when a service needs explicit overload replies. See [Durable jobs](docs/jobs.md) for bounded admission, worker deadlines, recovery, reconciliation and compaction.
+Build your first [stateful actor service](docs/actor-services.md) with calls, casts, deadlines and monitored shutdown. [Runnable meter](examples/meter.nv) Try the [bounded worker pool](docs/pool.md) when a service needs explicit overload replies. See [Durable jobs](docs/jobs.md) for bounded admission, worker deadlines, recovery, reconciliation and compaction. [Keep jobs running after disconnect](docs/jobs.md#keeping-a-writer-online).
+
+[Paired builds](docs/jobs.md#paired-builds-from-limb) let limb submit one snapshot to Forge (ARM64) and zombie (AMD64), disconnect and collect both logs later.
 
 Count the distinct nodes offering each service with [maps, sets and lists](docs/collections.md). [Runnable example](examples/service_counts.nv)
 

@@ -1,0 +1,22 @@
+#!/bin/rc
+# Run at the project root. Only the local operator can select a tree
+# and explicit working files. A network submission carries no source.
+rfork en
+if(! ~ $1 /*) exit absolute-fresh-directory
+out=$1
+shift
+git/fs </dev/null >/dev/null >[2]/dev/null || exit git
+rev=`{cat .git/fs/HEAD/hash} || exit revision
+mkdir -m 700 $out && mkdir $out/tree || exit mkdir
+echo $rev >$out/revision || exit revision
+@{cd .git/fs/object/$rev/tree && tar c mkfile cmd include lib queue examples tests tools bench/*.nv} | @{cd $out/tree && tar x} || exit checkout
+if(! ~ $#* 0){
+    for(f in $*){
+        if(! test -f $f) exit missing-overlay
+        echo $f >>$out/revision
+    }
+    tar c $* | @{cd $out/tree && tar x} || exit overlay
+}
+@{cd $out/tree && tar czf $out/source.tgz .} || exit snapshot
+cd $out && sha1sum -2 256 <source.tgz >digest && rm -rf tree || exit digest
+cat digest

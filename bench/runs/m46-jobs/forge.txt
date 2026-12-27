@@ -1,0 +1,85 @@
+M46  Forge worker and zombie control
+
+The same archive was staged in each worker's local filesystem before
+timing. SHA-256 22664b9d00b417e83b58e638735e313819b5b61685269fcdf9262f6aaaf26b20
+Base 18562bc8ea8380e05b7742d1be966bc160aec6e1 plus current M46 files,
+the timer observer change and a diagnostic copy of tests/run.rc. The
+diagnostic saved a failing backlog status, ran the remaining tests and
+exited with that failure. No deadline or pass condition was relaxed.
+This fail-late change was confined to the measurement archive.
+
+host     CPU       mk jobs   clean+mk tests   rc tests/run.rc   sum         ok    outcome
+forge    arm64          18          2.104 s         153.139 s   155.243 s   591   fail
+zombie   amd64          16          0.443 s         123.236 s   123.679 s   592   pass
+
+Both used queue/build.rc with a fresh scratch namespace. NPROC was
+the CPU count. Durations use fast ticks from /dev/time, sampled locally
+around each step. These exclude staging, extraction, collection and
+cleanup. Timers below list ticks and Hz for start, built and finished.
+
+forge   10826214660 24000000   10876706063 24000000   14552034300 24000000
+zombie  2908469020091130 1392005416   2908469636240694 1392005416   2908641181893596 1392005152
+
+Limb submitted job 8 and read running, attempt 1. The laptop's private
+tunnel was stopped. Stud1 observed no SSH receiver, a growing log and
+5,888 journal bytes during the job, then a summary and 6,144 journal
+bytes before reconnect. Limb fetched failed, attempt 1, build_ms 2104,
+suite_ms 153139, checks 591. The collected log matched the worker's.
+Resubmitting job 8 returned receipt 8 and kept the result and journal
+size unchanged. Zombie ran the same local script via rcpu as a control.
+
+Earlier, the stock suite runner stopped on the 9P backlog check on
+forge. Of three excess mounts, two were promptly refused. The one
+waiting should time out after 1.5 s. It instead received a mount error
+at 3.043 s on job 7 and 3.003 s on job 8, after the server freed
+the slot. The test requires an alarm in 1.350 to 2.400 s. In a separate
+control, alarm 1 sleep 7 took 5.307 s by the VM's 24 MHz fast counter
+(8700144123 to 8827520602) while time reported 1.00 s.
+The macOS VM process showed priority 4. These observations do not
+establish which host policy caused the timing distortion.
+
+Before that, jobs 3 through 6 failed the timer cancellation observer.
+A probe on forge saw observer gaps of about 32.8 ms and an already
+posted expiry credit for the 20 ms timer. Changing just this observer
+from sleep(1) to sleep(0) passed 100 lifecycles. The 20 ms timer,
+35 ms cancellation check and two-second guard stayed in place.
+Zombie passed the initial archive twice. On the second archive it
+failed once at counter-client after-overflow and passed the retry in
+123.381 s. The last matched pair above is a single loaded-host result.
+It cannot establish normal hardware speed or a passing Forge suite.
+
+Follow-up with Game Mode off or Asobi out of full screen
+
+The same macOS VM process moved from priority 4 to 31. Asobi was no
+longer visible in the second process sample. There was no VM reboot.
+Three runs of alarm 1 sleep 7, measured by Forge's 24 MHz fast clock,
+took 5.406250, 5.219403 and 5.413768 s before the change and 0.995126,
+1.001202 and 0.998554 s afterwards. This checks the timing recovery.
+The comparison cannot separate Game Mode from a change in host load.
+
+Both hosts used the same snapshot as job 7, with the normal fail-fast
+runner and the timer observer change described above. No further code,
+test or deadline changes were made for this pair.
+SHA-256 72441c0168cc351aaa95ea8da54c2e503f4355acc7e23411726abd684011e8aa
+
+host     CPU       mk jobs   clean+mk tests   rc tests/run.rc   sum         ok    outcome
+forge    arm64          18          0.744 s         117.756 s   118.500 s   592   pass
+zombie   amd64          16          0.479 s         122.977 s   123.456 s   592   pass
+
+forge   49341689423 24000000   49359548870 24000000   52185684719 24000000
+zombie  2910607341232302 1392005581   2910608007982706 1392005581   2910779192887406 1392005194
+
+Limb submitted Forge job 9, saw running on attempt 1 and disconnected.
+The host tunnel remained available. On reconnect the result was passed
+on attempt 1. The collected log matched the worker's copy. Both logs
+contained the final pass marker. The waiting 9P mount returned on alarm
+at 1496 ms on Forge and 1495 ms on zombie against a 1500 ms target.
+
+Three further fresh-tree build-only times in ms, in run order
+forge   853.983   614.965   613.264   median 614.965
+zombie  473.283   491.155   472.297   median 473.283
+
+Forge took 4.956 s less overall in this pair (4.0%). The difference
+came from the suite, which includes timed waits. The median build
+alone took 30% longer on Forge. These runs compare the two configured
+workers on this workload and do not measure general CPU speed.

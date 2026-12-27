@@ -1,6 +1,6 @@
 # M45 Durable distributed jobs
 
-In progress. Stable receipts survive lost acknowledgements. An optional
+Recovery checks passed. [M46](46-resident-jobs.md) separates the writer from each client session. Stable receipts survive lost acknowledgements. An optional
 worker runs known jobs with configurable deadlines and recovers
 interrupted attempts. A trusted
 resolver checks uncertain effects against the target system.

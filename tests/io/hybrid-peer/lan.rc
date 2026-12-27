@@ -5,13 +5,14 @@ if(! ~ $#* 2 3 || ! ~ $2 /*) exit usage
 source=tests/io/node-stream.nv
 mode=regression
 if(~ $#* 3){
-    ~ $3 -batch -actor -pipeline -channels -groups -admission -jobs || exit usage
+    ~ $3 -batch -actor -pipeline -channels -groups -admission -jobs -resident || exit usage
     mode=batch
     if(~ $3 -actor) mode=actor
     source=bench/retirement.nv
     if(~ $3 -pipeline -channels -groups){mode=pipeline; source=bench/pipeline.nv}
     if(~ $3 -channels) mode=channels
     if(~ $3 -groups) mode=groups
+    if(~ $3 -resident){mode=resident; source=tests/io/resident-jobs.nv}
     if(~ $3 -jobs){mode=jobs; source=tests/io/job-stream.nv}
     if(~ $3 -admission){mode=admission; source=tests/io/pool-stream.nv}
 }
@@ -30,6 +31,10 @@ if(~ $mode regression admission)
     $root/nervous -L $root/lib -c $root/tests/io/pool-stream.nv >admission.nvb || exit admission-build
 if(~ $mode regression jobs)
     $root/nervous -L $root/lib -c $root/tests/io/job-stream.nv >jobs.nvb || exit jobs-build
+if(~ $mode regression jobs resident){
+    $root/nervous -L $root/lib -c $root/tests/io/resident-jobs.nv >resident.nvb &&
+        cp $root/examples/jobgate.rc $root/examples/jobhost.rc . || exit resident-build
+}
 for(k in client next){
     auth/rsagen -b 2048 -t 'service=ssh' >$k.key && chmod 600 $k.key &&
         auth/rsa2ssh $k.key >$k.pub || {rm -f client.key next.key; exit client-key}
@@ -389,7 +394,9 @@ fn check {
         awk '{print "-----BEGIN KEY-----"; print $2; print "-----END KEY-----"}' $k.pub |
             auth/pemdecode KEY | sha1sum -2 256 | awk '{print "ssh sha256=" $1}' >$k.pin
     }
-    if(~ $mode regression jobs){
+    if(~ $mode regression jobs resident){
+        rc $root/tests/io/hybrid-peer/resident.rc $root $work $host $tag || exit resident-jobs
+        if(~ $mode resident)exit ''
         @{durable_jobs} || exit durable-jobs
         if(~ $mode jobs)exit ''
     }
@@ -505,7 +512,7 @@ if(~ $result '' && ~ $mode regression){
 rm -f client.key next.key
 remote clean || exit remote-clean
 if(! ~ $result ''){
-    rm -rf native.tgz endpoint strict stream.nvb admission.nvb jobs.nvb peer.rc client.pub next.pub host.pub hostnext.pub *.pin *.addr *.launch
+    rm -rf native.tgz endpoint strict stream.nvb admission.nvb jobs.nvb resident.nvb jobgate.rc jobhost.rc peer.rc client.pub next.pub host.pub hostnext.pub *.pin *.addr *.launch
     echo $result in $work >[1=2]
     exit $result
 }

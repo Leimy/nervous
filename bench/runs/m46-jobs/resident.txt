@@ -1,0 +1,22 @@
+M46 authenticated LAN regression on limb (arm64) and zombie (amd64)
+One listener PID 4101126, one owner VM PID 4101129, two SSH connections.
+The launcher and offline inspection returned the same PIDs and address.
+
+Before the cut
+'resident_ready
+'resident_first_worker_active
+'resident_cut_ready
+Four durable admissions, one start, no completed callback (1,280 bytes).
+
+After TCP hangup, before reconnect
+'resident_session_ended
+'resident_disconnected_with_one_running_three_waiting
+'resident_four_done_offline
+No SSH receiver left. Ordered callback witness 1234. Journal 3,072 bytes.
+
+After reconnect from a fresh client VM
+'resident_results_121_144_169_196_no_replay
+'resident_clean_stop
+zombie: identical 12 frames and ordered attempts after reconnect
+resident receiver=0 backend=0 Broken=0
+ok - same zombie writer completed four jobs offline, fresh client verified every result and no replay

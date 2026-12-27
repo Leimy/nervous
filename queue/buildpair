@@ -1,0 +1,4 @@
+#!/bin/rc
+# Serialize local stage/receipt updates as well as the per-peer outboxes.
+d=/usr/dave/lib/forge
+exec lock $d/pair.lock /bin/rc $d/pair.rc $*

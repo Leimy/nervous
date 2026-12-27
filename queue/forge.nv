@@ -1,0 +1,85 @@
+// A fixed build capability beside the original square service.
+// The authenticated request selects a job ID, never an executable or path.
+import byteparse;
+import decimal;
+import fmt;
+import io;
+import jobclient;
+import jobgateway;
+import jobservice;
+import node;
+import port;
+
+fn classify("build") { 'once }
+fn classify(<<83:8, _:16>>) { 'idempotent }
+fn classify(_) { 'reject }
+
+fn outcome("passed") { 1 }
+fn outcome("failed") { 0 }
+fn report(files, text) {
+    path = <<"builds/"/binary, text/binary, "/summary"/binary>>;
+    ${'ok, fd} = io.ioopen(files, path, 'read);
+    ${'ok, data} = io.ioread(fd, 128);
+    'ok = io.ioclose(fd);
+    [state, b, s, n] = byteparse.fields_list(data);
+    ${'ok, build} = decimal.parse(b);
+    ${'ok, suite} = decimal.parse(s);
+    ${'ok, checks} = decimal.parse(n);
+    <<66:8, (outcome(state)):8, build:32, suite:32, checks:32>>
+}
+fn execute(_, _, ${_, _, <<83:8, n:16>>}) { <<(n * n):32>> }
+fn execute(files, ports, ${id, 1, "build"}) {
+    ${'ok, text} = fmt.bytes("%d", [id]);
+    ${'ok, _, ref} = port.open_port(ports, "/bin/rc", ${"./build.rc", text});
+    receive {
+        ${'port_exit, ref, ""} => report(files, text);
+        ${'port_exit, ref, why} => exit ${'driver, why}
+    }
+}
+
+fn resident(files, ports) { serve(files, ports, "jobs@forge") }
+fn resident_zombie(files, ports) { serve(files, ports, "jobs@zombie") }
+fn serve(files, ports, local) {
+    ${'ok, writer, _} = jobservice.start(files, fn(body) { classify(body) },
+        fn(job) { execute(files, ports, job) }, 'none, 33, 1200000000000);
+    jobgateway.serve(files, writer, local, "client@limb")
+}
+
+fn status(files) { jobclient.status(files) }
+fn stream(files, peer) {
+    node.stream(files, "/fd/0", "/fd/1", "client@limb", peer, [])
+}
+fn connect(files, action) { connect(files, action, "jobs@forge") }
+fn connect(files, action, peer) {
+    ${'ok, s} = stream(files, peer);
+    reply = jobclient.request(files, s, action, 5000000000);
+    node.disconnect(s);
+    reply
+}
+fn resume(_, files) { connect(files, 'resume) }
+fn square(_, files, id, n) when is_int(n) and n >= 0 and n <= 65535 {
+    connect(files, ${'submit, id, <<83:8, n:16>>})
+}
+fn build(_, files, id) { connect(files, ${'submit, id, "build"}) }
+
+fn resume_zombie(_, files) { connect(files, 'resume, "jobs@zombie") }
+fn build_zombie(_, files, id) { connect(files, ${'submit, id, "build"}, "jobs@zombie") }
+
+fn verdict(1) { 'passed }
+fn verdict(0) { 'failed }
+fn result(_, files, id) { lookup(files, id, "jobs@forge") }
+fn result_zombie(_, files, id) { lookup(files, id, "jobs@zombie") }
+fn lookup(files, id, peer) {
+    ${'ok, s} = stream(files, peer);
+    answer = node.call(s, "jobs", ${"status", id}, 5000000000);
+    node.disconnect(s);
+    match answer {
+        ${'ok, ${'ok, ${"done", attempt, <<value:32>>}}} => ${'done, attempt, value};
+        ${'ok, ${'ok, ${"done", attempt, <<66:8, flag:8, b:32, t:32, n:32>>}}} =>
+            ${verdict(flag), attempt, ${'build_ms, b}, ${'suite_ms, t}, ${'checks, n}};
+        ${'ok, ${'ok, ${"running", attempt, _}}} => ${'running, attempt};
+        ${'ok, ${'ok, ${"queued", _, _}}} => 'queued;
+        ${'ok, ${'ok, ${"uncertain", attempt, _}}} => ${'uncertain, attempt};
+        other => other
+    }
+}

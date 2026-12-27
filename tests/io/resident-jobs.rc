@@ -1,0 +1,56 @@
+#!/bin/rc
+# Exercise the same descriptor handoff as the SSH listener on two local pipes.
+rfork en
+root=$1
+work=$2
+mkdir $work && cd $work || exit directory
+mkdir board offer ack && bind '#|' offer || exit bind
+bin=$root/nervous
+src=$root/tests/io/resident-jobs.nv
+$bin -L $root/lib -c $src >resident.nvb || exit compile
+touch jobs.pending job.pending jobs.lock || exit pending
+echo >success
+fn pair {
+    echo pending >result
+    @{alarm 15 $bin -O -D $args $1 <[0=3] >[1=3] >[3=] >[2]$1.log
+      echo $status >result} |[3=3] alarm 15 rc $root/examples/jobgate.rc $work <[0=3] >[1=3] >[3=] || exit gate
+    cmp success result && grep -s '^''ok$' $1.log || exit $1
+}
+fn exercise {
+    echo -n >jobs.journal
+    echo -n >job.outbox
+    echo -n >order
+    echo -n >owner.log
+    @{alarm 25 lock jobs.lock $bin -D $args owner >owner.out >[2]owner.log
+      echo $status >owner.status} &
+    vm=$apid
+    n=50
+    while(! grep -s resident_ready owner.log && ! ~ $n 0){
+        sleep 0.1
+        n=`{echo $n - 1 | hoc}
+    }
+    grep -s resident_ready owner.log || exit start
+    pair local || exit first
+    n=50
+    while(! grep -s resident_four_done_offline owner.log && ! ~ $n 0){
+        sleep 0.1
+        n=`{echo $n - 1 | hoc}
+    }
+    grep -s resident_four_done_offline owner.log &&
+        ~ `{wc -c <jobs.journal} 3072 && cp jobs.journal offline || exit offline
+    pair check || exit second
+    wait $vm
+    cmp success owner.status && cmp offline jobs.journal &&
+        grep -s resident_clean_stop owner.log &&
+        grep -s resident_results_121_144_169_196_no_replay check.log || exit outcomes
+    echo ok - resident job writer completed four jobs between connections $mode
+}
+<[8]/srv/clone {
+    boardid=`{read <[0=8]}
+    ~ $#boardid 1 && chmod 700 /srv/$boardid && bind -c /srv/$boardid board || exit board
+    for(mode in source saved){
+        args=(-L $root/lib -r $src)
+        if(~ $mode saved) args=(-p 4 -X resident.nvb)
+        <[8=]@{exercise} || exit $mode
+    }
+}

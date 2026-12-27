@@ -2,7 +2,9 @@
 
 ## Current position
 
-[M45 durable jobs](milestones/45-durable-jobs.md) is in progress. Stable receipts, worker deadlines, recovery, reconciliation, bounded admission and compaction passed across two hosts. [Client and writer protocol](docs/jobs.md)
+[M46 resident services](milestones/46-resident-jobs.md) passed the disconnect and paired build checks. [Paired builds](docs/jobs.md#paired-builds-from-limb) passed all 592 checks on each worker. The service handles one authenticated peer at a time.
+
+[M45 durable jobs](milestones/45-durable-jobs.md) passed its recovery checks. Stable receipts, worker deadlines, recovery, reconciliation, bounded admission and compaction passed across two hosts. [Client and writer protocol](docs/jobs.md)
 
 [M44 bounded services](milestones/44-bounded-services.md) passed its bounded service checks. The [local pool](docs/pool.md) passed overload, deadline and worker failure checks on both machines. [Four-scheduler measurements](bench/runs/m44-pool/README.md) cover normal load and saturated queues. [Remote admission](milestones/44-bounded-services.md#distributed-admission) passed over SSH. Zombie recovered all 36 places after a disconnect. [Two peers](milestones/44-bounded-services.md#per-peer-fairness) shared them 18 each and a lone peer filled the pool again. With all 36 jobs submitted by A, [B ran on its first turn](milestones/44-bounded-services.md#submitted-work) and all A jobs completed. [Worker deadlines](milestones/44-bounded-services.md#stuck-workers) restored all four workers after A blocked them and B received 44. With a [shared restart budget](milestones/44-bounded-services.md#restart-budgets), A exhausted two replacements. B received two queue rejections and three successful replies. With [per-client isolation](milestones/44-bounded-services.md#per-client-failure-isolation), B completed both queued jobs and new work while A was quarantined.
 
@@ -87,12 +89,14 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 | 42 Native macOS runner | in progress | M41 | [Build, validation and limits](milestones/42-darwin.md) |
 | 43 Collections | complete | M32 | [Library APIs and regression coverage](milestones/43-collections.md) |
 | 44 Bounded services | acceptance passed | M41, M43 | [Local and remote worker admission](milestones/44-bounded-services.md) |
-| 45 Durable jobs | in progress | M41, M44 | [Recovering submissions and interrupted workers](milestones/45-durable-jobs.md) |
+| 45 Durable jobs | acceptance passed | M41, M44 | [Recovering submissions and interrupted workers](milestones/45-durable-jobs.md) |
+| 46 Resident job services | complete | M33, M45 | [Separate connection and writer lifetimes](milestones/46-resident-jobs.md) |
 
 ## Task ledger
 
 | Task | Milestone / role | State | Dependencies | Write set and objective |
 |---|---|---|---|---|
+| Resident writer | M46 / coordinator | passed on limb and zombie | Authenticated streams and M45 | [Queue progress between sessions](milestones/46-resident-jobs.md), [LAN record](bench/runs/m46-jobs/resident.txt) |
 | Durable worker deadlines | M45 / coordinator | passed on limb and zombie | D109 and durable retry policy | [Execution deadlines](docs/jobs.md#worker-deadlines), [LAN evidence](bench/runs/m45-jobs/deadlines.txt) |
 | Bounded durable queues | M45 / coordinator | passed on limb and zombie | Reconciliation and persistent receipts | [Compaction](docs/jobs.md#queue-limits-and-compaction), [LAN evidence](bench/runs/m45-jobs/queue.txt) |
 | Job reconciliation | M45 / coordinator | passed on limb and zombie | Interrupted workers and target evidence | [Resolver protocol](docs/jobs.md#reconciling-uncertain-jobs), [LAN evidence](bench/runs/m45-jobs/reconciliation.txt) |

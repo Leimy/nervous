@@ -1,0 +1,38 @@
+#!/bin/rc
+rfork en
+d=/usr/dave/lib/forge
+fn usage {
+  echo 'usage: forge stage id [files...] | forge build id | forge collect id | forge square id n | forge result id | forge resume | forge status' >[1=2]
+  exit usage
+}
+if(~ $#* 0) usage
+switch($1){
+case stage collect
+  if(~ $#* 1) usage
+  echo $2 | awk 'NR!=1 || !/^[1-9][0-9]*$/ || $1>2147483647 {exit 1}' || usage
+  id=$2
+  op=$1
+  shift 2
+  switch($op){
+  case stage
+    mkdir -p $d/sources || exit directory
+    rc $d/snapshot.rc $d/sources/$id $* || exit snapshot
+  case collect
+    if(! ~ $#* 0) usage
+    mkdir -p $d/results/$id || exit directory
+  }
+  cd / && exec /usr/dave/bin/rc/rcpuforge -c /bin/rc /mnt/term^$d/transfer.rc $op $id
+case square
+  if(! ~ $#* 3) usage
+case build result
+  if(! ~ $#* 2) usage
+case resume status
+  if(! ~ $#* 1) usage
+case *
+  usage
+}
+cd $d/client || exit state
+if(~ $1 status) exec lock jobs.lock $d/nervous -D -X $d/client.nvb status
+auth/factotum -n || exit factotum
+cat $d/client.key >/mnt/factotum/ctl || exit key
+@{alarm 24 lock jobs.lock $d/nervous -O -D -X $d/client.nvb $* <[0=3] >[1=3] >[3=]} |[3=3] alarm 24 $d/strict/nvssh -R -T 0 -t $d/host.pin -u client@limb tcp!192.168.64.1!17046 nervous <[0=3] >[1=3] >[3=]

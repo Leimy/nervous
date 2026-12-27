@@ -4,6 +4,10 @@ The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M35 covers the 
 
 ## Last acceptance
 
+- **M46 resident jobs.** [Run the example](docs/jobs.md#keeping-a-writer-online) or [repeat the LAN trial](milestones/46-resident-jobs.md#reproduce). With limb disconnected, zombie finished four jobs on the original writer. A fresh client verified all four results with no new journal records. The service currently accepts one authenticated peer at a time.
+
+- **Build workers.** [Paired builds](docs/jobs.md#paired-builds-from-limb) use Forge for ARM64 and zombie for AMD64. Both passed 592 checks on attempt one. [Evidence and timing](bench/runs/m46-jobs/paired.md). The Mac runner also passed the interpreter and ARM64 JIT checks with fresh saved bytecode.
+
 - **M45 durable worker deadlines.** [Set a deadline per attempt](docs/jobs.md#worker-deadlines) or [run the two-host check](milestones/45-durable-jobs.md#reproduction). All 590 ordinary checks on limb and the full LAN regression passed. Zombie retried only idempotent jobs, drained the queue after four deadline faults and retained both uncertain outcomes across restart. Earlier state directories need [the pending files](docs/jobs.md#try-it-on-9front).
 
 - **M44 per-client isolation.** [Set a threshold](docs/pool.md#per-client-failure-isolation) with the seventh argument to `pool.start`. All 571 ordinary checks on limb and the [LAN regression](milestones/44-bounded-services.md#per-client-failure-isolation) passed. After three faults A was quarantined across both gateways. B's queued jobs finished, with two of five pool credits left.

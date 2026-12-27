@@ -1,0 +1,122 @@
+import io;
+import jobclient;
+import jobgateway;
+import joblog;
+import jobservice;
+import node;
+import rpc;
+
+// The first callback cannot complete until the server observes a dead
+// session. The order witness is independent of the writer's attempt log.
+fn square(owner, ${id, 1, <<n:8>>}) {
+    if n == 11 { eprint('resident_first_worker_active) } else { 'ok }
+    owner ! ${'started, self, id, n};
+    receive { 'proceed => <<(n * n):16>> }
+}
+fn classify(<<n:8>>) when n >= 11 and n <= 14 { 'once }
+fn classify(_) { 'reject }
+fn release(_, 15) { 'ok }
+fn release(fd, n) {
+    id = 46000 + n;
+    receive {
+        ${'started, p, id, n} => {
+            'ok = io.iowriteall(fd, <<(n + 38):8>>);
+            p ! 'proceed;
+            release(fd, n + 1)
+        }
+        ${'started, _, other, _} => exit ${'out_of_order, other};
+        after 5000000000 => exit 'no_progress
+    }
+}
+
+fn query('local, writer, msg) { rpc.call(writer, msg, 2000000000) }
+fn query('remote, s, msg) { node.call(s, "jobs", msg, 5000000000) }
+fn before(mode, p) {
+    ${'ok, ${'ok, 4, 4}} = query(mode, p, "capacity");
+    ${'ok, ${'ok, ${"running", 1, ""}}} = query(mode, p, ${"status", 46011});
+    ${'ok, ${'ok, ${"queued", 0, ""}}} = query(mode, p, ${"status", 46012});
+    ${'ok, ${'ok, ${"queued", 0, ""}}} = query(mode, p, ${"status", 46013});
+    ${'ok, ${'ok, ${"queued", 0, ""}}} = query(mode, p, ${"status", 46014});
+    'ok
+}
+fn results(_, _, 15) { 'ok }
+fn results(mode, p, n) {
+    answer = <<(n * n):16>>;
+    ${'ok, ${'ok, ${"done", 1, answer}}} = query(mode, p, ${"status", 46000 + n});
+    results(mode, p, n + 1)
+}
+fn drained(mode, p) {
+    ${'ok, 4} = query(mode, p, "count");
+    ${'ok, ${'ok, 0, 4}} = query(mode, p, "capacity");
+    results(mode, p, 11)
+}
+fn wait_empty(_, 0) { exit 'queue_stuck }
+fn wait_empty(p, tries) {
+    match query('local, p, "capacity") {
+        ${'ok, ${'ok, 0, 4}} => drained('local, p);
+        ${'ok, ${'ok, 1, 4}} => receive {
+            ${'started, _, other, _} => exit ${'unexpected_replay, other};
+            after 10000000 => wait_empty(p, tries - 1)
+        }
+    }
+}
+
+// No shutdown, replay or reopening the writer between these sessions.
+fn owner(files) {
+    me = self;
+    gate = jobgateway.open(files);
+    fd = joblog.open(files, "order");
+    ${'ok, p, w} = jobservice.start(files, fn(body) { classify(body) },
+        fn(job) { square(me, job) }, 'none, 4, 20000000000);
+    eprint('resident_ready);
+    'ok = jobgateway.accept(files, gate, p);
+    'ok = before('local, p);
+    eprint('resident_disconnected_with_one_running_three_waiting);
+    'ok = release(fd, 11);
+    'ok = io.ioclose(fd);
+    'ok = wait_empty(p, 200);
+    eprint('resident_four_done_offline);
+    'ok = jobgateway.accept(files, gate, p);
+    'ok = drained('local, p);
+    'ok = jobgateway.close(gate);
+    'ok = jobservice.stop(p, w);
+    eprint('resident_clean_stop);
+    'ok
+}
+
+fn connect(files) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    s
+}
+fn submit(_, _, 15) { 'ok }
+fn submit(files, s, n) {
+    id = 46000 + n;
+    serial = n - 10;
+    ${'ok, id, serial} = jobclient.request(files, s, ${'submit, id, <<n:8>>}, 5000000000);
+    submit(files, s, n + 1)
+}
+fn cut(_, files) { send(files, 'tcp) }
+fn local(_, files) { send(files, 'pipe) }
+fn send(files, mode) {
+    s = connect(files);
+    w = monitor(s);
+    'ok = submit(files, s, 11);
+    'ok = before('remote, s);
+    eprint('resident_cut_ready);
+    if mode == 'pipe { node.disconnect(s) } else { 'ok }
+    receive {
+        ${'down, w, s, _, _} => eprint('resident_session_ended);
+        after 15000000000 => exit 'no_cut
+    }
+    'ok
+}
+fn check(_, files) {
+    ${'accepted, 46014, 4} = jobclient.status(files);
+    s = connect(files);
+    'ok = drained('remote, s);
+    ${'ok, ${'ok, 46011, 1}} = query('remote, s, ${"submit", 46011, <<11:8>>});
+    ${'ok, ${'error, "job ID conflict"}} = query('remote, s, ${"submit", 46011, <<99:8>>});
+    'ok = drained('remote, s);
+    eprint('resident_results_121_144_169_196_no_replay);
+    node.disconnect(s)
+}

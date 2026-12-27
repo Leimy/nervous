@@ -1,0 +1,44 @@
+#!/bin/rc
+# Operator-only rcpu helper. No peer-selected filesystem paths.
+rfork en
+~ $#* 2 && echo $2 | grep -s '^[1-9][0-9]*$' || exit arguments
+client=/mnt/term/usr/dave/lib/forge
+switch($sysname){
+case forge
+    ~ $objtype arm64 && cd /usr/dave/forge-jobs/builds || exit directory
+case zombie
+    ~ $objtype amd64 && cd /usr/dave/nervous-build/builds || exit directory
+case *
+    exit host
+}
+from=$client/sources/$2
+switch($1){
+case stage
+    # Digest is the last file published. An interrupted transfer can
+    # resume only with identical input once the ID has been sealed.
+    if(! test -d $2) mkdir -m 700 $2 || exit reserved
+    cd $2 || exit directory
+    if(test -e digest) {
+        cmp revision $from/revision && cmp digest $from/digest || exit conflict
+        if(test -d claim) { cat digest; exit '' }
+    }
+    if not {
+        if(test -d claim) exit claimed
+        cp $from/revision $from/source.tgz . || exit copy
+    }
+    sha1sum -2 256 <source.tgz >check && cmp check $from/digest || exit digest
+    if(! test -e digest) mv check digest || exit digest
+    if not rm check
+    cat digest
+case collect paired
+    if(~ $1 paired) to=$client/pairs/$2/$sysname
+    if not {
+        ~ $sysname forge || exit host
+        to=$client/results/$2
+    }
+    cd $2 && test -s summary || exit unfinished
+    cp revision digest log times $to && cp summary $to || exit collect
+    cat summary
+case *
+    exit operation
+}

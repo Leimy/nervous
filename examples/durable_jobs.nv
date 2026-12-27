@@ -1,4 +1,6 @@
-// The body describes work. Neither endpoint executes it.
+// The original server only records intent. The resident example
+// executes a fixed arithmetic task. Neither endpoint runs shell text.
+import jobgateway;
 import jobservice;
 import jobclient;
 import node;
@@ -12,4 +14,27 @@ fn connect(files, action) {
     reply = jobclient.request(files, s, action, 5000000000);
     node.disconnect(s);
     reply
+}
+
+fn classify(<<83:8, _:16>>) { 'idempotent }
+fn classify(_) { 'reject }
+fn resident(files) {
+    ${'ok, writer, _} = jobservice.start(files, fn(body) { classify(body) },
+        fn(job) {
+            ${_, _, <<83:8, n:16>>} = job;
+            <<(n * n):32>>
+        }, 'none, 33, 5000000000);
+    jobgateway.serve(files, writer)
+}
+fn square(_, files, id, n) when is_int(n) and n >= 0 and n <= 65535 {
+    connect(files, ${'submit, id, <<83:8, n:16>>})
+}
+fn result(_, files, id) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie", []);
+    answer = node.call(s, "jobs", ${"status", id}, 5000000000);
+    node.disconnect(s);
+    match answer {
+        ${'ok, ${'ok, ${"done", attempt, <<value:32>>}}} => ${'done, attempt, value};
+        other => other
+    }
 }

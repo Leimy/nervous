@@ -1,0 +1,109 @@
+#!/bin/rc
+# Limb operator command. One snapshot, separate durable receipts and logs.
+rfork en
+base=/usr/dave/lib/forge
+z=/usr/dave/nervous-build/zombie.rc
+cpu=(rcpu -h 192.168.1.6)
+fn usage {
+    echo 'usage: buildpair submit id [files...] | buildpair (resume | status | collect) id' >[1=2]
+    exit usage
+}
+if(~ $#* 0 1) usage
+op=$1
+id=$2
+shift 2
+echo $id | awk 'NR!=1 || !/^[1-9][0-9]*$/ || $1>2147483647 {exit 1}' || usage
+switch($op){
+case submit
+    mkdir -p $base/sources || exit directory
+    rc $base/snapshot.rc $base/sources/$id $* || exit snapshot
+    cp $base/sources/$id/digest $base/sources/$id/paired || exit mark
+case status collect resume
+    if(! ~ $#* 0) usage
+case *
+    usage
+}
+src=$base/sources/$id
+cmp $src/paired $src/digest || exit unpaired
+cd / || exit directory
+
+# Use the same framed RPC on either authenticated stream. The zombie
+# gate is an rcpu command. Its resident owner has no terminal descriptors.
+fn call {
+    if(~ $host forge) {
+        /usr/dave/bin/rc/forge $*
+        exit $status
+    }
+    if(~ $1 status) {
+        cd $base/amd64 && exec lock jobs.lock $base/nervous -D -X $base/pair.nvb status
+    }
+    entry=$1^_zombie
+    shift
+    @{cd $base/amd64 && alarm 25 lock jobs.lock $base/nervous -O -D -X $base/pair.nvb $entry $* <[0=3] >[1=3] >[3=]} |[3=3] alarm 25 $cpu -c /bin/rc $z gate <[0=3] >[1=3] >[3=]
+}
+fn request {
+    @{call $*} >$tmp >[2=1]
+    r=$status
+    echo $host $1 `{cat $tmp}
+    ~ $r '' || exit connection
+}
+fn submit {
+    if(test -s $src/$host.receipt){
+        echo $host accepted `{cat $src/$host.receipt}
+        exit ''
+    }
+    alarm 120 $link -c /bin/rc /mnt/term^$base/transfer.rc stage $id >/dev/null || exit stage
+    @{call status} >$tmp >[2=1] || exit outbox
+    if(grep -s pending $tmp){
+        grep -s 'pending, '^$id^', <<98, 117, 105, 108, 100>>' $tmp || exit other-pending
+        request resume
+    }
+    if not request build $id
+    grep -s '^\$\{''ok, '^$id^', [1-9][0-9]*\}$' $tmp || exit unacknowledged
+    mv $tmp $src/$host.receipt || exit receipt
+}
+fn inspect {
+    request result $id
+    if(~ $op status) {
+        grep -s '^(''queued|\$\{''(passed|failed|uncertain|running), )' $tmp || exit response
+        exit ''
+    }
+    grep -s '^\$\{''(passed|failed), 1, ' $tmp || exit incomplete
+    mkdir -p $dest || exit directory
+    alarm 120 $link -c /bin/rc /mnt/term^$base/transfer.rc paired $id >/dev/null || exit transfer
+    cd $dest && cmp revision $src/revision && cmp digest $src/digest || exit mismatch
+    # The local copy must match both the authenticated result and the log.
+    a=`{cat summary}
+    ~ $#a 4 && ~ $a(1) passed failed || exit format
+    echo '${'''^$a(1)^', 1, ${''build_ms, '^$a(2)^'}, ${''suite_ms, '^$a(3)^'}, ${''checks, '^$a(4)^'}}' >expected
+    cmp expected $tmp && rm expected || exit report
+    grep -s '^'^$host^' '^$arch^' [1-9][0-9]*$' log || exit architecture
+    ~ `{grep -c '^ok - ' log} $a(4) || exit checks
+    echo $host $dest/log
+    ~ $a(1) passed && grep -s '^all nervous regression suites passed$' log || exit failed
+}
+fn leg {
+    tmp=$src/$host.last
+    if(~ $host zombie) alarm 30 $cpu -c /bin/rc $z start || exit owner
+    if(~ $op submit resume) submit
+    if not inspect
+}
+# Always try the other worker, even if this one is unreachable.
+failed=()
+for(host in forge zombie){
+    switch($host){
+    case forge
+        arch=arm64
+        link=(/usr/dave/bin/rc/rcpuforge)
+    case zombie
+        arch=amd64
+        link=($cpu)
+    }
+    dest=$base/pairs/$id/$host
+    if(! @{leg}) {
+        echo $host $op incomplete >[1=2]
+        failed=($failed $host)
+    }
+}
+if(! ~ $#failed 0) exit incomplete
+exit ''

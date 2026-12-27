@@ -1,0 +1,13 @@
+#!/bin/rc
+# Fixed command of nvssh-accept or the private rcpu gate. Never run before authentication.
+# Keep the lease until the owner ends this session or the transport disconnects.
+rfork en
+cd $1 && bind '#|' ack || exit namespace
+<[4]board/clone <>[5]ack/data <>[6]ack/data1 >[7=1] {
+    id=`{read <[0=4]}
+    ~ $#id 1 && chmod 700 board/$id || exit board
+    echo 0 >board/$id/in && echo 7 >board/$id/out &&
+        echo 5 >board/$id/done || exit post
+    echo -n $id >>offer/data1 || exit offer
+    exec read -c 1 <[0=6] >/dev/null >[5=] >[7=]
+}

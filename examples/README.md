@@ -1,5 +1,7 @@
 # Examples
 
+[Run a resident job service](../docs/jobs.md#keeping-a-writer-online) to submit a square operation, disconnect and retrieve the result later. The [host](jobhost.rc) and [SSH gate](jobgate.rc) let the same writer serve successive sessions.
+
 [Durable jobs](durable_jobs.nv) save an intent and recover a stable receipt after disconnect. The [launcher](durable_jobs.rc) locks each state directory. [Try a submission](../docs/jobs.md#try-it-on-9front)
 
 [Bounded workers](pool.nv) run a square callback. `./nervous -L lib -p 4 -r examples/pool.nv main` prints 144. [Queue limits, timeouts and failures](../docs/pool.md)

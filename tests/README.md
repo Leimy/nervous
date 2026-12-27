@@ -1,5 +1,9 @@
 # Tests
 
+The [M46 test](io/resident-jobs.rc) runs one writer through two connections from source and saved bytecode. The [LAN version](io/hybrid-peer/resident.rc) cuts the real TCP connection with one active callback and three waiting jobs. It checks the offline journal on zombie before a second client can connect. [Run with `-resident`](../milestones/46-resident-jobs.md#reproduce) for just this trial. The default run and `-jobs` include it.
+
+The [paired build check](../bench/runs/m46-jobs/paired.md) runs manually outside this suite. It builds the suite itself on two independent workers.
+
 The [M45 job driver](io/jobs.rc) checks durable admission and restart recovery from source and saved bytecode. The [LAN regression](../milestones/45-durable-jobs.md) drops the real TCP connection after acceptance, then separately crashes two workers on zombie after durable starts. Fresh VMs verify one safe retry and one uncertain outcome. A second TCP cut drops the reconciliation reply. After restart the test checks the saved decision and the single external receipt. The queue trial fills 33 slots, checks overload and compacts with live work. Both VMs restart before retrying the retired IDs. The [deadline trial](../milestones/45-durable-jobs.md#worker-deadlines) monitors blocked and spinning callbacks, checks that a queued job finishes and compares the journal after restart. Run the job cases alone with the `-jobs` option.
 
 The [M44 pool driver](service/pool.rc) runs a four-worker example and checks saturation, FIFO order, timeouts before and after handoff, worker replacement, restart credit renewal, zero budget, owner exit and shutdown. [Run the focused checks](../milestones/44-bounded-services.md#validation)

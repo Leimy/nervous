@@ -1,0 +1,34 @@
+#!/bin/rc
+# Run from a private state directory under lock jobs.lock.
+# Arguments are address, receiver, host key, client pins, gate script,
+# listen1 executable, then the resident owner's command and arguments.
+rfork en
+if(~ $#* 0 1 2 3 4 5 6) exit usage
+addr=$1
+receiver=$2
+key=$3
+pins=$4
+gate=$5
+listener=$6
+shift 6
+state=`{pwd}
+for(dir in board offer ack)
+    if(! test -d $dir) mkdir $dir || exit directory
+bind '#|' offer || exit pipe
+# The parent alone holds the board lease. Keep the read side of the
+# offer pipe open while the writer replays its journal.
+<[8]/srv/clone <[9]offer/data {
+    boardid=`{read <[0=8]}
+    ~ $#boardid 1 && chmod 700 /srv/$boardid && bind -c /srv/$boardid board || exit board
+    GODEBUG='x509rsacrt=0'
+    # One authenticated peer at a time. No journal FD goes to listen1.
+    {exec $listener -t -p 1 $addr $receiver -i $key $pins client@limb /bin/rc -p $gate $state} <[8=] <[9=] </dev/null >/dev/null &
+    lp=$apid
+    echo $lp >listener.pid
+    $* <[8=] <[9=]
+    result=$status
+    if(test -r /proc/$lp/status && ~ `{awk '{print $1}' /proc/$lp/status} `{basename $listener})
+        echo -n kill >/proc/$lp/ctl
+    wait $lp
+    exit $result
+}

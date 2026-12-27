@@ -9,14 +9,14 @@ check(int ok, char *why)
 }
 
 static void
-sleeping(NvSched *sc)
+sleeping(NvSched *sc, int pausems)
 {
 	uvlong limit;
 
 	limit = clockns() + 2000000000ULL;
 	while(!agetl(&sc->timersleeping)){
 		check(clockns() < limit, "timer helper never armed its sleep");
-		sleep(1);
+		sleep(pausems);
 	}
 }
 
@@ -36,15 +36,17 @@ main(void)
 		check(starttimer(sc) == 0, "service startup");
 		pid = sc->timerpid;
 		settimer(sc, clockns() + 60000000000ULL);
-		sleeping(sc);
+		sleeping(sc, 1);
 		due = clockns() + 3000000;
 		settimer(sc, due);
 		check(tsemacquire(sc->sem, 2000) == 1, "earlier replacement lost");
 		check(clockns() >= due, "early wake");
 		check(semacquire(sc->sem, 0) == 0, "duplicate expiry");
 
+		/* Yield until armed. A timed sleep by the observer can span
+		 * the entire 20 ms cancellation window on a busy VM. */
 		settimer(sc, clockns() + 20000000);
-		sleeping(sc);
+		sleeping(sc, 0);
 		settimer(sc, 0);
 		sleep(35);
 		check(semacquire(sc->sem, 0) == 0, "canceled timer posted a credit");
@@ -57,7 +59,7 @@ main(void)
 		}
 		check(semacquire(sc->sem, 1) == 1, "missing pre-park credit");
 		settimer(sc, clockns() + 60000000000ULL);
-		sleeping(sc);
+		sleeping(sc, 1);
 		start = clockns();
 		jointimer(sc);
 		check(clockns()-start < 2000000000ULL, "join waited for old timer");

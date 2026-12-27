@@ -21,6 +21,13 @@ fn listenerpid {
     p=`{cat listener.pid}
     ~ $#p 1 && test -r /proc/$p/status && ~ `{awk '{print $1}' /proc/$p/status} $lsn
 }
+fn ownerpid {
+    op=`{cat owner.pid}
+    ~ $#op 1 && test -r /proc/$op/status && ~ `{awk '{print $1}' /proc/$op/status} $vm
+}
+fn residentdir {
+    cd $work && test -f run.tag && ~ `{cat run.tag} $tag && cd resident || exit directory
+}
 switch($action){
 case setup
     mkdir $work && chmod 700 $work && cd $work || exit directory
@@ -31,6 +38,11 @@ case setup
             if(test -s build.log) tail -12 build.log >[1=2]
             exit build
         }
+    if(test -f $shared/resident.nvb){
+        mkdir resident && cp $shared/resident.nvb $shared/jobhost.rc $shared/jobgate.rc resident &&
+            touch resident/jobs.journal resident/jobs.pending resident/jobs.lock resident/order &&
+            cp /bin/aux/listen1 $lsn || exit resident
+    }
     if(test -f $shared/jobs.nvb){
         mkdir jobtime && touch jobtime/jobs.journal jobtime/jobs.pending jobtime/attempts || exit jobtime
         mkdir jobq && touch jobq/jobs.journal jobq/jobs.pending jobq/runs || exit jobq
@@ -218,6 +230,84 @@ case serve
     result=$status
     if(~ $result '') echo ok >$shared/^$5^.exit
     if not echo $result >$shared/^$5^.exit
+case resident
+    residentdir
+    echo 'echo $pid >owner.pid; exec $*' >run.rc
+    # No shared descriptors or namespace from the launching CPU session.
+    {rfork sF; exec auth/newns /bin/rc -c '
+        cd $1 && alarm 100 lock jobs.lock /bin/rc jobhost.rc tcp!^$2^!0 $3 $4 $5 $1/jobgate.rc $6 /bin/rc run.rc $7 -D -X resident.nvb owner
+        echo $status >owner.status
+    ' $work/resident $host $work/$exe $work/host.pem $work/client.pins $work/$lsn $work/$vm </dev/null >owner.out >[2]server.log} &
+    n=60
+    while(! ~ $n 0){
+        if(test -s listener.pid && test -s owner.pid && grep -s resident_ready server.log &&
+            listenerpid && ownerpid){
+            ctl=`{listenerctl $p}
+            if(~ $#ctl 1){
+                dir=`{basename -d $ctl}
+                if(grep -s '^Listen ' $dir/status){
+                    cat $dir/local >listener.addr
+                    echo $p `{cat listener.addr} $op
+                    exit ''
+                }
+            }
+        }
+        if(test -s owner.status){tail -12 server.log >[1=2]; exit resident-early-exit}
+        sleep 0.1
+        n=`{echo $n - 1 | hoc}
+    }
+    tail -12 server.log >[1=2]
+    exit resident-start
+case running
+    residentdir
+    listenerpid && ownerpid && grep -s resident_first_worker_active server.log &&
+        ! grep -s resident_disconnected server.log && ! test -s order &&
+        ~ `{wc -c <jobs.journal} 1280 || exit running
+    echo 'zombie: four admissions, first callback active, no results at hangup'
+case offline
+    residentdir
+    n=50
+    ready=no
+    while(~ $ready no && ! ~ $n 0){
+        workers || exit ps
+        if(grep -s resident_four_done_offline server.log && ! grep -s $exe active.workers) ready=yes
+        if not sleep 0.1
+        n=`{echo $n - 1 | hoc}
+    }
+    ~ $ready yes && ! grep -s Broken active.workers && listenerpid && ownerpid &&
+        grep -s resident_disconnected_with_one_running_three_waiting server.log &&
+        ~ `{cat order} 1234 && ~ `{wc -c <jobs.journal} 3072 &&
+        cp jobs.journal offline && cp order attempts || exit offline
+    ctl=`{listenerctl $p}
+    ~ $#ctl 1 || exit resident-listener
+    dir=`{basename -d $ctl}
+    grep -s '^Listen ' $dir/status && cmp listener.addr $dir/local || exit changed-listener
+    echo $p `{cat $dir/local} $op
+case finished
+    residentdir
+    n=50
+    while(! test -s owner.status && ! ~ $n 0){
+        sleep 0.1
+        n=`{echo $n - 1 | hoc}
+    }
+    echo >success
+    cmp success owner.status && grep -s resident_clean_stop server.log &&
+        grep -s '^''ok$' owner.out && cmp offline jobs.journal && cmp attempts order || exit owner-result
+    echo 'zombie: identical 12 frames and ordered attempts after reconnect'
+case endresident
+    residentdir
+    if(test -f server.log){
+        cp server.log $shared/resident/server.log || exit log
+        if(! test -s owner.status) tail -12 server.log
+    }
+    if(test -s owner.pid && ownerpid) echo -n interrupt >/proc/$op/note
+    n=30
+    while(test -s listener.pid && listenerpid && ! ~ $n 0){
+        sleep 0.1
+        n=`{echo $n - 1 | hoc}
+    }
+    if(test -s listener.pid && listenerpid) echo -n kill >/proc/$p/ctl || exit listener-survived
+    exit ''
 case listen
     cd $work && test -f run.tag && ~ `{cat run.tag} $tag || exit directory
     cp /bin/aux/listen1 $lsn || exit listen1

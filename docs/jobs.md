@@ -7,8 +7,8 @@ the original receipt until retirement. A different body under that ID is
 a conflict. [Retired IDs](#retiring-ids) are permanently closed.
 
 A receipt identifies the job's one-based admission position. It says
-nothing about execution. The example records `mk tests` as data and runs
-no commands. [Enable a worker](#running-jobs) to record attempts, retry
+nothing about execution. The single-session example records `mk tests`
+as data and runs no commands. [Enable a worker](#running-jobs) to record attempts, retry
 safe work and check results independently of admission.
 
 ## Try it on 9front
@@ -46,6 +46,240 @@ server and `job.outbox` and `job.pending` on the client. To upgrade an
 earlier M45 directory, stop its sole writer and use `touch jobs.pending`
 in the server directory or `touch job.pending` in the client directory.
 Keep the existing logs. Missing files prevent startup.
+
+## Keeping a writer online
+
+Use a resident owner when accepted work should continue after a disconnect.
+The [example](../examples/durable_jobs.nv) calls `jobservice.start` once.
+It keeps the writer, journal, worker and queue in one VM for the lifetime
+of the service. `jobgateway.serve(files, writer)` attaches successive
+authenticated streams to that writer. The original `jobservice.listen`
+still owns one connection, drains the active attempt and stops.
+
+The resident example runs a fixed square operation on an unsigned
+16-bit number. The server classifies it as idempotent, allows 33
+outstanding jobs and gives each attempt five seconds. Use a separate
+state directory from the receipt-only example. No command text runs.
+
+### Launch on zombie
+
+Use the [M33 receiver and key provisioning](../milestones/33-authenticated-streams.md#deploy-a-persistent-endpoint-on-zombie).
+Run as the service account on zombie with private, absolute paths to the
+receiver, its host key and the authorized client pins. Use the same pins
+and host thumbprints as for the one-shot service. Pick a free port.
+Compile the example in the project root and initialize the state once.
+
+```rc
+mk nervous
+root=`{pwd}
+state=$home/square-jobs
+keys=$home/private/jobs
+receiver=$home/bin/amd64/nvssh-accept
+rc examples/durable_jobs.rc $state init-server
+./nervous -L lib -c examples/durable_jobs.nv >$state/service.nvb
+```
+
+Start the following command from a persistent local session on zombie.
+On restart reuse the same directory and files. Keep the command attached
+to a service manager or local console independent of the remote client.
+
+```rc
+cd $state
+lock jobs.lock /bin/rc $root/examples/jobhost.rc tcp!192.168.1.6!17046 $receiver $keys/host.pem $keys/client.pins $root/examples/jobgate.rc /bin/aux/listen1 $root/nervous -D -X service.nvb resident
+```
+
+[Jobhost](../examples/jobhost.rc) launches a trusted `listen1 -p 1` and
+the resident VM under the same private namespace. The listener reads
+the configured key material for each SSH connection via `nvssh-accept`.
+Only the fixed [gate command](../examples/jobgate.rc) runs on successful
+authentication. It posts the receiver's input and output to a fresh
+leased directory under a private 9front service board. The gate sends
+the numeric directory name over a private pipe. No network client can
+choose a local path, executable, peer label or state directory.
+
+The [gateway](../lib/jobgateway.nv) opens these handles in a new
+`node.stream` session. The gate waits for a one-byte completion signal
+or SSH interruption. Closing its lease removes all three posts.
+The next session gets fresh handles and proxies. The writer keeps
+dispatching from the same FIFO while nobody is connected.
+
+This version serves **one authenticated identity, one connection at a
+time**. Pins for different keys must belong to the same logical client.
+There is no automatic restart of the listener or VM. A long-running
+connection can occupy the one session slot. The [recovery rules](#running-jobs)
+still apply if the owner VM itself exits.
+
+### Submit and fetch from limb
+
+Use the M33 pinned SSH client with the enrolled client key available
+to factotum. Set `ssh` to its absolute path and `pin` to the trusted
+host thumbprint file. From the project root on limb, initialize a new
+outbox once. Each invocation of `jobs` makes a separate connection.
+
+```rc
+client=$home/square-client
+rc examples/durable_jobs.rc $client init-client
+fn jobs {
+    @{rc examples/durable_jobs.rc $client $* <[0=3] >[1=3] >[3=]} |[3=3] $ssh -R -T 0 -t $pin -u client@limb tcp!192.168.1.6!17046 nervous <[0=3] >[1=3] >[3=]
+}
+jobs square 50 12
+jobs square 51 19
+jobs result 50
+jobs result 51
+```
+
+The first square submission returns `${'ok, 50, 1}` on a new journal.
+After completion the results are `${'done, 1, 144}` and
+`${'done, 1, 361}`. If a job is still queued or running, query it again.
+Use `jobs resume` after losing a submission reply. Local `status` still
+reports the outbox state only.
+
+For another authenticated transport, call
+`jobservice.attach(files, writer, input, output)` with the trusted
+stream paths. It waits for that session to end. Handshake errors return
+to the caller. The owner retains its original monitor and can stop
+the writer with `jobservice.stop(writer, watch)`.
+[Disconnect and reconnect regression](../milestones/46-resident-jobs.md)
+
+## Paired builds from limb
+
+Forge is the primary ARM64 worker. Zombie supplies native AMD64 coverage.
+From the checkout on limb, choose a fresh positive ID (at most 2147483647)
+above the IDs already used on **both** workers. This includes single-worker
+Forge builds and squares. Replace 12 with that ID.
+
+```rc
+cd /usr/dave/work/nervous
+buildpair submit 12
+```
+
+By default the [snapshot](../queue/snapshot.rc) comes from Git HEAD.
+To overlay reviewed working files, list their project-relative paths in
+the same submission, for example `buildpair submit 12 lib/sched.c`.
+The operator controls the archive. Its build and tests run as the worker
+account. Stage trusted code only.
+
+Look for two receipts with the same ID. Their serial numbers can differ.
+You can close the session once both arrive. Later, reconnect and run
+
+```rc
+buildpair status 12
+buildpair collect 12
+```
+
+Read `/usr/dave/lib/forge/pairs/12/forge/log` and the adjacent
+`zombie/log`. Each result includes the summary, revision, digest and
+timing samples. Collection checks the architecture, archive, first-attempt
+RPC result and log. It saves ready results even if the other host is
+unreachable or unfinished. Repeat collection later. A failed suite returns
+a failing status and retains the log.
+
+Submission is independent on each host. After a partial submission or
+a lost reply, run `buildpair resume 12`. It reuses the same snapshot,
+skips local receipts and consults the per-worker outbox before retrying.
+Resolve a different pending request first. An uncertain build needs
+inspection on its host. Automatic retries of a crashed build are disabled.
+
+### Deployment
+
+The [launcher](../queue/buildpair) serializes [paired commands](../queue/pair.rc)
+on limb. The current deployment uses `/usr/dave/lib/forge` with the existing
+Forge client, a separate `amd64` outbox, `pair.lock`, `pair.rc`,
+`transfer.rc` and `pair.nvb`. Compile the [worker](../queue/forge.nv)
+on limb with `./nervous -L lib -c queue/forge.nv >pair.nvb`. The same
+bytecode supplies the AMD64 client entries and zombie's `worker.nvb`.
+Preserve the outboxes, pending files, locks, journals and job directories
+when updating a deployment.
+
+Forge uses its pinned SSH service. Zombie uses authenticated rcpu for the
+[gate](../examples/jobgate.rc) and the [owner launcher](../queue/zombie.rc).
+The first paired command starts the owner on demand in a detached namespace
+under a journal lock. A private srv board connects subsequent sessions.
+There is no additional TCP listener on zombie. Both workers use rcpu for
+trusted staging and collection. The installed paths, host address and
+identity checks are specific to this deployment.
+
+Keep `/usr/dave/forge-jobs` on Forge and `/usr/dave/nervous-build` on
+zombie. Zombie needs its native `nervous`, `worker.nvb`, `build.rc`,
+`zombie.rc`, `jobgate.rc`, the writer files and directories `builds`,
+`board`, `ack` and `offer` with an empty mount point `offer/data1`.
+The endpoint serves one authenticated operator at a time. A reboot
+requires the next operator connection to start zombie's owner.
+
+[Paired results and offline check](../bench/runs/m46-jobs/paired.md)
+
+## Forge build worker
+
+Run these commands in the Nervous tree on limb. Check the private
+Forge tunnel first. Set `id` to a fresh positive integer before running
+the commands. Builds and squares share the same ID space.
+
+```rc
+cd /usr/dave/work/nervous
+forge status
+forge stage $id
+forge build $id
+forge result $id
+```
+
+The stage command uses private rcpu to transfer the build inputs from
+the current Git HEAD. To test a working change, list the specific
+project-relative files after the ID. For instance, use
+`forge stage $id lib/sched.c tests/process/timercheck.c`. Check
+`/usr/dave/lib/forge/sources/$id/revision` on limb for the base revision
+and overlay list. The printed SHA-256 covers the actual compressed tar
+archive. Only stage reviewed sources. A build executes their mkfile and
+test scripts with the worker's filesystem permissions. Its private
+scratch namespace is for cleanup, not a security boundary.
+
+`forge build` uses the M46 authenticated job connection. The response
+contains the accepted ID and receipt number. The worker can finish with
+both the SSH tunnel and limb offline. If the reply was lost, check
+`forge status` and use `forge resume` for a pending submission. Never
+assign a different ID to an ambiguous request just to try again.
+
+After reconnecting, run the following on limb.
+
+```rc
+forge result $id
+forge collect $id
+tail /usr/dave/lib/forge/results/$id/log
+```
+
+The result includes attempt number, build and suite milliseconds, and
+the count of `ok -` lines. A zero time on a failed run can mean that
+phase never reached its end marker. Collection uses rcpu for the full
+log, summary, timing samples, digest and revision. These files live
+under `/usr/dave/forge-jobs/builds/$id` on Forge. The command bridge
+and the interactive shell are independent of the job service.
+
+### Execution and recovery
+
+[The example](../queue/forge.nv) admits only the literal build request
+and bounded squares. The writer classifies builds as `'once`. A worker
+opens a fixed native port with the decimal job ID and waits for its
+correlated exit. [The runner](../queue/build.rc) claims that ID once,
+checks the local archive digest, and extracts into a fresh workspace.
+It clears inherited Nervous test flags, uses the local CPU count for
+mk, binds job-local scratch over /tmp, and runs `mk clean`, `mk tests`
+and `rc tests/run.rc`. Phase times use local fast ticks and frequency
+from /dev/time. They exclude transfer, extraction, cleanup and collection.
+A successful suite must also print its final pass marker. Duplicate
+submissions return the same receipt. An interrupted driver or a missing
+report leaves the outcome uncertain. Investigate that job locally
+before deciding whether to start a new one. The 20-minute worker
+deadline bounds the callback. Check for remaining native processes if
+a driver or its descendants are interrupted.
+
+On Forge the owner launches the saved program with `-D -P -X worker.nvb resident` from its private state directory. On limb the client uses
+`-O -D -X client.nvb` from its outbox directory. Both use the same
+bytecode, compiled with `./nervous -L lib -c queue/forge.nv`. The
+[client command](../queue/forge.rc), [snapshot helper](../queue/snapshot.rc)
+and [transfer helper](../queue/transfer.rc) use the installed private
+Forge credentials and paths. The standalone square example keeps its SSH listener. The paired
+AMD64 build worker uses a separate private rcpu gate. The Forge instance
+names its endpoints jobs@forge and client@limb explicitly. Neither the job request nor the result protocol
+contains a shell command supplied by the peer.
 
 ## Running jobs
 

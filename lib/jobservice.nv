@@ -172,11 +172,33 @@ fn listen(files, classify, work, resolve, limit) {
 }
 fn listen(files, classify, work, resolve, limit, ns) {
     ${'ok, writer, watch} = start(files, classify, work, resolve, limit, ns);
-    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "jobs@zombie", "client@limb",
-        [${"jobs", writer}]);
-    sw = monitor(s);
-    receive {
-        ${'down, sw, s, _, _} => stop(writer, watch);
-        ${'down, watch, writer, _, reason} => { node.disconnect(s); exit reason }
+    'ok = attach(files, writer, "/fd/0", "/fd/1");
+    stop(writer, watch)
+}
+
+// Export an existing writer for one authenticated connection. Only
+// the owner holds the startup monitor and decides when to stop it.
+export fn attach(files, writer, input, output) {
+    attach(files, writer, input, output, "jobs@zombie", "client@limb")
+}
+fn attach(files, writer, input, output, local, peer) {
+    match node.stream(files, input, output, local, peer,
+            [${"jobs", writer}]) {
+        ${'ok, s} => {
+            sw = monitor(s);
+            w = monitor(writer);
+            receive {
+                ${'down, sw, s, _, _} => {
+                    if demonitor(w) == 'false {
+                        receive { ${'down, w, writer, _, why} => exit ${'writer_down, why} }
+                    } else { 'ok }
+                };
+                ${'down, w, writer, _, reason} => {
+                    node.disconnect(s);
+                    exit ${'writer_down, reason}
+                }
+            }
+        };
+        err => err
     }
 }

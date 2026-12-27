@@ -1,0 +1,61 @@
+#!/bin/rc
+# Fixed job. Local staging creates builds/ID and supplies the archive.
+# The claim directory survives completion. A second launch cannot reuse it.
+rfork en
+~ $#* 1 && echo $1 | grep -s '^[1-9][0-9]*$' || exit bad-id
+cd builds/$1 && mkdir claim || exit unclaimed
+here=`{pwd}
+work=$here/claim/work
+path=(/bin .)
+for(f in /env/nervous_*) rm -f $f
+NPROC=`{wc -l </dev/sysstat}
+fn stamp { cat /dev/time >>times; echo >>times }
+fn stage {
+    echo $sysname $objtype $NPROC
+    sha1sum -2 256 <source.tgz >actual && cmp digest actual || exit digest
+    mkdir $work $work/src && @{cd $work/src && tar xzf $here/source.tgz} || exit unpack
+}
+fn step {
+    rfork n
+    bind -c $work /tmp && cd /tmp/src || exit namespace
+    switch($1){
+    case build
+        mk clean && mk tests
+    case suite
+        rc tests/run.rc
+    }
+}
+fn run {
+    if(! @{stage}) exit stage
+    stamp
+    @{step build}
+    r=$status
+    stamp
+    if(! ~ $r '') exit build
+    @{step suite}
+    r=$status
+    stamp
+    if(! ~ $r '') exit suite
+    exit ''
+}
+@{run} </dev/null >log >[2=1]
+why=$status
+result=failed
+if(~ $why '' && grep -s '^all nervous regression suites passed$' log) result=passed
+if(! test -e times) touch times
+# Both kernel versions expose fast ticks and frequency in fields 3 and 4.
+# Keep raw stamps so the phase durations can be checked independently.
+awk -v 'result='$result '
+    FILENAME=="times" && NF>=4 {t[++n]=$3; hz[n]=$4}
+    FILENAME=="log" && /^ok - / {checks++}
+    END {
+        if(result=="passed" && (n!=3 || !checks || t[2]<=t[1] || t[3]<=t[2])) exit 1
+        if(n>=2) build=(t[2]-t[1])*1000/hz[1]
+        if(n>=3) suite=(t[3]-t[2])*1000/hz[2]
+        printf "%s %.0f %.0f %d\n", result, build, suite, checks
+    }
+' times log >summary.tmp && mv summary.tmp summary || exit report
+if(test -d $work/src) rm -rf $work/src
+if(~ $result passed) rm -rf $work
+if not echo 'failed' $why >>log
+exit ''

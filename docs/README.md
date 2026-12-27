@@ -16,6 +16,8 @@ The numbered [design decisions](decisions.md) settle conflicts between contracts
 | Byte formatting and device writes | [Formatted output](formatted-output.md) |
 | Map, set and list callbacks, streaming folds, grids, deques and priority queues | [Collections](collections.md) |
 | Local and named-node calls, replies and service lifetimes | [Actor services](actor-services.md) |
+| Building on ARM64 and AMD64 | [Submit from limb](jobs.md#paired-builds-from-limb) · [Results](../bench/runs/m46-jobs/paired.md) |
+| Keeping jobs running across disconnects | [Start a resident service](jobs.md#keeping-a-writer-online) · [Test the handoff](../milestones/46-resident-jobs.md) |
 | Limiting durable jobs, setting worker deadlines and reconciling results | [Durable jobs](jobs.md) · [LAN check](../milestones/45-durable-jobs.md) |
 | Admission limits, queue expiry and worker replacement | [Bounded workers](pool.md) · [Remote reservations](pool.md#distributed-admission) |
 | Durable RPC and retrying an operation ID | [Distributed counter](actor-services.md#a-durable-distributed-counter) |
