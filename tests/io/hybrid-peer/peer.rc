@@ -31,6 +31,7 @@ case setup
             if(test -s build.log) tail -12 build.log >[1=2]
             exit build
         }
+    if(test -f $shared/admission.nvb){cp $shared/admission.nvb . || exit admission}
     mkdir both && touch counter.journal counter.pending both/counter.journal both/counter.pending || exit counter-state
     mkdir groupstate && touch groupstate/counter.journal groupstate/counter.pending || exit groupstate
     mkdir pipestate && touch pipestate/counter.journal pipestate/counter.pending || exit pipestate
@@ -98,6 +99,17 @@ case serve
     cd $work || exit directory
     ~ $6 host hostnext || exit host-key
     entry=server
+    image=stream.nvb
+    if(~ $5 faira fairb){
+        image=admission.nvb
+        entry=fair_a
+        if(~ $5 fairb) entry=fair_b
+    }
+    if(~ $5 admitcut admitretry){
+        image=admission.nvb
+        entry=zombie_cut
+        if(~ $5 admitretry) entry=zombie_retry
+    }
     limit=45
     if(~ $5 actor pipeline channels groups) limit=380
     if(~ $5 groupcut groupretry){cd groupstate || exit groupstate}
@@ -113,7 +125,7 @@ case serve
     if(~ $5 reconnect bothretry bothcompact bothold) entry=restarted_server
     if(~ $5 bothcut bothretry bothcompact bothold batchcut batchretry) {cd both || exit counter-state}
     # Go recomputes the CRT fields of 9front's PKCS#1 export and validates the key.
-    GODEBUG='x509rsacrt=0' alarm $limit $work/$exe $host^:0 $work/$6.pem $work/client.pins client@limb $shared/^$5^.addr $work/$vm -O -D -X $work/stream.nvb $entry >$5.out >[2]$shared/^$5^.server
+    GODEBUG='x509rsacrt=0' alarm $limit $work/$exe $host^:0 $work/$6.pem $work/client.pins client@limb $shared/^$5^.addr $work/$vm -O -D -X $work/$image $entry >$5.out >[2]$shared/^$5^.server
     result=$status
     if(~ $result '') echo ok >$shared/^$5^.exit
     if not echo $result >$shared/^$5^.exit

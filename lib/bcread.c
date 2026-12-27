@@ -210,7 +210,7 @@ noperand(int op)
 	case Olistnil: case Obinalloc: case Obinremget: case Obinend:
 		return 1;
 	case Obinjoin: case Ofloatbits: case Obitsfloat: case Orecur: case Oloadk: case Omove: case Otailcall: case Orecvbegin: case Orecvnext:
-	case Odemonitor: case Omonitor: case Oprint: case Oeprint: case Obintestbinary: case Obinskip: return 2;
+	case Oarmdeadline: case Ocleardeadline: case Odemonitor: case Omonitor: case Oprint: case Oeprint: case Obintestbinary: case Obinskip: return 2;
 	case Oguardlt: case Oguardle: case Oguardgt: case Oguardge:
 	case Oguardeq: case Oguardne:
 	case Otestlt: case Otestle: case Otestgt: case Otestge:

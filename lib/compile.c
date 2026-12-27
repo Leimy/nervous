@@ -864,12 +864,17 @@ compileintrinsic(Fcomp *f, Expr *e)
 		if(a<0 || d<0 || emit(f,strcmp(e->text,"float_bits")==0 ? Ofloatbits : Obitsfloat,d,a,0)<0) return -1;
 		return d;
 	}
-	if(strcmp(e->text,"monitor") == 0 || strcmp(e->text,"demonitor") == 0){
+	if(strcmp(e->text,"monitor") == 0 || strcmp(e->text,"demonitor") == 0 ||
+	   strcmp(e->text,"arm_deadline") == 0 || strcmp(e->text,"clear_deadline") == 0){
 		int op;
 
-		op = strcmp(e->text,"monitor") == 0 ? Omonitor : Odemonitor;
+		op = strcmp(e->text,"monitor") == 0 ? Omonitor :
+			strcmp(e->text,"demonitor") == 0 ? Odemonitor :
+			strcmp(e->text,"arm_deadline") == 0 ? Oarmdeadline : Ocleardeadline;
 		if(exprcount(e->list) != 1)
-			return seterr(f,e,op == Omonitor ? "monitor expects one pid" : "demonitor expects one ref");
+			return seterr(f,e,op == Omonitor ? "monitor expects one pid" :
+				op == Odemonitor ? "demonitor expects one ref" :
+				op == Oarmdeadline ? "arm_deadline expects one duration" : "clear_deadline expects one ref");
 		a = compileexpr(f,e->list->expr,0);
 		d = newreg(f,e);
 		if(a < 0 || d < 0 || emit(f,op,d,a,0) < 0) return -1;
@@ -1836,6 +1841,7 @@ int
 nvreserved(char *s)
 {
 	return strcmp(s,"term_compare") == 0 || strcmp(s,"binary_join") == 0 || strcmp(s,"float_bits") == 0 || strcmp(s,"bits_float") == 0 ||
+		strcmp(s,"arm_deadline") == 0 || strcmp(s,"clear_deadline") == 0 ||
 		strcmp(s,"demonitor") == 0 || strcmp(s,"monitor") == 0 || strcmp(s,"print") == 0 || strcmp(s,"eprint") == 0 || typetest(s) >= 0;
 }
 

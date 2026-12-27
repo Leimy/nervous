@@ -203,6 +203,31 @@ Registering reserves ten mailbox words. The registration can fault with `mailbox
 
 `demonitor(ref)` cancels one of the calling process’s own pending watches. It returns `'true` on removal and immediately restores the ten reserved mailbox words. If target exit has already delivered the notice, it returns `'false` and leaves that notice available to receive. Unknown, foreign and previously cancelled Refs also return `'false`. A non-Ref faults `bad_argument`. The intrinsic applies to both forms of monitor creation (D094).
 
+## Execution deadlines
+
+`key = arm_deadline(ns)` sets one absolute execution deadline for the
+calling actor and returns a fresh Ref (D109). The duration is a positive
+integer number of nanoseconds up to the runtime duration limit. Invalid
+durations fault with `bad_timeout`. Arming an already limited actor faults
+with `bad_state`. Spawned processes have their own independent lifetimes.
+
+`clear_deadline(key)` returns `'true` on removal and `'false` for a stale
+or unrelated Ref. A non-Ref faults with `bad_argument`. The key can cross
+a collection. A copy in another actor cannot disarm the original actor.
+
+Time spent waiting, queued, running or collecting counts. A receive
+may time out earlier. Matching a message, scanning past it or switching
+to an infinite wait leaves the execution deadline intact. At or past
+expiry, the next dispatch or attempt to clear the deadline faults with
+`deadline_exceeded`. Monitors observe `'fault` and that atom. There is no
+timeout message for a callback to consume. These operations are forbidden
+in guards.
+
+Execution continues to the next check. An actor can finish or perform
+side effects within a quantum. Blocking host operations and GC can
+delay enforcement. The [bounded pool](pool.md#worker-deadlines)
+checks before publishing a successful callback result.
+
 ## Failure
 
 Expected errors are ordinary values. A runtime fault terminates its process with an atom reason (D029, D091). A bytecode failure carrying a module atom preserves that exact atom. The reason survives the originating process and its heap. The CLI renders its bounded diagnostic as `fault <reason>`. Explicit `exit reason` carries an arbitrary term. Child faults remain isolated. A local monitor can observe the fault reason. Links and catch remain future language features.

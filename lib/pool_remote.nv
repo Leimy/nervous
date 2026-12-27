@@ -1,0 +1,254 @@
+// Each lookup is a stable bidirectional route. Its local proxy PID,
+// supplied by node_session, owns every reservation made on that route.
+import node;
+import rpc;
+import server;
+
+// By default all routes exported by this gateway share a budget.
+// Group several gateways with a stable name from local peer policy.
+export fn start(pool, lease) { start_group(pool, lease, mkref) }
+fn start(pool, lease, peer) when is_binary(peer) {
+    if peer == "" { ${'error, 'bad_peer} }
+    else { start_group(pool, lease, peer) }
+}
+fn start(_, _, _) { ${'error, 'bad_peer} }
+fn start_group(pool, lease, group) {
+    if is_pid(pool) and is_int(lease) and lease > 0 and rpc.duration(lease) {
+        server.await_ready(spawn_monitor init(self, pool, lease, group))
+    } else { ${'error, 'bad_service} }
+}
+fn init(owner, pool, lease, group) {
+    ctx = ${pool, lease, monitor(owner), monitor(pool), group};
+    server.ready(owner);
+    serve(ctx, 1, [])
+}
+
+// A ticket is also the disposable offer seen by the existing local pool.
+// No worker is assigned until the pool accepts a redemption.
+fn ticket(manager, pool, lease, peer, group, mode, id) {
+    mw = monitor(manager);
+    pw = monitor(pool);
+    rw = monitor(peer);
+    ref = mkref;
+    ctx = ${peer, rw, manager, mw, pool, pw, ref};
+    pool ! ${'reserve, self, ref, group, mode};
+    receive {
+        ${ref, 'reserved} => {
+            server.ready(manager);
+            peer ! ${'ok, id};
+            held(ctx, lease)
+        }
+        ${ref, 'waiting} => {
+            server.ready(manager);
+            standby(ctx, lease, id)
+        }
+        ${ref, ${'error, 'busy}} => exit 'busy;
+        ${ref, ${'error, 'quarantined}} => exit 'quarantined;
+        ${ref, ${'error, 'restart_limit}} => exit 'restart_limit;
+        ${ref, ${'error, _}} => exit 'closed;
+        ${'down, _, _, _, _} => exit 'closed
+    }
+}
+// A queued request must not block the gateway from processing other
+// routes. A timeout on the client closes the proxy as for submit.
+fn standby(ctx, lease, id) {
+    ${peer, _, manager, _, _, _, ref} = ctx;
+    receive {
+        ${ref, 'reserved} => {
+            peer ! ${'ok, id};
+            held(ctx, lease)
+        }
+        ${ref, ${'error, 'quarantined}} => peer ! ${'error, "quarantined"};
+        ${ref, ${'error, 'restart_limit}} => peer ! ${'error, "restart_limit"};
+        ${ref, ${'error, _}} => peer ! ${'error, "closed"};
+        ${'down, _, _, _, _} => 'ok;
+        ${'use, manager, _, _} => 'ok;
+        after lease => peer ! ${'error, "busy"}
+    }
+}
+
+fn held(ctx, lease) {
+    ${peer, rw, manager, mw, pool, pw, ref} = ctx;
+    receive {
+        ${'down, rw, peer, _, _} => 'ok;
+        ${'down, mw, manager, _, _} => 'ok;
+        ${'down, pw, pool, _, _} => 'ok;
+        ${ref, ${'error, _}} => 'ok;
+        ${'use, manager, r, cmd} => {
+            // Commit ownership before acknowledging the manager. The
+            // manager can now accept other traffic while this job runs.
+            manager ! ${r, 'ok};
+            match cmd {
+                "cancel" => peer ! 'ok;
+                ${"submit", job} => {
+                    pool ! ${'redeem, self, ref};
+                    execute(ctx, job)
+                }
+            }
+        }
+        after lease => 'ok
+    }
+}
+fn execute(ctx, job) {
+    ${peer, rw, manager, mw, pool, pw, ref} = ctx;
+    receive {
+        ${'down, rw, peer, _, _} => 'ok;
+        ${'down, mw, manager, _, _} => 'ok;
+        ${'down, pw, pool, _, _} => 'ok;
+        ${ref, 'pull, worker} => {
+            worker ! ${ref, job};
+            execute(ctx, 'sent)
+        }
+        ${ref, ${'ok, value}} => peer ! ${'ok, value};
+        ${ref, ${'error, 'stale}} => peer ! ${'error, "stale"};
+        ${ref, ${'error, ${'worker, 'fault, 'deadline_exceeded}}} => peer ! ${'error, "deadline_exceeded"};
+        ${ref, ${'error, ${'worker, _, _}}} => peer ! ${'error, "worker"};
+        ${ref, ${'error, 'quarantined}} => peer ! ${'error, "quarantined"};
+        ${ref, ${'error, 'restart_limit}} => peer ! ${'error, "restart_limit"};
+        ${ref, ${'error, _}} => peer ! ${'error, "closed"}
+    }
+}
+
+// There is one record per unused ticket. Remove by monitor on expiry
+// or disconnect. Only the original proxy can consume a number.
+fn remove([], _) { [] }
+fn remove([${_, _, _, w} | rest], w) { rest }
+fn remove([x | rest], w) { [x | remove(rest, w)] }
+
+fn find([], _, _) { 'none }
+fn find([${id, peer, pid, w} | _], peer, id) { ${pid, w} }
+fn find([_ | rest], peer, id) { find(rest, peer, id) }
+
+fn use(tickets, peer, id, cmd) {
+    match find(tickets, peer, id) {
+        'none => { peer ! ${'error, "stale"}; tickets }
+        ${pid, w} => {
+            // An expiry can cross the lookup. A monitored request
+            // distinguishes an accepted handoff from a dead ticket.
+            match rpc.request(pid, 'use, cmd) {
+                ${'ok, 'ok} => 'ok;
+                _ => peer ! ${'error, "stale"}
+            }
+            demonitor(w);
+            remove(tickets, w)
+        }
+    }
+}
+
+fn reserve_for(ctx, next, tickets, peer, mode) {
+    ${pool, lease, _, _, group} = ctx;
+    match server.await_ready(spawn_monitor ticket(self, pool, lease, peer, group, mode, next)) {
+        ${'ok, pid, w} => {
+            serve(ctx, next + 1, [${next, peer, pid, w} | tickets])
+        }
+        ${'error, ${'down, 'exit, 'quarantined}} => {
+            peer ! ${'error, "quarantined"};
+            serve(ctx, next, tickets)
+        }
+        ${'error, ${'down, 'exit, 'restart_limit}} => {
+            peer ! ${'error, "restart_limit"};
+            serve(ctx, next, tickets)
+        }
+        ${'error, ${'down, 'exit, 'busy}} => {
+            peer ! ${'error, "busy"};
+            serve(ctx, next, tickets)
+        }
+        _ => {
+            peer ! ${'error, "closed"};
+            serve(ctx, next, tickets)
+        }
+    }
+}
+
+// Keep routes up after exhaustion. Dropping the export here could
+// turn a queued rejection or a draining worker's reply into a lost
+// connection. The owner retires the gateway when clients have finished.
+fn exhausted(ow) {
+    receive {
+        'shutdown => 'ok;
+        ${'down, ow, _, _, _} => 'ok;
+        ${'remote, peer, _} => {
+            peer ! ${'error, "restart_limit"};
+            exhausted(ow)
+        }
+        _ => exhausted(ow)
+    }
+}
+fn serve(ctx, next, tickets) {
+    ${_, _, ow, pw, _} = ctx;
+    receive {
+        ${'down, ow, _, _, _} => 'ok;
+        ${'down, pw, _, 'exit, 'restart_limit} => exhausted(ow);
+        ${'down, pw, _, _, _} => 'ok;
+        ${'down, w, _, _, _} => serve(ctx, next, remove(tickets, w));
+        'shutdown => 'ok;
+        ${'remote, peer, "reserve"} => reserve_for(ctx, next, tickets, peer, "reserve");
+        ${'remote, peer, "reserve_wait"} => reserve_for(ctx, next, tickets, peer, "reserve_wait");
+        ${'remote, peer, ${"submit", id, job}} when is_int(id) =>
+            serve(ctx, next, use(tickets, peer, id, ${"submit", job}));
+        ${'remote, peer, ${"cancel", id}} when is_int(id) =>
+            serve(ctx, next, use(tickets, peer, id, "cancel"));
+        ${'remote, peer, _} => { peer ! ${'error, "bad_request"}; serve(ctx, next, tickets) }
+    }
+}
+
+// Serialize commands on one proxy. If an in-flight caller goes away,
+// close the route so its answer can never satisfy another command.
+export fn open(session, name) {
+    server.await_ready(spawn_monitor connect(self, session, name))
+}
+fn connect(owner, session, name) {
+    ow = monitor(owner);
+    match node.lookup(session, name, self) {
+        ${'ok, proxy, w} => {
+            server.ready(owner);
+            client(proxy, w, ow, 'idle)
+        }
+        ${'error, why} => exit why
+    }
+}
+fn client(proxy, w, ow, active) {
+    receive {
+        ${'down, ow, _, _, _} => 'ok;
+        ${'down, w, proxy, _, _} => exit 'noconnection;
+        'close => 'ok;
+        ${'call, addr, ref, cmd} => match active {
+            'idle => {
+                cw = monitor(addr);
+                proxy ! cmd;
+                client(proxy, w, ow, ${addr, ref, cw})
+            }
+            _ => { addr ! ${ref, ${'error, "in_use"}}; client(proxy, w, ow, active) }
+        };
+        ${'down, cw, addr, _, _} => match active {
+            ${addr, _, cw} => exit 'timeout;
+            _ => client(proxy, w, ow, active)
+        };
+        ${'remote, proxy, reply} => {
+            ${addr, ref, cw} = active;
+            demonitor(cw);
+            addr ! ${ref, reply};
+            client(proxy, w, ow, 'idle)
+        }
+    }
+}
+fn command(link, cmd, timeout) {
+    match rpc.call(link, cmd, timeout) {
+        ${'ok, ${'error, "quarantined"}} => ${'error, 'quarantined};
+        ${'ok, ${'error, "restart_limit"}} => ${'error, 'restart_limit};
+        ${'ok, ${'error, "busy"}} => ${'error, 'busy};
+        ${'ok, ${'error, "stale"}} => ${'error, 'stale};
+        ${'ok, ${'error, "closed"}} => ${'error, 'closed};
+        ${'ok, ${'error, "deadline_exceeded"}} => ${'error, 'deadline_exceeded};
+        ${'ok, ${'error, "worker"}} => ${'error, 'worker};
+        ${'ok, ${'error, "in_use"}} => ${'error, 'in_use};
+        ${'ok, answer} => answer;
+        ${'error, ${'down, _, _}} => ${'error, 'noconnection};
+        other => other
+    }
+}
+export fn reserve_wait(link, timeout) { command(link, "reserve_wait", timeout) }
+export fn reserve(link, timeout) { command(link, "reserve", timeout) }
+export fn submit(link, id, job, timeout) { command(link, ${"submit", id, job}, timeout) }
+export fn cancel(link, id, timeout) { command(link, ${"cancel", id}, timeout) }
+export fn close(link) { link ! 'close; 'ok }

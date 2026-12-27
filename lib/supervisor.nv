@@ -1,3 +1,5 @@
+import restart_budget;
+
 // Drive next from one dedicated actor. The application supplies the
 // statically named spawn_monitor expression for each start ticket.
 export fn new(owner, names, limit, period) {
@@ -7,7 +9,7 @@ export fn new(owner, names, limit, period) {
 fn new(owner, names, limit, period, startup) {
 	if is_pid(owner) and owner != self and is_int(limit) and limit >= 0 and duration(period) and (startup == 'infinity or duration(startup)) {
 		pending = plan(names);
-		${owner, monitor(owner), pending, [], 'none, ${limit, period, []}, startup}
+		${owner, monitor(owner), pending, [], 'none, restart_budget.new(limit, period), startup}
 	} else {
 		exit 'bad_supervisor
 	}
@@ -49,47 +51,10 @@ fn contains(_, _) {
 	exit 'bad_children
 }
 
-// One monitored alarm per outstanding restart, plus at most one for
-// initialization. A normal down notice is the expiry token.
-fn alarm(parent, duration) {
-	watch = monitor(parent);
-	receive {
-		${'stop, parent} => 'ok;
-		${'down, watch, parent, _, _} => 'ok;
-		after duration => 'ok;
-	}
-}
-
-fn timer('infinity) {
-	'none
-}
-
-fn timer(ns) {
-	spawn_monitor alarm(self, ns)
-}
-
 fn join(pid, watch) {
 	receive {
 		${'down, watch, pid, _, _} => 'ok;
 	}
-}
-
-fn cancel(${pid, watch}) {
-	pid ! ${'stop, self};
-	join(pid, watch)
-}
-
-fn cancel(_) {
-	'ok
-}
-
-fn cancel_all([]) {
-	'ok
-}
-
-fn cancel_all([timer | rest]) {
-	cancel(timer);
-	cancel_all(rest)
 }
 
 fn signal([]) {
@@ -111,14 +76,14 @@ fn drain([${_, _, pid, watch} | rest]) {
 }
 
 // Terminal operation. Signal everyone before joining any one child.
-export fn stop(${_, owner_watch, _, live, init, ${_, _, timers}, _}) {
+export fn stop(${_, owner_watch, _, live, init, budget, _}) {
 	demonitor(owner_watch);
 	signal(live);
 	match init {
-		${_, t} => cancel(t);
+		${_, t} => restart_budget.cancel(t);
 		_ => 'ok;
 	}
-	cancel_all(timers);
+	restart_budget.close(budget);
 	drain(live);
 	'stopped
 }
@@ -146,30 +111,25 @@ fn find([_ | rest], init, name) {
 // Generation zero costs nothing. Only replacement starts reserve credit.
 fn launch(state) {
 	${owner, w, [${name, gen} | rest], live, _, budget, startup} = state;
-	${free, period, timers} = budget;
-	if gen > 0 and free == 0 {
+	remaining = if gen == 0 { budget } else { restart_budget.take(budget) };
+	if remaining == 'restart_limit {
 		stop(state);
 		exit 'restart_limit
 	}
-	remaining = if gen == 0 {
-		budget
-	} else {
-		${free - 1, period, [timer(period) | timers]}
-	};
 	ticket = ${name, gen, owner, w, rest, live, remaining, startup};
 	${'start, name, gen, ticket}
 }
 
 export fn started(${name, gen, owner, w, rest, live, budget, startup}, ${pid, watch}) when is_pid(pid) and is_ref(watch) {
 	entry = ${name, gen, pid, watch};
-	${owner, w, rest, [entry | live], ${pid, timer(startup)}, budget, startup}
+	${owner, w, rest, [entry | live], ${pid, restart_budget.timer(startup)}, budget, startup}
 }
 
 fn ready(state, pid) {
 	${owner, w, rest, live, init, budget, startup} = state;
 	match init {
 		${pid, t} when t != 'expired => {
-			cancel(t);
+			restart_budget.cancel(t);
 			// No other child can start until this one signals readiness.
 			[${name, gen, pid, _} | _] = live;
 			${'ready, name, gen, pid, ${owner, w, rest, live, 'none, budget, startup}}
@@ -193,26 +153,11 @@ fn remove([entry | rest], pid, watch) {
 	}
 }
 
-fn retire([], _) {
-	'none
-}
-
-fn retire([token | rest], token) {
-	rest
-}
-
-fn retire([t | rest], token) {
-	match retire(rest, token) {
-		'none => 'none;
-		kept => [t | kept];
-	}
-}
-
 fn failed(${owner, w, pending, _, init, budget, startup}, name, gen, kept, pid, kind, detail) {
 	queue = [${name, gen + 1} | pending];
 	match init {
 		${pid, t} => {
-			cancel(t);
+			restart_budget.cancel(t);
 			state = ${owner, w, queue, kept, 'none, budget, startup};
 			if t == 'expired {
 				${'down, name, gen, 'starting, 'timeout, 'none, state}
@@ -225,11 +170,10 @@ fn failed(${owner, w, pending, _, init, budget, startup}, name, gen, kept, pid, 
 }
 
 fn renewal(state, pid, ref, kind, detail) {
-	${owner, w, pending, live, init, ${free, period, timers}, startup} = state;
-	match retire(timers, ${pid, ref}) {
+	${owner, w, pending, live, init, previous, startup} = state;
+	match restart_budget.renew(previous, pid, ref) {
 		'none => ${'info, ${'down, ref, pid, kind, detail}, state};
-		kept => {
-			budget = ${free + 1, period, kept};
+		budget => {
 			updated = ${owner, w, pending, live, init, budget, startup};
 			if kind != 'normal {
 				stop(updated);

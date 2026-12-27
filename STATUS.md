@@ -2,6 +2,8 @@
 
 ## Current position
 
+[M44 bounded services](milestones/44-bounded-services.md) is in progress. The [local pool](docs/pool.md) passed overload, deadline and worker failure checks on both machines. [Four-scheduler measurements](bench/runs/m44-pool/README.md) cover normal load and saturated queues. [Remote admission](milestones/44-bounded-services.md#distributed-admission) passed over SSH. Zombie recovered all 36 places after a disconnect. [Two peers](milestones/44-bounded-services.md#per-peer-fairness) shared them 18 each and a lone peer filled the pool again. With all 36 jobs submitted by A, [B ran on its first turn](milestones/44-bounded-services.md#submitted-work) and all A jobs completed. [Worker deadlines](milestones/44-bounded-services.md#stuck-workers) restored all four workers after A blocked them and B received 44. With a [shared restart budget](milestones/44-bounded-services.md#restart-budgets), A exhausted two replacements. B received two queue rejections and three successful replies. With [per-client isolation](milestones/44-bounded-services.md#per-client-failure-isolation), B completed both queued jobs and new work while A was quarantined.
+
 [M43 collections](milestones/43-collections.md) is complete. [Iteration, streaming folds and queues](milestones/43-collections.md#iteration-and-queues) passed on limb and zombie. [Callback measurements](bench/runs/m43-calls/README.md) cover register entry and guarded inlining on ARM64 and [AMD64](bench/runs/m43-calls/amd64-inline/README.md). The [library](docs/collections.md) now supports ordered maps and sets keyed by any term, list operations and a [service directory example](examples/service_counts.nv). [Function values](docs/semantics.md#function-values) support [list callbacks](examples/callbacks.nv).
 
 [M42 native macOS runner](milestones/42-darwin.md) is in progress. The [interpreter](bench/runs/m42-darwin/README.md) and [opt-in ARM64 JIT](bench/runs/m42-jit/README.md) run saved bytecode on one scheduler and passed optimized and sanitizer checks. The [prime-count follow-up](bench/runs/m42-probes/README.md) avoids repeated checks for rejected sites. [AMD64 verification](bench/runs/m42-probes/amd64/README.md) covers the suites, prime-count and both Forest parts.
@@ -82,11 +84,18 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 | 41 Actor services | complete | M40 | [Local calls, supervision, named-node RPC and durable retries](milestones/41-actor-services.md) |
 | 42 Native macOS runner | in progress | M41 | [Build, validation and limits](milestones/42-darwin.md) |
 | 43 Collections | complete | M32 | [Library APIs and regression coverage](milestones/43-collections.md) |
+| 44 Bounded services | in progress | M41, M43 | [Local and remote worker admission](milestones/44-bounded-services.md) |
 
 ## Task ledger
 
 | Task | Milestone / role | State | Dependencies | Write set and objective |
 |---|---|---|---|---|
+| Per-client isolation | M44 / coordinator | passed on limb and zombie | Restart budgets and peer labels | [Quarantine](docs/pool.md#per-client-failure-isolation), [LAN results](bench/runs/m44-pool/isolation.txt) |
+| Worker restart budgets | M44 / coordinator | passed on limb and zombie | Worker deadlines and supervision | [Policy](docs/pool.md#restart-budgets), [LAN results](bench/runs/m44-pool/restart-budget.txt) |
+| Worker deadlines | M44 / coordinator | passed on limb and zombie | D109 and submitted jobs | [Execution limit and recovery](docs/pool.md#worker-deadlines) |
+| Submitted jobs | M44 / coordinator | passed on limb and zombie | Distributed admission | [Bounded waits and round robin](docs/pool.md#scheduling-submitted-jobs) |
+| Distributed admission | M44 / coordinator | passed on limb and zombie | Named streams and local pool | [Leases, fairness and reuse](docs/pool.md#distributed-admission) |
+| Bounded local workers | M44 / coordinator | passed on limb and zombie | Actor services, FIFO and callbacks | [Admission and recovery](docs/pool.md), [measurements](bench/runs/m44-pool/README.md) |
 | Callback execution | M43 / coordinator | passed on limb and zombie | M43 functions | [Register entry and guarded inlining](milestones/43-collections.md#callback-execution) |
 | Iteration and queues | M43 / coordinator | passed on limb and zombie | M43 functions | [Library and application measurements](bench/runs/m43-library/README.md) |
 | First-class functions | M43 / coordinator | passed on limb and zombie | M43 collections | [Captures, indirect calls, map, filter and fold](milestones/43-collections.md#function-values) |

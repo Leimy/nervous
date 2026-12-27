@@ -88,6 +88,10 @@ struct NvProcess {
 	uvlong deadline;
 	int hasdeadline;
 	ulong timerindex;
+	/* D109: the earlier of this cutoff and receive's deadline owns
+	 * the one timer index. Keep only the counter, never a heap pointer. */
+	uvlong cutoff;
+	uvlong cutoffkey;
 	/*
 	 * D059: intrusive FIFO run-queue links, as slot indices so they
 	 * survive process-table realloc. Meaningful only while state is

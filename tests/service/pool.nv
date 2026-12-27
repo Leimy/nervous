@@ -1,0 +1,344 @@
+import pool;
+import pool_queue;
+
+fn job(${'hold, parent, n}) {
+    parent ! ${'entered, n, self};
+    receive {
+        'release => n;
+        'fail => exit 'failed;
+        stray => exit ${'unexpected_control, stray}
+    }
+}
+fn job(${'mark, parent, n}) {
+    parent ! ${'ran, n, self};
+    n
+}
+fn job('fault) { 1 / 0 }
+fn job(n) { n + 1 }
+
+fn client(parent, p, n, request, ns) {
+    result = pool.call(p, request, ns);
+    parent ! ${'outcome, n, result};
+    receive { extra => exit ${'stray, extra}; after 0 => 'ok }
+}
+fn launch(p, n, request, ns) {
+    spawn_monitor client(self, p, n, request, ns)
+}
+fn answer(${pid, w}, n) {
+    receive {
+        ${'outcome, n, result} => {
+            receive { ${'down, w, pid, 'normal, _} => result }
+        }
+    }
+}
+
+fn hold(p, n) {
+    c = launch(p, n, ${'hold, self, n}, 'infinity);
+    receive { ${'entered, n, worker} => ${c, worker} }
+}
+fn release(${c, worker}, n) {
+    worker ! 'release;
+    ${'ok, n} = answer(c, n);
+    'ok
+}
+fn status(p, active, pending) {
+    match pool.stats(p) {
+        ${'ok, ${active, pending, _, _, _}} => 'ok;
+        ${'ok, _} => status(p, active, pending)
+    }
+}
+
+fn fill(_, 33, acc) { acc }
+fn fill(p, i, acc) {
+    c = launch(p, i, ${'mark, self, i}, 'infinity);
+    status(p, 4, i);
+    fill(p, i + 1, [${c, i} | acc])
+}
+fn drain([]) { 'ok }
+fn drain([${c, i} | rest]) {
+    ${'ok, i} = answer(c, i);
+    drain(rest)
+}
+fn ordered(33, _) { 'ok }
+fn ordered(i, failed) {
+    receive {
+        ${'ran, n, worker} => {
+            i = n;
+            'true = worker != failed;
+            ordered(i + 1, failed)
+        }
+    }
+}
+
+fn closed(p, w) {
+    receive { ${'down, w, p, 'normal, _} => 'ok }
+    receive { extra => exit ${'unexpected, extra}; after 0 => 'ok }
+}
+
+fn saturation() {
+    ${'ok, p, w} = pool.start(4, 32, fn job);
+    ${'ok, 'infinity} = pool.restarts_left(p);
+    ${a, worker} = hold(p, 41);
+    b = hold(p, 42);
+    c = hold(p, 43);
+    d = hold(p, 44);
+    // Keep every worker occupied until expiry and reclamation are observed.
+    t = launch(p, 0, ${'mark, self, 0}, 100000000);
+    status(p, 4, 1);
+    ${'error, 'timeout} = answer(t, 0);
+    status(p, 4, 0);
+    queued = fill(p, 1, []);
+    ${'error, 'busy} = pool.call(p, ${'mark, self, 33}, 'infinity);
+    ${'ok, ${4, 32, 32, 1, 0}} = pool.stats(p);
+    // Only a replacement can make progress. The failed job is never replayed.
+    worker ! 'fail;
+    ${'error, ${'worker, 'exit, 'failed}} = answer(a, 41);
+    ordered(1, worker);
+    drain(queued);
+    release(b, 42);
+    release(c, 43);
+    release(d, 44);
+    ${'error, ${'worker, 'fault, 'divide_by_zero}} = pool.call(p, 'fault, 'infinity);
+    ${'ok, 42} = pool.call(p, 41, 'infinity);
+    ${'ok, ${0, 0, 32, 1, 2}} = pool.stats(p);
+    'ok = pool.stop(p);
+    closed(p, w)
+}
+
+fn late() {
+    ${'ok, p, w} = pool.start(4, 0, fn job);
+    a = hold(p, 1);
+    b = hold(p, 2);
+    c = hold(p, 3);
+    ${'error, 'timeout} = pool.call(p, ${'hold, self, 4}, 100000000);
+    receive {
+        ${'entered, 4, worker} => {
+            ${'error, 'busy} = pool.call(p, 10, 'infinity);
+            worker ! 'release
+        }
+    }
+    status(p, 3, 0);
+    ${'ok, 11} = pool.call(p, 10, 'infinity);
+    release(a, 1);
+    release(b, 2);
+    release(c, 3);
+    'ok = pool.stop(p);
+    closed(p, w)
+}
+
+fn finish() {
+    ${'ok, p, w} = pool.start(1, 1, fn job);
+    a = hold(p, 11);
+    b = launch(p, 12, ${'mark, self, 12}, 'infinity);
+    status(p, 1, 1);
+    p ! 'shutdown;
+    ${'error, 'closed} = answer(b, 12);
+    release(a, 11);
+    closed(p, w)
+}
+
+fn owner(parent) {
+    ${'ok, p, _} = pool.start(4, 32, fn job, 'infinity, 1, 60000000000);
+    ${'error, ${'worker, 'fault, 'divide_by_zero}} = pool.call(p, 'fault, 'infinity);
+    parent ! ${'started, p};
+    receive { 'leave => 'ok }
+}
+fn owner_exit() {
+    starter = spawn owner(self);
+    receive {
+        ${'started, p} => {
+            w = monitor(p);
+            starter ! 'leave;
+            closed(p, w)
+        }
+    }
+}
+
+fn main() {
+    ${'error, 'calling_self} = pool.stop(self);
+    ${'error, 'bad_pid} = pool.stop(3);
+    ${'error, 'bad_pool} = pool.start(0, 32, fn job);
+    ${'error, 'bad_timeout} = pool.call(spawn noop(), 1, 0 - 1);
+    restart_limits();
+    isolation();
+    turns();
+    execution_limits();
+    saturation();
+    late();
+    finish();
+    owner_exit();
+    44
+}
+fn noop() { 'ok }
+
+// A has just run. B and C have equal turns before A repeats.
+// Remove a middle job, a whole group and one of A's own jobs.
+fn push_jobs(q, _, []) { q }
+fn push_jobs(q, group, [n | rest]) {
+    push_jobs(pool_queue.push(q, group, ${self, n, n}), group, rest)
+}
+fn check_turns(q, []) { 'empty = pool_queue.pop(q); 'ok }
+fn check_turns(q, [id | rest]) {
+    ${'ok, ${_, id, _}, tail} = pool_queue.pop(q);
+    check_turns(tail, rest)
+}
+fn turns() {
+    a = push_jobs(pool_queue.assigned("a"), "a", [10, 11, 12, 13]);
+    b = push_jobs(a, "b", [20, 21, 22, 23]);
+    d = push_jobs(b, "d", [40]);
+    c = push_jobs(d, "c", [30, 31]);
+    ${21, first} = pool_queue.remove(c, 21);
+    ${40, next} = pool_queue.remove(first, 40);
+    ${11, jobs} = pool_queue.remove(next, 11);
+    'none = pool_queue.remove(jobs, 40);
+    ${gone, live} = pool_queue.detach(jobs, "b");
+    check_turns(gone, [20, 22, 23]);
+    check_turns(live, [30, 10, 31, 12, 13]);
+    check_turns(jobs, [20, 30, 10, 22, 31, 12, 23, 13])
+}
+
+// The caller does not provide a timeout here. The callback's own
+// deadline must survive suspension, a shorter receive and CPU work.
+fn forever(n) { forever(n + 1) }
+fn bounded('busy) { forever(0) }
+fn bounded('infinite) { receive { 'unblock => 0; after 'infinity => 1 } }
+fn bounded('overlap) {
+    receive { 'unblock => 0; after 1000000 => 'first }
+    receive { 'unblock => 0; after 60000000000 => 1 }
+}
+fn bounded('short) {
+    receive { 'unblock => 0; after 1000000 => 42 }
+}
+fn bounded('again) { arm_deadline(10000000000) }
+fn bounded(n) { job(n) }
+
+fn execution_limits() {
+    ${'error, 'bad_pool} = pool.start(1, 0, fn job, 0);
+    ${'error, 'bad_pool} = pool.start(1, 0, fn job, 'infinity);
+    token = arm_deadline(5000000000);
+    'false = clear_deadline(mkref);
+    'true = clear_deadline(token);
+    'false = clear_deadline(token);
+    next = arm_deadline(5000000000);
+    'false = clear_deadline(token);
+    'true = clear_deadline(next);
+    ${'ok, p, w} = pool.start(1, 1, fn bounded, 100000000);
+    ${'ok, 42} = pool.call(p, 'short, 'infinity);
+    ${'error, ${'worker, 'fault, 'bad_state}} = pool.call(p, 'again, 'infinity);
+    expired = ${'error, ${'worker, 'fault, 'deadline_exceeded}};
+    expired = pool.call(p, 'overlap, 'infinity);
+    expired = pool.call(p, 'infinite, 'infinity);
+    expired = pool.call(p, 'busy, 'infinity);
+    ${'ok, 42} = pool.call(p, 41, 'infinity);
+    ${'ok, ${0, 0, _, 0, 4}} = pool.stats(p);
+    // Stop must still join a worker blocked in a plain receive.
+    ${a, _} = hold(p, 21);
+    'ok = pool.stop(p);
+    expired = answer(a, 21);
+    closed(p, w)
+}
+
+// A zero balance permits normal work. The next replacement, not the
+// last successful start, is what trips the limit.
+fn renewed(_, 0) { exit 'missing_renewal }
+fn renewed(p, n) {
+    match pool.restarts_left(p) {
+        ${'ok, 1} => 'ok;
+        ${'ok, 0} => receive { 'abort => exit 'abort; after 10000000 => renewed(p, n - 1) }
+    }
+}
+fn exhausted(p, w) {
+    receive { ${'down, w, p, 'exit, 'restart_limit} => 'ok }
+    receive { extra => exit ${'unexpected, extra}; after 0 => 'ok }
+}
+fn restart_limits() {
+    bad = ${'error, 'bad_pool};
+    bad = pool.start(1, 1, fn job, 'infinity, -1, 1);
+    bad = pool.start(1, 1, fn job, 'infinity, 1, 0);
+    bad = pool.start(1, 1, fn job, 0, 1, 1000000000);
+    ${'ok, p, w} = pool.start(1, 0, fn job, 'infinity, 1, 250000000);
+    ${'ok, 1} = pool.restarts_left(p);
+    fault = ${'error, ${'worker, 'fault, 'divide_by_zero}};
+    fault = pool.call(p, 'fault, 'infinity);
+    ${'ok, 0} = pool.restarts_left(p);
+    ${'ok, 42} = pool.call(p, 41, 'infinity);
+    renewed(p, 200);
+    fault = pool.call(p, 'fault, 'infinity);
+    ${'ok, ${0, 0, 0, 0, 2}} = pool.stats(p);
+    'ok = pool.stop(p);
+    closed(p, w);
+    ${'ok, q, watch} = pool.start(1, 1, fn job, 200000000, 0, 60000000000);
+    ${running, _} = hold(q, 1);
+    waiting = launch(q, 2, ${'mark, self, 2}, 'infinity);
+    status(q, 1, 1);
+    ${'error, ${'worker, 'fault, 'deadline_exceeded}} = answer(running, 1);
+    ${'error, 'restart_limit} = answer(waiting, 2);
+    exhausted(q, watch)
+}
+
+// Drive the manager's reservation protocol directly to pin the order of
+// three waiters. No held tickets are available for transfer at capacity.
+fn reserve_for_test(p, group, expected) {
+    ref = mkref;
+    p ! ${'reserve, self, ref, group, "reserve_wait"};
+    receive {
+        ${ref, expected} => ref;
+        ${ref, got} => exit ${'admission, group, got}
+    }
+}
+fn handoff(p, ref, request) {
+    p ! ${'redeem, self, ref};
+    receive { ${ref, 'pull, worker} => { worker ! ${ref, request}; worker } }
+}
+fn delivered(p, ref, n) {
+    handoff(p, ref, n);
+    receive { ${ref, ${'ok, value}} => { 'true = value == n + 1; 'ok } }
+}
+fn isolation() {
+    bad = ${'error, 'bad_pool};
+    bad = pool.start(1, 1, fn job, 'infinity, 1, 500000000, 0);
+    bad = pool.start(1, 1, fn job, 'infinity, 1, 500000000, 2);
+    bad = pool.start(1, 1, fn job, 'infinity, 1, 500000000, 'bad);
+    ${'ok, p, w} = pool.start(1, 2, fn job, 'infinity, 1, 500000000, 1);
+    a = reserve_for_test(p, "a", 'reserved);
+    worker = handoff(p, a, ${'hold, self, 31});
+    receive { ${'entered, 31, worker} => 'ok }
+    queued = reserve_for_test(p, "a", 'reserved);
+    p ! ${'redeem, self, queued};
+    other = reserve_for_test(p, "a", 'reserved);
+    p ! ${'redeem, self, other};
+    status(p, 1, 2);
+    waiting = reserve_for_test(p, "a", 'waiting);
+    b = reserve_for_test(p, "b", 'waiting);
+    c = reserve_for_test(p, "c", 'waiting);
+    worker ! 'fail;
+    receive { ${a, ${'error, ${'worker, 'exit, 'failed}}} => 'ok }
+    denied = ${'error, 'quarantined};
+    receive { ${waiting, denied} => 'ok }
+    receive { ${queued, denied} => 'ok }
+    receive { ${other, denied} => 'ok }
+    // Both grants must arrive before any further event in the manager.
+    receive { ${b, 'reserved} => 'ok }
+    receive { ${c, 'reserved} => 'ok }
+    reserve_for_test(p, "a", denied);
+    delivered(p, b, 41);
+    delivered(p, c, 42);
+    ${'ok, 0} = pool.restarts_left(p);
+    ${'ok, ${0, 0, 0}} = pool.usage(p);
+    ${'ok, 0} = pool.waiting(p);
+    after_window(p, w)
+}
+
+fn after_window(p, w) {
+    renewed(p, 200);
+    again = reserve_for_test(p, "a", 'reserved);
+    handoff(p, again, 'fault);
+    fault = ${'error, ${'worker, 'fault, 'divide_by_zero}};
+    receive { ${again, fault} => 'ok }
+    // A spent the only shared credit again. B's fault must still
+    // close the pool, even though it is B's first failure.
+    last = reserve_for_test(p, "b", 'reserved);
+    handoff(p, last, 'fault);
+    receive { ${last, fault} => 'ok }
+    exhausted(p, w)
+}

@@ -673,6 +673,12 @@ prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *detail, ch
 		else
 			space = 6; /* three words each for the ref and result tuple */
 		break;
+	case Oarmdeadline:
+		if(e->host == nil || e->host->armdeadline == nil)
+			why = "bad_process_context";
+		else
+			space = 3; /* reserve the token before changing timer state */
+		break;
 	case Omonitor:
 		if(e->host == nil || e->host->monitor == nil)
 			why = "bad_process_context";
@@ -1749,6 +1755,17 @@ run(NvExec *e, uvlong quantum, uvlong used)
 			hosterr[0] = 0;
 			if(e->host->makeref(e, &v, hosterr, sizeof hosterr) < 0) return fault(e, hosterr[0] ? hosterr : "system_limit");
 			regs[insn->a] = v; setpc(e, pc+1); break;
+		case Oarmdeadline:
+			if(e->host == nil || e->host->armdeadline == nil) return fault(e,"bad_process_context");
+			if(e->host->armdeadline(e, regs[insn->b], &v, hosterr, sizeof hosterr) < 0)
+				return fault(e,hosterr[0] ? hosterr : "bad_state");
+			regs[insn->a] = v; setpc(e,pc+1); break;
+		case Ocleardeadline:
+			if(e->host == nil || e->host->cleardeadline == nil) return fault(e,"bad_process_context");
+			found = e->host->cleardeadline(e, regs[insn->b], hosterr, sizeof hosterr);
+			if(found < 0) return fault(e,hosterr[0] ? hosterr : "bad_state");
+			if(boolatom(found != 0, &v) < 0) return fault(e,"bad_constant");
+			regs[insn->a] = v; setpc(e,pc+1); break;
 		case Odemonitor:
 			if(e->host == nil || e->host->demonitor == nil) return fault(e,"bad_process_context");
 			found = e->host->demonitor(e, regs[insn->b], hosterr, sizeof hosterr);

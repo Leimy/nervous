@@ -114,6 +114,7 @@ enum {
 	Oclosure, /* dst, function constant, first capture register, count */
 	Oapply, /* dst, function register, first argument register, count */
 	Otailapply, /* function register, first argument register, count */
+	Oarmdeadline, Ocleardeadline, /* a=destination, b=duration or private token */
 	Nopcode,
 };
 

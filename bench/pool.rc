@@ -1,0 +1,36 @@
+#!/bin/rc
+# From a scratch tree. The results directory must be fresh.
+rfork e
+if(! ~ $#* 1)exit usage
+out=$1
+mkdir $out || exit setup
+nervous_gcstress=0
+nervous_gcoffload=()
+rc bench/pool-build.rc >$out/build.log >[2=1] || exit build
+echo 'host trial lanes waves done busy high wall_ms break_bytes live gc trace_ok trace_busy ok_p99_ns busy_p99_ns' >$out/results
+fn run {
+    lanes=$1
+    waves=$2
+    tag=$3
+    stem=$out/$tag^-$lanes
+    alarm 90 ./nervous -s -p 4 -X pool.nvb main $lanes $waves 70000 0 >$stem.stock >[2]$stem.stats || exit stock
+    if(~ $tag long){
+        echo - >$stem.trace
+    }
+    if not {
+        alarm 90 ./pool-clock -s -p 4 -X pool.nvb main $lanes $waves 70000 1 >$stem.trace >[2]$stem.clock || exit trace
+    }
+    awk 'NF==3 && $2~/^[01]$/ {print $3,$2}' $stem.trace | sort -n >$stem.sorted
+    awk -f bench/pool.awk 'host='$sysname 'trial='$tag 'lanes='$lanes 'waves='$waves $stem.stats $stem.stock $stem.trace $stem.sorted >>$out/results || exit validate
+}
+for(t in 1 2 3 4 5){
+    order=(4 36 64)
+    if(~ $t 2 4)order=(64 36 4)
+    for(n in $order){
+        reps=192
+        if(~ $n 4)reps=1000
+        run $n $reps $t
+    }
+}
+run 64 1536 long
+cat $out/results

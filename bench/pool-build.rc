@@ -1,0 +1,13 @@
+#!/bin/rc
+# In a scratch checkout only. Leave the installed and stock binaries alone.
+rfork e
+mk nervous || exit build
+./nervous -L lib -c bench/pool.nv >pool.nvb || exit compile
+# Insert the helper immediately before the print functions.
+sed '/^\/\* D086: print/i\
+#include "../bench/pool-clock.inc"
+s/return printline\(.*s->io.out,.*\);/USED(err); USED(nerr); return poolclock(s, value);/' lib/sched.c >lib/pool-sched.c || exit edit
+grep -s 'return poolclock' lib/pool-sched.c || exit hook
+sed 's/^TARG=nervous$/TARG=pool-clock/
+s!lib/sched\.!lib/pool-sched.!g' mkfile >pool.mk || exit rules
+mk -f pool.mk pool-clock || exit clock

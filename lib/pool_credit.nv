@@ -1,0 +1,159 @@
+// Owned by the pool manager. Claims survive submission so an executing
+// job still counts toward its peer's share, but only holds can be lent.
+// Each claim has a unique offer Ref. The hold list is newest first.
+import maps;
+
+export fn new() { ${[], maps.new(), maps.new(), 0, []} }
+export fn held(${_, _, _, n, _}) { n }
+
+fn add(state, group, addr, ref) { add(state, group, addr, ref, monitor(addr)) }
+fn add(${list, owners, sizes, n, waiting}, group, addr, ref, watch) {
+    owner = maps.put(owners, ref, group);
+    count = maps.put(sizes, group, maps.get(sizes, group, 0) + 1);
+    ${[${addr, ref, watch, group} | list], owner, count, n + 1, waiting}
+}
+
+export fn finish(state, ref) {
+    ${list, owners, sizes, n, waiting} = state;
+    match maps.take(owners, ref) {
+        'none => state;
+        ${'ok, group, rest} => {
+            ${'ok, size} = maps.get(sizes, group);
+            counts = if size == 1 { maps.remove(sizes, group) }
+                     else { maps.put(sizes, group, size - 1) };
+            ${list, rest, counts, n, waiting}
+        }
+    }
+}
+
+// Ties favor the newest unused grant. A transfer must strictly reduce
+// the difference, so equally entitled callers cannot churn each other.
+fn donor([], _, _, best) { best }
+fn donor([${_, _, w, key} | rest], sizes, threshold, best) {
+    ${'ok, count} = maps.get(sizes, key);
+    if count > threshold { donor(rest, sizes, count, w) }
+    else { donor(rest, sizes, threshold, best) }
+}
+
+fn remove([], _) { 'none }
+fn remove([${addr, ref, w, _} | rest], w) { ${addr, ref, rest} }
+fn remove([item | rest], w) {
+    match remove(rest, w) {
+        'none => 'none;
+        ${addr, ref, tail} => ${addr, ref, [item | tail]}
+    }
+}
+
+// Waiting carries neither a payload nor a credit. One request per
+// policy group, with at most capacity groups, in arrival order.
+export fn waiting(${_, _, _, _, line}) { length_of(line, 0) }
+fn length_of([], n) { n }
+fn length_of([_ | rest], n) { length_of(rest, n + 1) }
+
+fn join([], 0, _, _, _) { 'busy }
+fn join([], _, group, addr, ref) { [${addr, ref, monitor(addr), group}] }
+fn join([${_, _, _, group} | _], _, group, _, _) { 'busy }
+fn join([head | rest], room, group, addr, ref) {
+    match join(rest, room - 1, group, addr, ref) {
+        'busy => 'busy;
+        tail => [head | tail]
+    }
+}
+
+export fn defer(${list, owners, sizes, n, line}, cap, group, addr, ref) {
+    match join(line, cap, group, addr, ref) {
+        'busy => 'busy;
+        tail => ${list, owners, sizes, n, tail}
+    }
+}
+
+// Quarantining a peer can free several places in one manager turn.
+// Reuse each monitor so a racing cancellation still retires the grant.
+export fn refill(${list, owners, sizes, n, [${addr, ref, w, group} | rest]}, room) when n < room {
+    next = add(${list, owners, sizes, n, rest}, group, addr, ref, w);
+    addr ! ${ref, 'reserved};
+    refill(next, room)
+}
+fn refill(state, _) { state }
+
+export fn group(${_, owners, _, _, _}, ref) { maps.get(owners, ref, 'local) }
+
+export fn expired(state, w) {
+    ${list, owners, sizes, n, waiting} = state;
+    match remove(list, w) {
+        'none => match remove(waiting, w) {
+            'none => state;
+            ${_, _, rest} => ${list, owners, sizes, n, rest}
+        };
+        ${_, ref, kept} => finish(${kept, owners, sizes, n - 1, waiting}, ref)
+    }
+}
+
+export fn reserve(state, group, addr, ref, full) {
+    ${list, owners, sizes, n, waiting} = state;
+    if not full { add(state, group, addr, ref) }
+    else {
+        minimum = maps.get(sizes, group, 0) + 1;
+        match donor(list, sizes, minimum, 'none) {
+            'none => 'busy;
+            w => {
+                ${old, token, kept} = remove(list, w);
+                demonitor(w);
+                old ! ${token, ${'error, 'stale}};
+                reduced = finish(${kept, owners, sizes, n - 1, waiting}, token);
+                add(reduced, group, addr, ref)
+            }
+        }
+    }
+}
+
+fn claim([], _, _) { 'none }
+fn claim([${addr, ref, w, _} | rest], addr, ref) { ${w, rest} }
+fn claim([item | rest], addr, ref) {
+    match claim(rest, addr, ref) {
+        'none => 'none;
+        ${w, tail} => ${w, [item | tail]}
+    }
+}
+
+// Redemption and replacement serialize in the same actor. After
+// redemption only completion, worker loss or queue removal frees it.
+export fn redeem(${list, owners, sizes, n, waiting}, addr, ref) {
+    match claim(list, addr, ref) {
+        'none => 'stale;
+        ${w, rest} => {
+            demonitor(w);
+            ${rest, owners, sizes, n - 1, waiting}
+        }
+    }
+}
+
+export fn close(${list, _, _, _, line}, why) { reject(line, why); reject(list, why) }
+fn reject([], _) { 'ok }
+fn reject([${addr, ref, _, _} | rest], why) {
+    addr ! ${ref, ${'error, why}};
+    reject(rest, why)
+}
+
+// Revoke unused grants and standby requests only. Assigned jobs keep
+// their claims until completion, even after their peer is quarantined.
+export fn revoke(${list, owners, sizes, n, line}, group) {
+    ${kept, refs} = filter_peer(list, group);
+    ${waiting, _} = filter_peer(line, group);
+    release_refs(${kept, owners, sizes, n, waiting}, refs)
+}
+fn filter_peer([], _) { ${[], []} }
+fn filter_peer([${addr, ref, w, group} | rest], group) {
+    demonitor(w);
+    addr ! ${ref, ${'error, 'quarantined}};
+    ${kept, refs} = filter_peer(rest, group);
+    ${kept, [ref | refs]}
+}
+fn filter_peer([head | rest], group) {
+    ${kept, refs} = filter_peer(rest, group);
+    ${[head | kept], refs}
+}
+fn release_refs(state, []) { state }
+fn release_refs(${list, owners, sizes, n, line}, [ref | rest]) {
+    release_refs(finish(${list, owners, sizes, n - 1, line}, ref), rest)
+}

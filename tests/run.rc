@@ -97,6 +97,7 @@ rc $testroot/process/iteration.rc $root $tmp/iteration || exit iteration
 rc $testroot/puzzles/run.rc $root $tmp/puzzles || exit puzzles
 alarm 60 rc $testroot/service/calls.rc $root $tmp/service-calls || exit service-calls
 alarm 60 rc $testroot/service/supervisor.rc $root $tmp/service-supervisor || exit service-supervisor
+alarm 60 rc $testroot/service/pool.rc $root $tmp/service-pool || exit service-pool
 rc $testroot/service/budget.rc $root $tmp/service-budget || exit service-budget
 rc $testroot/queue/run.rc $root $tmp/queue || exit build-queue
 rc $testroot/repl/run.rc $root $tmp/repl || exit repl

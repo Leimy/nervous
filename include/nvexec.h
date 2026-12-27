@@ -61,6 +61,8 @@ struct NvExecHost {
 	int (*eprint)(NvExec *, NvTerm, char *, int);
 	int (*monitor)(NvExec *, NvTerm, NvTerm *, char *, int);
 	int (*demonitor)(NvExec *, NvTerm, char *, int); /* 1 removed, 0 inactive, -1 fault */
+	int (*armdeadline)(NvExec *, NvTerm, NvTerm *, char *, int);
+	int (*cleardeadline)(NvExec *, NvTerm, char *, int);
 	int (*spawnmonitor)(NvExec *, char *, NvTerm, NvTerm *, char *, int);
 };
 

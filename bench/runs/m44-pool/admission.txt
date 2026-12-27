@@ -1,0 +1,8 @@
+admitcut receiver=0 backend=0 Broken=0
+admitretry receiver=0 backend=0 Broken=0
+'reservations_held
+'reservations_reclaimed
+'ready_admitretry
+'all_slots_reused
+'ok
+ok - zombie reserved 4 active and 32 waiting, TCP cut released all 36 on limb, reconnect ran one job

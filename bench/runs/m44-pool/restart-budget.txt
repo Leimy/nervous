@@ -1,0 +1,11 @@
+limb (arm64), 4 schedulers, 4 workers, 32 pending, 2 replacements per 60 s
+'two_replacements_four_active_two_queued
+'budget_exhausted_no_replay
+zombie amd64 faira
+'three_worker_errors
+faira receiver=0 backend=0 Broken=0
+zombie amd64 fairb
+'two_queued_restart_limit
+'three_active_finished
+fairb receiver=0 backend=0 Broken=0
+ok - two replacements, three A faults, two B rejections, three B completions, no replay

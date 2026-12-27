@@ -1,5 +1,7 @@
 # Benchmarks
 
+[Bounded worker pool](runs/m44-pool/README.md) measures completed jobs per second, rejection rate, allocation high-water and separate p99 latencies for work and overload replies on limb and zombie.
+
 Compare guarded callbacks on [limb](runs/m43-calls/README.md) and [zombie](runs/m43-calls/amd64-inline/README.md) with the [earlier AMD64 fallback](runs/m43-calls/amd64/README.md). All runs use the same M43 library program.
 
 [Collection and line callbacks](runs/m43-library/README.md) compare direct calls, folds, a map cursor and Warehouse input on limb with one scheduler.

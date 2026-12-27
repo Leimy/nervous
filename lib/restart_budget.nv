@@ -1,0 +1,71 @@
+// State is private to the actor monitoring the workers. Each replacement
+// consumes one credit until its own timer exits. Mailbox order decides
+// whether a timer renewal or another child death is observed first.
+export fn new(limit, period) { new(limit, period, 'infinity) }
+fn new(limit, period, threshold) { ${limit, period, threshold, []} }
+
+export fn left('infinity) { 'infinity }
+fn left(${free, _, _, _}) { free }
+
+fn alarm(parent, ns) {
+    w = monitor(parent);
+    receive {
+        ${'stop, parent} => 'ok;
+        ${'down, w, parent, _, _} => 'ok;
+        after ns => 'ok
+    }
+}
+
+export fn timer('infinity) { 'none }
+fn timer(ns) { spawn_monitor alarm(self, ns) }
+
+export fn cancel(${pid, w}) {
+    pid ! ${'stop, self};
+    receive { ${'down, w, pid, _, _} => 'ok }
+}
+fn cancel(_) { 'ok }
+
+// Charge a replacement once. Its timer also retains the responsible
+// peer until the credit returns, so aliases share one rolling count.
+export fn take(state) { take(state, 'local) }
+fn take('infinity, _) { 'infinity }
+fn take(${0, _, _, _}, _) { 'restart_limit }
+fn take(${free, period, threshold, timers}, group) {
+    entry = ${timer(period), group};
+    ${free - 1, period, threshold, [entry | timers]}
+}
+
+export fn quarantined('infinity, _) { 'false }
+fn quarantined(_, 'local) { 'false }
+fn quarantined(${_, _, 'infinity, _}, _) { 'false }
+fn quarantined(${_, _, threshold, timers}, group) {
+    reached(timers, group, threshold)
+}
+
+fn reached(_, _, 0) { 'true }
+fn reached([], _, _) { 'false }
+fn reached([${_, group} | rest], group, n) { reached(rest, group, n - 1) }
+fn reached([_ | rest], group, n) { reached(rest, group, n) }
+
+fn retire([], _) { 'none }
+fn retire([${token, _} | rest], token) { rest }
+fn retire([t | rest], token) {
+    match retire(rest, token) {
+        'none => 'none;
+        kept => [t | kept]
+    }
+}
+
+export fn renew('infinity, _, _) { 'none }
+fn renew(${free, period, threshold, timers}, pid, ref) {
+    match retire(timers, ${pid, ref}) {
+        'none => 'none;
+        kept => ${free + 1, period, threshold, kept}
+    }
+}
+
+export fn close('infinity) { 'ok }
+fn close(${_, _, _, timers}) { cancel_all(timers) }
+
+fn cancel_all([]) { 'ok }
+fn cancel_all([${t, _} | rest]) { cancel(t); cancel_all(rest) }

@@ -198,6 +198,21 @@ Tuple entry initializes X0 with the semantic argument tuple; all other X registe
 
 M16 permits `module.function` in function declarations and function constants. Each component uses the existing identifier grammar. Atom constants keep the original grammar. The artifact contains all imported code.
 
+## Execution deadlines
+
+`arm_deadline dst ns` reads an initialized duration register, reserves
+three heap words for a fresh Ref and writes it to dst. The host arms
+the cutoff only after allocating the Ref. `clear_deadline dst key` reads
+an initialized Ref register and writes a boolean. Each instruction costs
+one reduction, requires a scheduler host and is forbidden in guards.
+The verifier checks both operands. The opcode numbers are appended.
+Rebuild the compiler and executor together before using new images.
+
+Scheduler expiry runs after a pending collection has joined and before
+entering bytecode or native code. It consumes no instruction and cannot
+be redirected to a guard failure branch. See [D109](decisions.md#d109---actor-execution-deadlines)
+and [execution deadlines](semantics.md#execution-deadlines).
+
 ## Counted integer loops
 
 During verification the runtime recognizes a continuing arm guarded by an integer upper bound and ending in direct self-recursion. The current engine handles unit-increment loops that accumulate the index or the index squared modulo an invariant divisor. The descriptor records verified register roles and the loop header. Only scratch registers discarded by the backedge can serve as temporaries.

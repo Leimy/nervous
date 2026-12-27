@@ -4,6 +4,18 @@ The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M35 covers the 
 
 ## Last acceptance
 
+- **M44 per-client isolation.** [Set a threshold](docs/pool.md#per-client-failure-isolation) with the seventh argument to `pool.start`. All 571 ordinary checks on limb and the [LAN regression](milestones/44-bounded-services.md#per-client-failure-isolation) passed. After three faults A was quarantined across both gateways. B's queued jobs finished, with two of five pool credits left.
+
+- **M44 restart budgets.** [Bound replacements](docs/pool.md#restart-budgets) with `pool.start(width, pending, f, ns, maximum, period)`. All 570 ordinary checks on limb and the [LAN regression](milestones/44-bounded-services.md#restart-budgets) passed. After A's third crash B's queued work was rejected and its running jobs completed.
+
+- **M44 worker deadlines.** [Limit a callback](docs/pool.md#worker-deadlines) with `pool.start(width, pending, f, ns)`. Rebuild the runtime and saved bytecode together. [The two-peer test](milestones/44-bounded-services.md#stuck-workers) expired all four workers on limb and completed the waiting zombie request without replay.
+
+- **M44 submitted work.** [Wait for a reservation and dispatch by peer](docs/pool.md#scheduling-submitted-jobs). A submitted 36 jobs on limb. B ran on the first available turn after submission. All four workers were serving A again with 30 jobs still queued. [Repeat the LAN test](milestones/44-bounded-services.md#submitted-work).
+
+- **M44 distributed admission.** [Reserve before sending a job](docs/pool.md#distributed-admission). Zombie filled all 36 places on limb. Hanging up SSH released every ticket before lease expiry. Two independent zombie peers then shared all 36 places, the second completed a job, and the first reclaimed all 36. Use the same [local peer label](docs/pool.md#sharing-reservations-between-peers) for aliases. [Run the focused LAN regression](milestones/44-bounded-services.md#distributed-admission).
+
+- **M44 bounded workers.** [Start a local pool](docs/pool.md) with four workers and 32 pending tickets. The ordinary suites and focused GC stress checks passed on limb and zombie. [Compare throughput, memory and p99](bench/runs/m44-pool/README.md).
+
 - **M43 native callbacks on zombie.** Both ARM64 and AMD64 now [inline eligible callbacks](tools/jit/README.md#guarded-callbacks) within a single compiled loop. Both full suites passed on each host. [AMD64 results](bench/runs/m43-calls/amd64-inline/README.md) put the named and capturing folds at 64 and 67 ms, versus 55 ms for the handwritten loop. Use `nervous_loopjit=1 ./nervous-jit -p 1` and set `nervous_callbackjit=0` for the control.
 
 - **M43 on zombie.** The collection and callback changes passed both full suites (555 checks each) and all 132 JIT checks on 9front/amd64. [Fallback measurements](bench/runs/m43-calls/amd64/README.md) compare register entry with the previous interpreter and JIT using identical saved bytecode. The named and capturing folds took 43% and 42% less time in the interpreter. This run predates AMD64 inlining.

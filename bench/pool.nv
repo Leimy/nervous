@@ -1,0 +1,62 @@
+// Synchronized waves. Each client has one outstanding request at a time.
+// Only the measurement binary maps print markers to in-memory timestamps.
+import pool;
+
+fn sum(i, n, acc) {
+    if i > n { acc }
+    else { sum(i + 1, n, acc + (i * i) % 7) }
+}
+fn job(n) { sum(1, n, 0) }
+
+fn client(parent, p, id, n, trace) {
+    receive {
+        'stop => 'ok;
+        base => {
+            index = (base + id) * 3;
+            if trace == 1 { print(index) }
+            result = pool.call(p, n, 'infinity);
+            match result {
+                ${'ok, value} when value == n * 2 => {
+                    if trace == 1 { print(index + 1) }
+                    parent ! 1
+                }
+                ${'error, 'busy} => {
+                    if trace == 1 { print(index + 2) }
+                    parent ! 0
+                }
+                other => exit ${'unexpected, other}
+            }
+            client(parent, p, id, n, trace)
+        }
+    }
+}
+fn clients(0, _, _, _, acc) { acc }
+fn clients(k, p, n, trace, acc) {
+    pid = spawn client(self, p, k, n, trace);
+    clients(k - 1, p, n, trace, [pid | acc])
+}
+fn signal([], _) { 'ok }
+fn signal([pid | rest], cmd) { pid ! cmd; signal(rest, cmd) }
+fn collect(0, done) { done }
+fn collect(k, done) {
+    receive { ok => collect(k - 1, done + ok) }
+}
+fn waves(_, _, 0, _, done) { done }
+fn waves(peers, lanes, left, base, done) {
+    signal(peers, base);
+    total = collect(lanes, done);
+    waves(peers, lanes, left - 1, base + lanes, total)
+}
+
+fn main(lanes, count, n, trace) when lanes >= 1 and count > 0 and n >= 0 and n % 7 == 0 {
+    ${'ok, p, w} = pool.start(4, 32, fn job);
+    peers = clients(lanes, p, n, trace, []);
+    done = waves(peers, lanes, count, 0, 0);
+    signal(peers, 'stop);
+    busy = lanes * count - done;
+    ${'ok, ${0, 0, high, busy, 0}} = pool.stats(p);
+    'ok = pool.stop(p);
+    receive { ${'down, w, p, 'normal, _} => 'ok }
+    if trace == 1 { print(0) }
+    ${'summary, done, busy, high}
+}

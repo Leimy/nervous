@@ -1,5 +1,11 @@
 # Tests
 
+The [M44 pool driver](service/pool.rc) runs a four-worker example and checks saturation, FIFO order, timeouts before and after handoff, worker replacement, restart credit renewal, zero budget, owner exit and shutdown. [Run the focused checks](../milestones/44-bounded-services.md#validation)
+
+The [stream fixture](io/pool-stream.nv) tests expiry, disconnect and protection of running and queued jobs through a pipe. The [LAN regression](../milestones/44-bounded-services.md#distributed-admission) also hangs up SSH with 36 live reservations and runs two zombie peers against one limb pool. The first fills it, the second gets half and completes work, and the first refills it. The [submitted-work test](../milestones/44-bounded-services.md#submitted-work) fills all four workers and 32 waiting places with A jobs, checks that B gets the next turn after submitting, and verifies all 36 A replies. The [stuck-worker check](../milestones/44-bounded-services.md#stuck-workers) then blocks four workers, verifies B can finish and rules out replay of A’s jobs. The [restart check](../milestones/44-bounded-services.md#restart-budgets) makes A crash three workers. B gets two explicit queue rejections and three successful results from running jobs.
+
+The [isolation check](../milestones/44-bounded-services.md#per-client-failure-isolation) repeats the faults with a per-client threshold. A loses its queued job and both of its gateways refuse new reservations. B finishes both queued jobs and a new request on the replacement while its original three workers stay busy. Local checks cover waiting grants, automatic readmission and the shared restart limit.
+
 The [M43 collections driver](process/collections.rc) runs from `tests/run.rc`.
 It checks ordered map updates and deletion, sets, sorting, exact mixed keys,
 actor copies and traversal limits from [the same fixture](process/collections.nv).

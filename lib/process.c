@@ -293,6 +293,16 @@ timerrm(NvRuntime *r, NvProcess *p)
 	p->timerindex = NvNoslot;
 }
 
+/* A blocked actor has one timer even when a callback deadline
+ * and a receive timeout overlap. Neither consumes the other. */
+static uvlong
+timerwhen(NvProcess *p)
+{
+	if(p->cutoff != 0 && (!p->hasdeadline || p->cutoff < p->deadline))
+		return p->cutoff;
+	return p->deadline;
+}
+
 /* Capacity reserved by caller; also updates an existing waiting deadline. */
 static void
 timerset(NvRuntime *r, NvProcess *p, ulong slot)
@@ -305,7 +315,7 @@ timerset(NvRuntime *r, NvProcess *p, ulong slot)
 	i = p->timerindex;
 	if(i == NvNoslot)
 		i = q->ntimer++;
-	d.when = p->deadline;
+	d.when = timerwhen(p);
 	d.slot = slot;
 	d.generation = p->generation;
 	timerput(r, q, i, d);
@@ -348,8 +358,8 @@ nvprocfiredeadlines(NvRuntime *r, int owner, uvlong now)
 			return -1;
 		p = nvprocat(r, d.slot);
 		if(p->owner != owner || p->generation != d.generation ||
-		   p->state != Prwaiting || !p->hasdeadline || p->pendingwake ||
-		   p->timerindex != 0 || p->deadline != d.when)
+		   p->state != Prwaiting || (!p->hasdeadline && p->cutoff == 0) || p->pendingwake ||
+		   p->timerindex != 0 || timerwhen(p) != d.when)
 			return -1;
 		if(nvprocwakefrom(r, owner, d.slot) < 0)
 			return -1;
@@ -602,6 +612,7 @@ nvprocspawnon(NvRuntime *r, int owner, NvTerm *pid, char *err, int nerr)
 		p->oncpu = 0;
 		p->pendingwake = 0;
 	}
+	p->cutoff = p->cutoffkey = 0;
 	p->timerindex = NvNoslot;
 	r->freehint = slot+1;
 	p->generation++;
@@ -654,10 +665,10 @@ nvprocwait(NvRuntime *r, NvTerm pid, char *err, int nerr)
 	p = lookup(r, pid);
 	if(p == nil){ snprint(err, nerr, "bad_pid"); return -1; }
 	if(p->state != Prrunning){ snprint(err, nerr, "bad_state"); return -1; }
-	if(p->hasdeadline && timerreserve(r, p, err, nerr) < 0)
+	if((p->hasdeadline || p->cutoff != 0) && timerreserve(r, p, err, nerr) < 0)
 		return -1;
 	p->state = Prwaiting;
-	if(p->hasdeadline)
+	if(p->hasdeadline || p->cutoff != 0)
 		timerset(r, p, nvpidslot(pid));
 	return 0;
 }
@@ -700,6 +711,7 @@ nvprocexitreason(NvRuntime *r, NvTerm pid, int state, NvTerm detail)
 	p->deadline = 0;
 	p->oncpu = 0;
 	p->pendingwake = 0;
+	p->cutoff = p->cutoffkey = 0;
 	p->state = Prexited;
 	if(nvpidslot(pid) < r->freehint)
 		r->freehint = nvpidslot(pid);
@@ -1135,9 +1147,10 @@ nvprocrecvwait(NvRuntime *r, NvTerm pid, char *err, int nerr)
 		p->scanning = 0;
 		return 0;
 	}
+	if(nvprocwait(r, pid, err, nerr) < 0)
+		return -1;
 	p->scanprev = nil;
 	p->scanning = 0;
-	p->state = Prwaiting;
 	return 0;
 }
 
@@ -1163,7 +1176,14 @@ nvprocarmdeadline(NvRuntime *r, NvTerm pid, NvTerm duration, uvlong now, char *e
 			snprint(err,nerr,"bad_timeout");
 			return -1;
 		}
-		timerclear(r, p);
+		/* A waiting process with an execution cutoff already owns an
+		 * index. Rearm in place if its receive timeout was earlier. */
+		if(p->state == Prwaiting && !p->pendingwake && p->cutoff != 0){
+			p->hasdeadline = 0;
+			p->deadline = 0;
+			timerset(r, p, nvpidslot(pid));
+		}else
+			timerclear(r, p);
 		return 0;
 	}
 	if(nvtermkind(duration) != Vint){
@@ -1211,7 +1231,8 @@ nvprocrecvwaitdeadline(NvRuntime *r, NvTerm pid, uvlong now, char *err, int nerr
 		p->scanning = 0;
 		return 0;
 	}
-	if(p->hasdeadline && now < p->deadline && timerreserve(r, p, err, nerr) < 0)
+	if((p->hasdeadline ? now < p->deadline : p->cutoff != 0) &&
+	   timerreserve(r, p, err, nerr) < 0)
 		return -1;
 	p->scanprev = nil;
 	p->scanning = 0;
@@ -1220,7 +1241,7 @@ nvprocrecvwaitdeadline(NvRuntime *r, NvTerm pid, uvlong now, char *err, int nerr
 		return 1;
 	}
 	p->state = Prwaiting;
-	if(p->hasdeadline)
+	if(p->hasdeadline || p->cutoff != 0)
 		timerset(r, p, nvpidslot(pid));
 	return 0;
 }
@@ -1257,7 +1278,8 @@ nvprocreceive(NvRuntime *r, NvHeap *h, NvTerm pid, NvPatClause *clause, int ncla
 			*which = selected;
 		return 1;
 	}
-	p->state = Prwaiting;
+	if(nvprocwait(r, pid, err, nerr) < 0)
+		return -1;
 	if(which != nil)
 		*which = -1;
 	return 0;

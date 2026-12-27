@@ -1,5 +1,7 @@
 # Examples
 
+[Bounded workers](pool.nv) run a square callback. `./nervous -L lib -p 4 -r examples/pool.nv main` prints 144. [Queue limits, timeouts and failures](../docs/pool.md)
+
 Load `examples/repl_counter.nv` at the prompt to exchange messages with a stateful counter. [M30 transcript and semantics](../milestones/30-repl.md)
 
 M28 demonstrates local one-for-one supervision with a remote observer. [Experiment and regression](../milestones/28-local-supervision.md)

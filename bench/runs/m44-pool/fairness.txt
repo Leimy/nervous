@@ -1,0 +1,7 @@
+'one_peer_all_36
+'second_peer_finished
+'one_peer_all_36_again
+'ok
+faira receiver=0 backend=0 Broken=0
+fairb receiver=0 backend=0 Broken=0
+ok - A held all 36, B took 18 and returned 42, A refilled all 36

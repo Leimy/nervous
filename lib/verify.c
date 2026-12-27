@@ -168,8 +168,10 @@ verifyinsn(NvModule *m, NvFunc *f, int pc, NvInsn *i, char *err, int nerr)
 	case Oexit:
 		if(!regok(f,i->a)) return bad(err,nerr,f,pc,"bad exit register");
 		break;
-	case Odemonitor: case Omonitor:
-		if(!regok(f,i->a) || !regok(f,i->b)) return bad(err,nerr,f,pc,i->op==Odemonitor?"bad demonitor register":"bad monitor register");
+	case Oarmdeadline: case Ocleardeadline: case Odemonitor: case Omonitor:
+		if(!regok(f,i->a) || !regok(f,i->b))
+			return bad(err,nerr,f,pc,i->op == Odemonitor ? "bad demonitor register" :
+				i->op == Omonitor ? "bad monitor register" : "bad execution deadline register");
 		break;
 	case Oprint: case Oeprint:
 		if(!regok(f,i->a) || !regok(f,i->b))
@@ -427,7 +429,7 @@ checkreads(NvFunc *f, int pc, NvInsn *i, ulong *s, char *err, int nerr)
 		if(readreg(f, pc, s, i->a, err, nerr) < 0)
 			return -1;
 		return readreg(f, pc, s, i->b, err, nerr);
-	case Odemonitor: case Omonitor: case Olistget: case Ogetelem: case Oistype:
+	case Oarmdeadline: case Ocleardeadline: case Odemonitor: case Omonitor: case Olistget: case Ogetelem: case Oistype:
 		return readreg(f, pc, s, i->b, err, nerr);
 	case Otermcmp: case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
@@ -472,7 +474,7 @@ transfer(NvInsn *i, ulong *s)
 	case Oloadk: case Ofloatbits: case Obitsfloat: case Omove: case Otuple: case Oclosure: case Oapply: case Ocall: case Ocallregs: case Olistget: case Ogetelem:
 	case Otermcmp: case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
-	case Odemonitor: case Omonitor: case Oself: case Omakeref: case Osend: case Ospawn: case Ospawnmonitor: case Oprint: case Oeprint:
+	case Oarmdeadline: case Ocleardeadline: case Odemonitor: case Omonitor: case Oself: case Omakeref: case Osend: case Ospawn: case Ospawnmonitor: case Oprint: case Oeprint:
 	case Oistype: case Obinjoin:
 	case Olistnil: case Obinalloc: case Obinappint: case Obinappbin: case Obinappend:
 	case Obinbyteat: case Obinintget: case Obinbinget: case Obinremget:

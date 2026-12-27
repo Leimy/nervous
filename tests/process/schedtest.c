@@ -287,6 +287,62 @@ tcwait(void *aux, uvlong deadline)
 		tc->now = deadline;
 }
 
+/* D109. An execution cutoff and a receive timeout share one heap
+ * entry. Moving or removing the latter cannot extend the former. */
+static void
+workerdeadline(NvLimits *limits, NvTerm arg)
+{
+	static NvModule m;
+	static NvFunc f[14];
+	static NvInsn code[76];
+	static NvConst k[11];
+	NvScheduler s;
+	NvProcess *p;
+	NvClock clock;
+	Testclock tc;
+	NvTerm pid, next;
+	uvlong when;
+	char err[128];
+
+	makemodule(&m, f, code, k);
+	/* Use the timed receiver's scan but arm an execution deadline
+	 * and block on a plain receive. Operand r3 starts at 5 ns. */
+	code[21].op = Oarmdeadline;
+	code[21].b = 3;
+	code[29].op = Orecvwait;
+	f[7].ninsn = 10;
+	tc.now = 1000;
+	clock.aux = &tc;
+	clock.now = tcnow;
+	clock.wait = tcwait;
+	check(nvschedinit(&s, &m, limits, 70, 1000, err, sizeof err) == 0, err);
+	nvschedsetclock(&s, &clock);
+	check(nvschedspawnroot(&s, "timedreceiver", arg, &pid, err, sizeof err) == 0, err);
+	check(nvschedstep(&s, err, sizeof err) == NvSchedProgress, err);
+	p = nvprocat(&s.runtime, nvpidslot(pid));
+	check(p->state == Prwaiting && !p->hasdeadline && p->cutoff == 1005 &&
+		p->cutoffkey != 0 && p->timerindex == 0, "execution deadline indexes plain receive");
+	check(nvprocarmdeadline(&s.runtime, pid, nvint(nil, 2), tc.now, err, sizeof err) == 0 &&
+		nvprocnextdeadline(&s.runtime, 0, &when) && when == 1002, "earlier receive timer wins");
+	check(nvprocarmdeadline(&s.runtime, pid, nvint(nil, 9), tc.now, err, sizeof err) == 0 &&
+		nvprocnextdeadline(&s.runtime, 0, &when) && when == 1005, "execution cutoff wins");
+	check(nvprocarmdeadline(&s.runtime, pid, nvatom("infinity"), tc.now, err, sizeof err) == 0 &&
+		nvprocnextdeadline(&s.runtime, 0, &when) && when == 1005 && !p->hasdeadline &&
+		s.runtime.runq[0]->ntimer == 1, "infinity retains only the worker cutoff");
+	tc.now = 1004;
+	check(nvprocfiredeadlines(&s.runtime, 0, tc.now) == 0, "never expire early");
+	tc.now = 1005;
+	check(nvschedstep(&s, err, sizeof err) == NvSchedProgress && s.faulted == 1 &&
+		s.rootfaultreason == nvatom("deadline_exceeded") && s.runtime.runq[0]->ntimer == 0,
+		"execution deadline faults at equality without resuming callback");
+	check(nvschedspawn(&s, "done", arg, &next, err, sizeof err) == 0 &&
+		nvpidslot(next) == nvpidslot(pid) && pid != next && p->cutoff == 0 && p->cutoffkey == 0,
+		"replacement inherits no cutoff");
+	check(nvschedstep(&s, err, sizeof err) == NvSchedProgress && s.completed == 1, "fresh slot runs");
+	nvschedfree(&s);
+	print("ok - worker cutoff shares a timer, survives receive rearm and retires before slot reuse\n");
+}
+
 /* With a one-instruction quantum, the waker's second dispatch is just
  * Osend. Keep the timer armed with a fixed clock until real delivery. */
 static void
@@ -1179,6 +1235,7 @@ main(void)
 	nvschedfree(&sched);
 	print("ok - a runtime duration outside the accepted domain faults bad_timeout\n");
 
+	workerdeadline(&limits, arg);
 	localtimedsend(&module, &limits, arg);
 	deadlineunderload(&module, &limits, arg);
 	multideadlines(&module, &limits, arg);

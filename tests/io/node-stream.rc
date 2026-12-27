@@ -24,6 +24,44 @@ fn exchange {
         grep -s '^''ok$' $work/client || exit client
 }
 echo >$work/success
+# Remote admission shares the local pool. A private pipe stands in for
+# SSH in this check. The LAN driver also forces an actual TCP hangup.
+pool=$root/tests/io/pool-stream.nv
+$bin -L $root/lib -c $pool >$work/pool.nvb || exit pool-compile
+exchange local_owner local_peer -L $root/lib -r $pool || exit admission-source
+exchange local_owner local_peer -p 4 -X $work/pool.nvb || exit admission-saved
+grep -s reservations_held client && grep -s reservations_reclaimed client || exit admission
+echo ok - leased pool tickets expired and disconnected reservations reclaimed
+exchange fair_owner fair_peer -L $root/lib -r $pool || exit fairness-source
+exchange fair_owner fair_peer -p 4 -X $work/pool.nvb || exit fairness-saved
+echo ok - reservation sharing protects running and queued work
+exchange standby_owner standby_peer -L $root/lib -r $pool || exit standby-source
+exchange standby_owner standby_peer -p 4 -X $work/pool.nvb || exit standby-saved
+echo ok - bounded standby requests released on timeout, expiry and disconnect
+exchange flood_owner flood_peer -L $root/lib -r $pool || exit flood-source
+exchange flood_owner flood_peer -p 4 -X $work/pool.nvb || exit flood-saved
+grep -s neighbor_first_then_four_active_30_queued client &&
+    grep -s all_36_jobs_returned server && grep -s neighbor_got_43 server || exit flood
+echo ok - fair dispatch between peers with four active and 32 queued jobs
+exchange stuck_owner stuck_peer -L $root/lib -r $pool || exit deadline-source
+exchange stuck_owner stuck_peer -p 4 -X $work/pool.nvb || exit deadline-saved
+grep -s four_blocked_neighbor_queued client &&
+    grep -s four_faults_four_fresh_workers_no_replay client &&
+    grep -s four_deadlines_spent_tickets server && grep -s progress_44 server || exit deadline
+echo ok - four stuck workers expired, queued peer completed, full capacity restored without replay
+exchange budget_owner budget_peer -L $root/lib -r $pool || exit budget-source
+exchange budget_owner budget_peer -p 4 -X $work/pool.nvb || exit budget-saved
+grep -s two_replacements_four_active_two_queued client &&
+    grep -s budget_exhausted_no_replay client && grep -s three_worker_errors server &&
+    grep -s two_queued_restart_limit server && grep -s three_active_finished server || exit budget
+echo ok - restart budget exhausted, queued jobs rejected, running jobs drained without replay
+exchange isolation_owner isolation_peer -L $root/lib -r $pool || exit isolation-source
+exchange isolation_owner isolation_peer -p 4 -X $work/pool.nvb || exit isolation-saved
+grep -s four_active_three_queued_one_held client && grep -s three_failures_two_pool_credits_left client &&
+    grep -s three_faults_queued_rejected_hold_revoked_both_routes_quarantined server &&
+    grep -s two_queued_and_one_fresh_completed server &&
+    grep -s isolated_no_replay_normal_stop client || exit isolation
+echo ok - peer quarantined across gateways, healthy queue drained, shared budget charged
 exchange client server -L $root/lib -r $src || exit source
 exchange client server -X $work/stream.nvb || exit bytecode
 exchange client server -p 4 -X $work/stream.nvb || exit concurrent

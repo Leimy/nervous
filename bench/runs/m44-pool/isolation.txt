@@ -1,0 +1,11 @@
+limb (arm64), 4 schedulers, 4 workers, 32 pending, pool 5 replacements per 60 s, peer threshold 3
+'four_active_three_queued_one_held
+'three_failures_two_pool_credits_left
+'isolated_no_replay_normal_stop
+zombie amd64 faira
+'three_faults_queued_rejected_hold_revoked_both_routes_quarantined
+faira receiver=0 backend=0 Broken=0
+zombie amd64 fairb
+'two_queued_and_one_fresh_completed
+fairb receiver=0 backend=0 Broken=0
+ok - A quarantined across gateways, B completed its queue and new work, 2 of 5 pool credits left

@@ -1,0 +1,415 @@
+// Bounded local service. Only a ticket crosses the admission mailbox.
+// The disposable offer holds the payload until a worker asks for it.
+import pool_queue;
+import pool_credit;
+import restart_budget;
+import rpc;
+import server;
+
+// Existing callers opt out of the replacement limit.
+export fn start(width, limit, f) { launch(width, limit, f, 'infinity) }
+fn start(width, limit, f, ns) { timed(width, limit, f, ns, 'infinity) }
+
+fn start(width, limit, f, ns, maximum, period) {
+    bounded(width, limit, f, ns, maximum, period, 'infinity)
+}
+fn start(width, limit, f, ns, maximum, period, threshold) {
+    if is_int(threshold) and threshold > 0 and is_int(maximum) and threshold <= maximum {
+        bounded(width, limit, f, ns, maximum, period, threshold)
+    } else { ${'error, 'bad_pool} }
+}
+
+fn bounded(width, limit, f, ns, maximum, period, threshold) {
+    if is_int(maximum) and maximum >= 0 and is_int(period) and period > 0 and rpc.duration(period) {
+        budget = restart_budget.new(maximum, period, threshold);
+        if ns == 'infinity { launch(width, limit, f, budget) }
+        else { timed(width, limit, f, ns, budget) }
+    } else { ${'error, 'bad_pool} }
+}
+
+fn launch(width, limit, f, budget) when is_int(width) and width > 0 and is_int(limit) and limit >= 0 and is_function(f) {
+    server.await_ready(spawn_monitor init(self, width, limit, f, budget))
+}
+fn launch(_, _, _, _) { ${'error, 'bad_pool} }
+
+// Only a successful callback can clear the worker's private token.
+fn timed(width, limit, f, ns, budget) when is_function(f) and is_int(ns) and ns > 0 {
+    if rpc.duration(ns) {
+        launch(width, limit, fn(job) {
+            key = arm_deadline(ns);
+            answer = f.(job);
+            'true = clear_deadline(key);
+            answer
+        }, budget)
+    } else { ${'error, 'bad_pool} }
+}
+fn timed(_, _, _, _, _) { ${'error, 'bad_pool} }
+
+export fn restarts_left(pid) { rpc.request(pid, 'call, 'restarts_left) }
+
+export fn stats(pid) { rpc.request(pid, 'call, 'stats) }
+
+export fn waiting(pid) { rpc.request(pid, 'call, 'waiting) }
+
+export fn usage(pid) { rpc.request(pid, 'call, 'usage) }
+
+export fn stop(pid) when not is_pid(pid) { ${'error, 'bad_pid} }
+fn stop(pid) {
+    if pid == self { ${'error, 'calling_self} }
+    else { shutdown(pid) }
+}
+fn shutdown(pid) {
+    watch = monitor(pid);
+    pid ! 'shutdown;
+    receive {
+        ${'down, watch, pid, 'normal, _} => 'ok;
+        ${'down, watch, pid, kind, detail} => ${'error, ${'down, kind, detail}}
+    }
+}
+
+// One receive covers admission, queue time and execution. On timeout
+// retire the offer before returning. An already delivered job may finish.
+export fn call(pid, job, ns) {
+    if not is_pid(pid) { ${'error, 'bad_pid} }
+    else if pid == self { ${'error, 'calling_self} }
+    else if not rpc.duration(ns) { ${'error, 'bad_timeout} }
+    else if ns == 0 { ${'error, 'timeout} }
+    else {
+        key = mkref;
+        ${offer, watch} = spawn_monitor submit(self, key, pid, job);
+        receive {
+            ${key, result} => {
+                receive { ${'down, watch, offer, _, _} => result }
+            }
+            ${'down, watch, offer, kind, detail} => ${'error, ${'waiter, kind, detail}};
+            after ns => {
+                offer ! ${'cancel, key};
+                receive { ${'down, watch, offer, _, _} => 'ok }
+                receive { ${key, _} => 'ok; after 0 => 'ok }
+                ${'error, 'timeout}
+            }
+        }
+    }
+}
+
+fn submit(parent, key, pid, job) {
+    caller = monitor(parent);
+    poolwatch = monitor(pid);
+    ref = mkref;
+    pid ! ${'offer, self, ref};
+    wait(parent, caller, key, pid, poolwatch, ref, job)
+}
+
+fn wait(parent, caller, key, pid, poolwatch, ref, job) {
+    receive {
+        ${'cancel, key} => 'ok;
+        ${'down, caller, parent, _, _} => 'ok;
+        ${'down, poolwatch, pid, kind, detail} => parent ! ${key, ${'error, ${'down, kind, detail}}};
+        ${ref, 'pull, worker} => {
+            worker ! ${ref, job};
+            wait(parent, caller, key, pid, poolwatch, ref, 'sent)
+        }
+        ${ref, outcome} => parent ! ${key, outcome}
+    }
+}
+
+fn worker(pool, f) { work(pool, monitor(pool), f) }
+fn work(pool, owner, f) {
+    receive {
+        ${'down, owner, pool, _, _} => 'ok;
+        ${'stop, pool} => 'ok;
+        ${'run, pool, addr, ref} => {
+            w = monitor(addr);
+            addr ! ${ref, 'pull, self};
+            receive {
+                ${'down, owner, pool, _, _} => 'ok;
+                ${'down, w, addr, _, _} => {
+                    pool ! ${'done, self, ref, ${'error, 'cancelled}};
+                    work(pool, owner, f)
+                }
+                ${ref, job} => {
+                    unwatch(w, addr);
+                    answer = f.(job);
+                    pool ! ${'done, self, ref, ${'ok, answer}};
+                    work(pool, owner, f)
+                }
+            }
+        }
+    }
+}
+
+fn unwatch(w, pid) {
+    if demonitor(w) == 'false {
+        receive { ${'down, w, pid, _, _} => 'ok }
+    } else { 'ok }
+}
+
+fn slot(f) {
+    ${pid, w} = spawn_monitor worker(self, f);
+    ${pid, w, 'idle}
+}
+fn slots(0, _, acc) { acc }
+fn slots(n, f, acc) { slots(n - 1, f, [slot(f) | acc]) }
+fn init(parent, width, limit, f, budget) {
+    cfg = ${parent, monitor(parent), f, width, limit, budget};
+    workers = slots(width, f, []);
+    server.ready(parent);
+    loop(cfg, workers, pool_queue.new(), 0, 0, 0, 0, 0, pool_credit.new())
+}
+
+// An assignment stays charged until the worker replies or its monitor
+// fires. Timeouts never grant a second client the same running slot.
+fn assign([], _, _) { 'full }
+fn assign([${pid, w, 'idle} | rest], addr, ref) {
+    pid ! ${'run, self, addr, ref};
+    [${pid, w, ${addr, ref}} | rest]
+}
+fn assign([x | rest], addr, ref) {
+    match assign(rest, addr, ref) {
+        'full => 'full;
+        kept => [x | kept]
+    }
+}
+fn take([], _) { 'none }
+fn take([${pid, w, task} | rest], pid) { ${w, task, rest} }
+fn take([x | rest], pid) {
+    match take(rest, pid) {
+        'none => 'none;
+        ${w, task, kept} => ${w, task, [x | kept]}
+    }
+}
+
+fn released(cfg, workers, q, active, n, peak, busy, failed, credits) {
+    match pool_queue.pop(q) {
+        'empty => loop(cfg, workers, q, active - 1, n, peak, busy, failed, credits);
+        ${'ok, ${addr, ref, w}, rest} => {
+            unwatch(w, addr);
+            loop(cfg, assign(workers, addr, ref), rest, active, n - 1, peak, busy, failed, credits)
+        }
+    }
+}
+
+// Only submitted work occupies a worker. Held capacity still counts
+// against the same hard limit and the original slot accounting.
+fn dispatch(cfg, workers, q, active, n, peak, busy, failed, credits, addr, ref) {
+    group = pool_credit.group(credits, ref);
+    match assign(workers, addr, ref) {
+        'full => {
+            next = pool_queue.push(q, group, ${addr, ref, monitor(addr)});
+            loop(cfg, workers, next, active, n + 1, peak, busy, failed, credits)
+        }
+        next => loop(cfg, next, pool_queue.assigned(group), active + 1, n, peak, busy, failed, credits)
+    }
+}
+
+fn loop(cfg, workers, q, active, n, peak, busy, failed, previous) {
+    ${parent, owner, _, width, limit, budget} = cfg;
+    credits = pool_credit.refill(previous, width + limit - active - n);
+    held = pool_credit.held(credits);
+    used = active + n + held;
+    full = used >= width + limit;
+    high = if not full and used >= width + peak { peak + 1 } else { peak };
+    receive {
+        'shutdown => close(workers, q, credits, budget, 'closed);
+        ${'down, owner, parent, _, _} => close(workers, q, credits, budget, 'closed);
+        ${'call, addr, ref, 'restarts_left} => {
+            server.reply(${addr, ref}, restart_budget.left(budget));
+            loop(cfg, workers, q, active, n, peak, busy, failed, credits)
+        }
+        ${'call, addr, ref, 'stats} => {
+            slots = if used > width { width } else { used };
+            server.reply(${addr, ref}, ${slots, used - slots, peak, busy, failed});
+            loop(cfg, workers, q, active, n, peak, busy, failed, credits)
+        }
+        ${'call, addr, ref, 'waiting} => {
+            server.reply(${addr, ref}, pool_credit.waiting(credits));
+            loop(cfg, workers, q, active, n, peak, busy, failed, credits)
+        }
+        ${'call, addr, ref, 'usage} => {
+            server.reply(${addr, ref}, ${active, n, held});
+            loop(cfg, workers, q, active, n, peak, busy, failed, credits)
+        }
+        ${'reserve, addr, ref, group, mode} when is_pid(addr) and is_ref(ref) => {
+            if restart_budget.quarantined(budget, group) {
+                addr ! ${ref, ${'error, 'quarantined}};
+                loop(cfg, workers, q, active, n, peak, busy, failed, credits)
+            } else {
+                match pool_credit.reserve(credits, group, addr, ref, full) {
+                    'busy => {
+                        line = if mode == "reserve_wait" {
+                            pool_credit.defer(credits, width + limit, group, addr, ref)
+                        } else { 'busy };
+                        match line {
+                            'busy => {
+                                addr ! ${ref, ${'error, 'busy}};
+                                loop(cfg, workers, q, active, n, peak, busy + 1, failed, credits)
+                            }
+                            pending => {
+                                addr ! ${ref, 'waiting};
+                                loop(cfg, workers, q, active, n, peak, busy, failed, pending)
+                            }
+                        }
+                    }
+                    next => {
+                        addr ! ${ref, 'reserved};
+                        loop(cfg, workers, q, active, n, high, busy, failed, next)
+                    }
+                }
+            }
+        }
+        ${'redeem, addr, ref} when is_pid(addr) and is_ref(ref) => {
+            match pool_credit.redeem(credits, addr, ref) {
+                'stale => {
+                    addr ! ${ref, ${'error, 'stale}};
+                    loop(cfg, workers, q, active, n, peak, busy, failed, credits)
+                }
+                next => dispatch(cfg, workers, q, active, n, peak, busy, failed, next, addr, ref)
+            }
+        }
+        ${'offer, addr, ref} when is_pid(addr) and is_ref(ref) => {
+            if full {
+                addr ! ${ref, ${'error, 'busy}};
+                loop(cfg, workers, q, active, n, peak, busy + 1, failed, credits)
+            } else { dispatch(cfg, workers, q, active, n, high, busy, failed, credits, addr, ref) }
+        }
+        event => completion(cfg, workers, q, active, n, peak, busy, failed, credits, event)
+    }
+}
+
+fn completion(cfg, workers, q, active, n, peak, busy, failed, credits, event) {
+    ${_, _, _, _, _, budget} = cfg;
+    match event {
+        ${'done, pid, ref, result} => {
+            match take(workers, pid) {
+                ${w, ${addr, ref}, rest} => {
+                    addr ! ${ref, result};
+                    released(cfg, [${pid, w, 'idle} | rest], q, active, n, peak, busy, failed,
+                        pool_credit.finish(credits, ref))
+                }
+                _ => loop(cfg, workers, q, active, n, peak, busy, failed, credits)
+            }
+        }
+        ${'down, w, pid, kind, detail} => {
+            match take(workers, pid) {
+                ${w, ${addr, ref}, rest} => {
+                    addr ! ${ref, ${'error, ${'worker, kind, detail}}};
+                    replace(cfg, rest, q, active, n, peak, busy, failed,
+                        pool_credit.finish(credits, ref), ${'active, pool_credit.group(credits, ref)})
+                }
+                ${w, 'idle, rest} => replace(cfg, rest, q, active, n, peak, busy, failed, credits, 'idle);
+                _ => match restart_budget.renew(budget, pid, w) {
+                    'none => match pool_queue.remove(q, w) {
+                        'none => loop(cfg, workers, q, active, n, peak, busy, failed, pool_credit.expired(credits, w));
+                        ${ref, kept} => loop(cfg, workers, kept, active, n - 1, peak, busy, failed,
+                            pool_credit.finish(credits, ref))
+                    }
+                    next when kind == 'normal =>
+                        loop(update(cfg, next), workers, q, active, n, peak, busy, failed, credits);
+                    next => close(workers, q, credits, next, 'timer_failed)
+                }
+            }
+        }
+        _ => loop(cfg, workers, q, active, n, peak, busy, failed, credits)
+    }
+}
+
+fn update(${parent, owner, f, width, limit, _}, next) {
+    ${parent, owner, f, width, limit, next}
+}
+
+// The failed job has already received its own worker error. Decide
+// before spawning or pulling any job from the ready queue.
+fn replace(cfg, rest, q, active, n, peak, busy, failed, credits, state) {
+    ${_, _, f, _, _, budget} = cfg;
+    group = match state { 'idle => 'local; ${'active, key} => key };
+    match restart_budget.take(budget, group) {
+        'restart_limit => close(rest, q, credits, budget, 'restart_limit);
+        next => {
+            fresh = [slot(f) | rest];
+            if state == 'idle {
+                loop(update(cfg, next), fresh, q, active, n, peak, busy, failed + 1, credits)
+            } else if restart_budget.quarantined(next, group) {
+                ${dropped, kept} = pool_queue.detach(q, group);
+                reduced = pool_credit.revoke(credits, group);
+                ${left, remaining} = quarantine(dropped, n, reduced);
+                released(update(cfg, next), fresh, kept, active, left, peak, busy, failed + 1, remaining)
+            } else {
+                released(update(cfg, next), fresh, q, active, n, peak, busy, failed + 1, credits)
+            }
+        }
+    }
+}
+
+// Finish every rejected claim before the replacement takes a job.
+fn quarantine(q, n, credits) {
+    match pool_queue.pop(q) {
+        'empty => ${n, credits};
+        ${'ok, ${addr, ref, w}, rest} => {
+            unwatch(w, addr);
+            addr ! ${ref, ${'error, 'quarantined}};
+            quarantine(rest, n - 1, pool_credit.finish(credits, ref))
+        }
+    }
+}
+
+fn reject(q, reason) {
+    match pool_queue.pop(q) {
+        'empty => 'ok;
+        ${'ok, ${addr, ref, _}, rest} => {
+            addr ! ${ref, ${'error, reason}};
+            reject(rest, reason)
+        }
+    }
+}
+fn signal([]) { 'ok }
+fn signal([${pid, _, 'idle} | rest]) {
+    pid ! ${'stop, self};
+    signal(rest)
+}
+// An active callback may use receive itself. Keep control messages
+// out of its mailbox until it has returned.
+fn signal([_ | rest]) { signal(rest) }
+fn close(workers, q, credits, budget, reason) {
+    pool_credit.close(credits, reason);
+    reject(q, reason);
+    signal(workers);
+    restart_budget.close(budget);
+    drain(workers, reason)
+}
+fn drain([], 'closed) { 'ok }
+fn drain([], reason) { exit reason }
+fn drain(workers, reason) {
+    receive {
+        ${'done, pid, ref, result} => {
+            match take(workers, pid) {
+                ${w, ${addr, ref}, rest} => {
+                    addr ! ${ref, result};
+                    pid ! ${'stop, self};
+                    drain([${pid, w, 'idle} | rest], reason)
+                }
+                _ => drain(workers, reason)
+            }
+        }
+        ${'down, w, pid, kind, detail} => {
+            match take(workers, pid) {
+                ${w, task, rest} => {
+                    match task {
+                        ${addr, ref} when kind != 'normal => addr ! ${ref, ${'error, ${'worker, kind, detail}}};
+                        _ => 'ok
+                    }
+                    drain(rest, reason)
+                }
+                _ => drain(workers, reason)
+            }
+        }
+        ${'reserve, addr, ref, _, _} when is_pid(addr) and is_ref(ref) => {
+            addr ! ${ref, ${'error, reason}};
+            drain(workers, reason)
+        }
+        ${mode, addr, ref} when (mode == 'offer or mode == 'redeem) and is_pid(addr) and is_ref(ref) => {
+            addr ! ${ref, ${'error, reason}};
+            drain(workers, reason)
+        }
+        _ => drain(workers, reason)
+    }
+}

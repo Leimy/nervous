@@ -91,6 +91,10 @@ first child gets three attempts before exhaustion if no credit expires.
 Zero permits no replacements. Keep groups and budgets small enough for
 the VM's process, mailbox and monitor limits.
 
+The [bounded worker pool](pool.md#restart-budgets) shares this
+[credit and timer code](../lib/restart_budget.nv). On exhaustion it
+rejects queued work and lets assigned callbacks drain.
+
 The optional startup timer begins when the alarm actor starts waiting.
 If its expiry arrives before readiness, the supervisor requests a stop,
 ignores late readiness and waits for the child to exit before reporting

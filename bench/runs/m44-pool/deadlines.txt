@@ -1,0 +1,6 @@
+'four_blocked_neighbor_queued
+'four_faults_four_fresh_workers_no_replay
+'ok
+faira receiver=0 backend=0 Broken=0
+fairb receiver=0 backend=0 Broken=0
+ok - four A callbacks expired, B returned 44, four replacements busy together, no replay

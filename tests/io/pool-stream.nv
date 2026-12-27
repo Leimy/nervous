@@ -1,0 +1,1047 @@
+import pool;
+import maps;
+import pool_remote;
+import node;
+import io;
+
+// SSH dials from limb as usual. The work flows the other way. Only the
+// proof channel is allowed to carry test barriers, never a job payload.
+fn connect(files) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "jobs@zombie", "client@limb", []);
+    s
+}
+fn open(s) {
+    ${'ok, link, _} = pool_remote.open(s, "pool");
+    link
+}
+fn take(_, 0) { 'ok }
+fn take(link, n) {
+    ${'ok, _} = pool_remote.reserve(link, 5000000000);
+    take(link, n - 1)
+}
+fn full(link) {
+    ${'ok, first} = pool_remote.reserve(link, 5000000000);
+    ${'ok, second} = pool_remote.reserve(link, 5000000000);
+    take(link, 34);
+    ${'error, 'busy} = pool_remote.reserve(link, 5000000000);
+    ${first, second}
+}
+
+fn zombie_cut(_, files) {
+    s = connect(files);
+    link = open(s);
+    ${first, _} = full(link);
+    // An unused number does not authorize a different route.
+    other = open(s);
+    ${'error, 'stale} = pool_remote.cancel(other, first, 5000000000);
+    pool_remote.close(other);
+    eprint('zombie_holds_36);
+    ${'error, 'noconnection} = node.call(s, "check", ${"held", first}, 20000000000);
+    'ok
+}
+fn zombie_retry(_, files) {
+    s = connect(files);
+    link = open(s);
+    ${first, second} = full(link);
+    ${'ok, old} = node.call(s, "check", "again", 5000000000);
+    ${'error, 'stale} = pool_remote.submit(link, old, 98, 5000000000);
+    ${'ok, 42} = pool_remote.submit(link, first, 41, 5000000000);
+    ${'error, 'stale} = pool_remote.submit(link, first, 41, 5000000000);
+    'ok = pool_remote.cancel(link, second, 5000000000);
+    ${'error, 'stale} = pool_remote.submit(link, second, 97, 5000000000);
+    pool_remote.close(link);
+    ${'ok, 42} = node.call(s, "check", "done", 5000000000);
+    eprint('zombie_submitted_once);
+    node.disconnect(s);
+    'ok
+}
+
+fn start(lease) {
+    parent = self;
+    ${'ok, p, pw} = pool.start(4, 32, fn(n) { parent ! ${'ran, n}; n + 1 });
+    ${'ok, gate, gw} = pool_remote.start(p, lease);
+    ${p, pw, gate, gw}
+}
+fn attach(files, input, output, gate) {
+    ${'ok, s} = node.stream(files, input, output, "client@limb", "jobs@zombie",
+        [${"pool", gate}, ${"check", self}]);
+    ${s, monitor(s)}
+}
+fn lost(${s, w}) {
+    receive {
+        ${'down, w, s, 'exit, 'noconnection} => 'ok;
+        after 10000000000 => exit 'no_disconnect
+    }
+}
+fn empty(p, 0) { exit ${'leaked, pool.stats(p)} }
+fn empty(p, retries) {
+    match pool.stats(p) {
+        ${'ok, ${0, 0, _, _, 0}} => 'ok;
+        _ => receive {
+            'abort => exit 'abort;
+            after 10000000 => empty(p, retries - 1)
+        }
+    }
+}
+fn untouched() {
+    receive { ${'ran, n} => exit ${'unexpected_job, n}; after 0 => 'ok }
+}
+fn stop(${p, pw, gate, gw}) {
+    gate ! 'shutdown;
+    receive { ${'down, gw, gate, 'normal, _} => 'ok }
+    'ok = pool.stop(p);
+    receive { ${'down, pw, p, 'normal, _} => 'ok }
+    untouched()
+}
+fn held(p) {
+    receive {
+        ${'remote, _, ${"held", id}} => {
+            ${'ok, ${4, 32, 32, 1, 0}} = pool.stats(p);
+            ${'error, 'busy} = pool.call(p, 93, 'infinity);
+            untouched();
+            eprint('reservations_held);
+            id
+        }
+    }
+}
+fn reclaimed(p) {
+    empty(p, 200);
+    ${'ok, ${0, 0, 32, 2, 0}} = pool.stats(p);
+    untouched();
+    eprint('reservations_reclaimed)
+}
+fn limb(_, files) {
+    // A 120-second lease cannot explain reclamation inside this 60s trial.
+    state = start(120000000000);
+    ${p, _, gate, _} = state;
+    session = attach(files, "admitcut.pipe/data", "admitcut.pipe/data", gate);
+    old = held(p);
+    lost(session);
+    reclaimed(p);
+    ${'ok, g} = io.ioopen(files, "admitretry.gate/data", 'read);
+    eprint('ready_admitretry);
+    ${'ok, "R"} = io.ioread(g, 1);
+    io.ioclose(g);
+    next = attach(files, "admitretry.pipe/data", "admitretry.pipe/data", gate);
+    receive {
+        ${'remote, q, "again"} => {
+            ${'ok, ${4, 32, 32, 3, 0}} = pool.stats(p);
+            eprint('all_slots_reused);
+            q ! old
+        }
+    }
+    receive { ${'ran, 41} => 'ok }
+    receive {
+        ${'remote, q, "done"} => {
+            empty(p, 200);
+            untouched();
+            q ! 42
+        }
+    }
+    lost(next);
+    stop(state)
+}
+
+// The pipe regression also checks lease expiry while a healthy peer
+// remains connected. The peer asks the pool owner to fence reclamation.
+fn local_owner(_, files) {
+    state = start(120000000000);
+    ${p, _, gate, _} = state;
+    ${'ok, short, sw} = pool_remote.start(p, 100000000);
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie",
+        [${"pool", gate}, ${"short", short}, ${"check", self}]);
+    watch = monitor(s);
+    receive { ${'remote, reply, "expired"} => { empty(p, 200); reply ! 'ok } }
+    held(p);
+    short ! 'shutdown;
+    receive { ${'down, sw, short, 'normal, _} => 'ok }
+    node.disconnect(s);
+    lost(${s, watch});
+    reclaimed(p);
+    ${'ok, 42} = pool.call(p, 41, 'infinity);
+    receive { ${'ran, 41} => 'ok }
+    stop(state)
+}
+fn local_peer(_, files) {
+    s = connect(files);
+    ${'ok, short, _} = pool_remote.open(s, "short");
+    ${'ok, id} = pool_remote.reserve(short, 5000000000);
+    ${'ok, 'ok} = node.call(s, "check", "expired", 5000000000);
+    ${'error, 'stale} = pool_remote.submit(short, id, 99, 5000000000);
+    pool_remote.close(short);
+    link = open(s);
+    ${first, _} = full(link);
+    ${'error, 'noconnection} = node.call(s, "check", ${"held", first}, 5000000000);
+    'ok
+}
+
+// The two SSH backends run on the same machine with different pinned
+// host keys. Each peer gets a local policy label, never a wire-supplied
+// accounting key. The extra export for A uses A's existing identity.
+fn gateway(p, key) {
+    ${'ok, g, w} = pool_remote.start(p, 120000000000, key);
+    ${g, w}
+}
+fn retire(${g, w}) {
+    g ! 'shutdown;
+    receive { ${'down, w, g, 'normal, _} => 'ok }
+}
+fn attach_peer(files, path, name, exports) {
+    ${'ok, s} = node.stream(files, path, path, "client@limb", name,
+        [${"check", self} | exports]);
+    ${s, monitor(s)}
+}
+fn prove(s, step) {
+    ${'ok, 'ok} = node.call(s, "check", step, 20000000000);
+    'ok
+}
+fn barrier(step) { receive { ${'remote, q, step} => q } }
+fn holds(p, count, 0) { exit ${'wrong_count, count, pool.usage(p)} }
+fn holds(p, count, retries) {
+    match pool.usage(p) {
+        ${'ok, ${0, 0, count}} => 'ok;
+        _ => receive { 'abort => exit 'abort; after 10000000 => holds(p, count, retries - 1) }
+    }
+}
+fn fair_limb(_, files) {
+    parent = self;
+    ${'ok, p, pw} = pool.start(4, 32, fn(n) { gated(parent, n) });
+    ${a, aw} = gateway(p, "jobs@zombie");
+    alias = gateway(p, "jobs@zombie");
+    ${extra, _} = alias;
+    b = gateway(p, "other@zombie");
+    ${light, _} = b;
+    timed = timed_pool(1500000000);
+    ${_, _, ta, _, tb, _} = timed;
+    group = budget_pool();
+    ${_, _, ba, _, bb, _} = group;
+    isolated = isolated_pool();
+    ${_, _, ${ia, _}, ${ix, _}, ${ib, _}} = isolated;
+    first = attach_peer(files, "faira.pipe/data", "jobs@zombie",
+        [${"pool", a}, ${"alias", extra}, ${"timed", ta}, ${"budget", ba},
+         ${"isolate", ia}, ${"alternate", ix}]);
+    second = attach_peer(files, "fairb.pipe/data", "other@zombie",
+        [${"pool", light}, ${"timed", tb}, ${"budget", bb}, ${"isolate", ib}]);
+    hog = barrier("full");
+    ready = barrier("ready");
+    ${'ok, ${0, 0, 36}} = pool.usage(p);
+    eprint('one_peer_all_36);
+    ready ! 'ok;
+    balanced = barrier("balanced");
+    ${'ok, ${0, 0, 36}} = pool.usage(p);
+    hog ! 'ok;
+    refill = barrier("waiting");
+    untouched();
+    balanced ! 'ok;
+    receive { ${'ran, 41} => 'ok }
+    done = barrier("done");
+    holds(p, 18, 200);
+    eprint('second_peer_finished);
+    done ! 'ok;
+    refill ! 'ok;
+    full_again = barrier("refilled");
+    ${'ok, ${0, 0, 36}} = pool.usage(p);
+    eprint('one_peer_all_36_again);
+    full_again ! 'ok;
+    receive { ${'ran, 7} => 'ok }
+    run_flood(p);
+    check_stuck(timed);
+    check_budget(group);
+    check_isolated(isolated);
+    lost(second);
+    lost(first);
+    empty(p, 200);
+    retire(alias);
+    retire(b);
+    stop(${p, pw, a, aw})
+}
+fn fair_a(_, files) {
+    s = connect(files);
+    link = open(s);
+    ${'ok, oldest} = pool_remote.reserve(link, 5000000000);
+    take(link, 34);
+    ${'ok, newest} = pool_remote.reserve(link, 5000000000);
+    ${'ok, alias, _} = pool_remote.open(s, "alias");
+    ${'error, 'busy} = pool_remote.reserve(alias, 5000000000);
+    prove(s, "full");
+    // Once B has half, neither route may steal one back.
+    ${'error, 'stale} = pool_remote.submit(link, newest, 99, 5000000000);
+    ${'error, 'busy} = pool_remote.reserve(alias, 5000000000);
+    ${'error, 'busy} = pool_remote.reserve(link, 5000000000);
+    eprint('no_extra_share);
+    prove(s, "waiting");
+    take(link, 18);
+    ${'error, 'busy} = pool_remote.reserve(link, 5000000000);
+    prove(s, "refilled");
+    ${'ok, 8} = pool_remote.submit(link, oldest, 7, 5000000000);
+    eprint('oldest_still_valid);
+    pool_remote.close(link);
+    pool_remote.close(alias);
+    flood(s);
+    block_all(s);
+    crash_client(s);
+    isolation_a(s);
+    node.disconnect(s);
+    'ok
+}
+fn fair_b(_, files) {
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "other@zombie", "client@limb", []);
+    link = open(s);
+    prove(s, "ready");
+    ${'ok, first} = pool_remote.reserve(link, 5000000000);
+    take(link, 17);
+    ${'error, 'busy} = pool_remote.reserve(link, 5000000000);
+    eprint('balanced_18_each);
+    prove(s, "balanced");
+    ${'ok, 42} = pool_remote.submit(link, first, 41, 5000000000);
+    eprint('completed_42);
+    pool_remote.close(link);
+    prove(s, "done");
+    neighbor(s, "pool");
+    behind_blocks(s, "timed");
+    innocent(s, "budget");
+    isolation_b(s, "isolate");
+    node.disconnect(s);
+    'ok
+}
+
+// Use one private pipe and two policy labels for this unit test only.
+// Force a known redemption order and hold the sole worker in a callback.
+fn marked(parent, 70) {
+    parent ! ${'started, self};
+    receive { 'release => 71 }
+}
+fn marked(parent, n) { parent ! ${'ran, n}; n + 1 }
+
+fn queued(p, 0) { exit ${'missing_job, pool.usage(p)} }
+fn queued(p, attempts) {
+    match pool.usage(p) {
+        ${'ok, ${1, 1, 2}} => 'ok;
+        _ => receive { 'abort => exit 'abort; after 10000000 => queued(p, attempts - 1) }
+    }
+}
+fn fair_owner(_, files) {
+    parent = self;
+    ${'ok, p, pw} = pool.start(1, 3, fn(n) { marked(parent, n) });
+    ${'error, 'bad_peer} = pool_remote.start(p, 100, "");
+    ${a, aw} = gateway(p, "a");
+    alias = gateway(p, "a");
+    ${extra, _} = alias;
+    b = gateway(p, "b");
+    ${other, _} = b;
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie",
+        [${"pool", a}, ${"alias", extra}, ${"other", other}, ${"check", self}]);
+    watch = monitor(s);
+    worker = receive { ${'started, pid} => pid };
+    running = barrier("running");
+    running ! 'ok;
+    pending = barrier("pending");
+    queued(p, 200);
+    pending ! 'ok;
+    split = barrier("split");
+    ${'ok, ${1, 1, 2}} = pool.usage(p);
+    ${'ok, ${1, 3, 3, 1, 0}} = pool.stats(p);
+    worker ! 'release;
+    receive { ${'ran, 71} => 'ok }
+    split ! 'ok;
+    receive { ${'ran, 41} => 'ok }
+    lost(${s, watch});
+    empty(p, 200);
+    retire(alias);
+    retire(b);
+    stop(${p, pw, a, aw})
+}
+fn grant(link) {
+    ${'ok, id} = pool_remote.reserve(link, 5000000000);
+    id
+}
+fn submit_async(parent, link, id, n) {
+    answer = pool_remote.submit(link, id, n, 10000000000);
+    parent ! ${'returned, n, answer}
+}
+fn fair_peer(_, files) {
+    s = connect(files);
+    a = open(s);
+    ${'ok, alias, _} = pool_remote.open(s, "alias");
+    ${'ok, b, _} = pool_remote.open(s, "other");
+    // Redeem newer tickets first. The unused ones must not tie up workers.
+    old = grant(a);
+    next = grant(a);
+    first = grant(a);
+    second = grant(alias);
+    x = spawn submit_async(self, a, first, 70);
+    prove(s, "running");
+    y = spawn submit_async(self, alias, second, 71);
+    prove(s, "pending");
+    one = grant(b);
+    two = grant(b);
+    ${'error, 'busy} = pool_remote.reserve(b, 5000000000);
+    prove(s, "split");
+    receive { ${'returned, 70, ${'ok, 71}} => 'ok }
+    receive { ${'returned, 71, ${'ok, 72}} => 'ok }
+    ${'error, 'stale} = pool_remote.submit(a, old, 98, 5000000000);
+    ${'error, 'stale} = pool_remote.submit(a, next, 99, 5000000000);
+    ${'ok, 42} = pool_remote.submit(b, two, 41, 5000000000);
+    'ok = pool_remote.cancel(b, one, 5000000000);
+    node.disconnect(s);
+    'ok
+}
+
+// A single zombie VM fills all 36 places with actual submissions.
+// Use the gateway's wire protocol directly for the flood. There are
+// no payload replies until every reservation has been redeemed. Job
+// numbers identify the results regardless of worker completion order.
+fn flood_ids(_, 0, acc) { acc }
+fn flood_ids(proxy, n, acc) {
+    proxy ! "reserve";
+    receive {
+        ${'remote, proxy, ${'ok, id}} => flood_ids(proxy, n - 1, [id | acc]);
+        ${'remote, proxy, why} => exit ${'reserve_failed, why}
+    }
+}
+fn send_jobs(_, [], _) { 'ok }
+fn send_jobs(proxy, [id | rest], n) {
+    proxy ! ${"submit", id, n};
+    send_jobs(proxy, rest, n + 1)
+}
+fn answers(_, 0, seen) { 36 = maps.size(seen); 'ok }
+fn answers(proxy, n, seen) {
+    receive {
+        ${'remote, proxy, ${'ok, id}} when id >= 100 and id < 136 => {
+            'false = maps.has(seen, id);
+            answers(proxy, n - 1, maps.put(seen, id, 'ok))
+        }
+        ${'remote, proxy, why} => exit ${'flood_failed, why}
+    }
+}
+fn flood(s) {
+    ${'ok, proxy, _} = node.lookup(s, "pool", self);
+    prove(s, "flood");
+    ids = flood_ids(proxy, 36, []);
+    send_jobs(proxy, ids, 100);
+    answers(proxy, 36, maps.new());
+    eprint('all_36_jobs_returned);
+    prove(s, "drained")
+}
+
+fn request_slot(parent, link) {
+    parent ! ${'admitted, pool_remote.reserve_wait(link, 10000000000)}
+}
+fn neighbor(s, name) {
+    ${'ok, link, _} = pool_remote.open(s, name);
+    ${'ok, extra, _} = pool_remote.open(s, name);
+    prove(s, "light");
+    ${'error, 'busy} = pool_remote.reserve(link, 5000000000);
+    helper = spawn request_slot(self, link);
+    prove(s, "watch");
+    // Another route for this peer cannot request a second place in line.
+    ${'error, 'busy} = pool_remote.reserve_wait(extra, 5000000000);
+    prove(s, "release");
+    id = receive { ${'admitted, ${'ok, ticket}} => ticket };
+    prove(s, "granted");
+    ${'ok, 43} = pool_remote.submit(link, id, 42, 5000000000);
+    eprint('neighbor_got_43);
+    prove(s, "served");
+    pool_remote.close(extra);
+    pool_remote.close(link);
+    'ok
+}
+
+fn gated(parent, n) when n >= 100 {
+    parent ! ${'entered, self, n};
+    receive { 'release => n }
+}
+fn gated(parent, n) { parent ! ${'ran, n}; n + 1 }
+
+fn verify_load(p, load, waiting, 0) {
+    exit ${'load, load, waiting, pool.usage(p), pool.waiting(p)}
+}
+fn verify_load(p, load, waiting, n) {
+    match ${pool.usage(p), pool.waiting(p)} {
+        ${${'ok, load}, ${'ok, waiting}} => 'ok;
+        _ => receive { 'abort => exit 'abort; after 10000000 => verify_load(p, load, waiting, n - 1) }
+    }
+}
+fn entered() { receive { ${'entered, pid, _} => pid } }
+fn release_more(0) { 'ok }
+fn release_more(n) {
+    worker = entered();
+    worker ! 'release;
+    release_more(n - 1)
+}
+fn run_flood(p) {
+    start = barrier("flood");
+    light = barrier("light");
+    empty(p, 200);
+    start ! 'ok;
+    verify_load(p, ${4, 32, 0}, 0, 500);
+    one = entered();
+    two = entered();
+    three = entered();
+    four = entered();
+    eprint('four_active_32_submitted);
+    light ! 'ok;
+    watching = barrier("watch");
+    verify_load(p, ${4, 32, 0}, 1, 200);
+    watching ! 'ok;
+    next = barrier("release");
+    next ! 'ok;
+    // Reuse this worker immediately while B's grant crosses the LAN.
+    one ! 'release;
+    one = entered();
+    granted = barrier("granted");
+    verify_load(p, ${4, 31, 1}, 0, 200);
+    eprint('four_active_during_grant);
+    granted ! 'ok;
+    verify_load(p, ${4, 32, 0}, 0, 200);
+    one ! 'release;
+    receive {
+        ${'ran, 42} => 'ok;
+        ${'entered, _, n} => exit ${'bypassed, n}
+    }
+    // No other A callback has been released. B used the very next
+    // dispatch, then the same worker immediately returned to A.
+    one = entered();
+    served = barrier("served");
+    verify_load(p, ${4, 30, 0}, 0, 200);
+    eprint('neighbor_first_then_four_active_30_queued);
+    served ! 'ok;
+    one ! 'release;
+    two ! 'release;
+    three ! 'release;
+    four ! 'release;
+    release_more(30);
+    drained = barrier("drained");
+    verify_load(p, ${0, 0, 0}, 0, 200);
+    drained ! 'ok;
+    'ok
+}
+
+// Repeat the same protocol over a private pipe with two local labels.
+fn flood_owner(_, files) {
+    parent = self;
+    ${'ok, p, pw} = pool.start(4, 32, fn(n) { gated(parent, n) });
+    ${a, aw} = gateway(p, "a");
+    b = gateway(p, "b");
+    ${other, _} = b;
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie",
+        [${"pool", a}, ${"other", other}, ${"check", self}]);
+    watch = monitor(s);
+    run_flood(p);
+    lost(${s, watch});
+    retire(b);
+    stop(${p, pw, a, aw})
+}
+fn flood_peer(_, files) {
+    s = connect(files);
+    ${b, w} = spawn_monitor neighbor(s, "other");
+    flood(s);
+    receive { ${'down, w, b, 'normal, _} => 'ok }
+    node.disconnect(s);
+    'ok
+}
+
+// One place and one standby record. Closing the route, client timeout,
+// lease expiry and disconnect must all retire the waiting request.
+fn standby_owner(_, files) {
+    ${'ok, p, pw} = pool.start(1, 0, fn(n) { n + 1 });
+    ${a, aw} = gateway(p, "a");
+    b = gateway(p, "b");
+    ${other, _} = b;
+    ${'ok, short, sw} = pool_remote.start(p, 100000000, "c");
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie",
+        [${"pool", a}, ${"other", other}, ${"short", short}, ${"check", self}]);
+    watch = monitor(s);
+    waiting = barrier("queued");
+    verify_load(p, ${0, 0, 1}, 1, 200);
+    waiting ! 'ok;
+    for_check(p, "closed");
+    for_check(p, "timeout");
+    for_check(p, "expired");
+    cut = barrier("cut");
+    verify_load(p, ${0, 0, 1}, 1, 200);
+    cut ! 'ok;
+    lost(${s, watch});
+    verify_load(p, ${0, 0, 0}, 0, 200);
+    ${'ok, 42} = pool.call(p, 41, 'infinity);
+    retire(b);
+    retire(${short, sw});
+    stop(${p, pw, a, aw})
+}
+fn for_check(p, step) {
+    reply = barrier(step);
+    verify_load(p, ${0, 0, 1}, 0, 200);
+    reply ! 'ok
+}
+fn standby_peer(_, files) {
+    s = connect(files);
+    a = open(s);
+    hold = grant(a);
+    ${'ok, b, _} = pool_remote.open(s, "other");
+    ${'ok, c, _} = pool_remote.open(s, "short");
+    first = spawn request_slot(self, b);
+    prove(s, "queued");
+    ${'error, 'busy} = pool_remote.reserve_wait(c, 5000000000);
+    pool_remote.close(b);
+    receive { ${'admitted, ${'error, 'noconnection}} => 'ok }
+    prove(s, "closed");
+    ${'ok, next, _} = pool_remote.open(s, "other");
+    ${'error, 'timeout} = pool_remote.reserve_wait(next, 100000000);
+    prove(s, "timeout");
+    ${'error, 'busy} = pool_remote.reserve_wait(c, 5000000000);
+    prove(s, "expired");
+    ${'ok, last, _} = pool_remote.open(s, "other");
+    final = spawn request_slot(self, last);
+    prove(s, "cut");
+    node.disconnect(s);
+    'ok
+}
+
+// Same two LAN connections, separate opt-in pool. No release message
+// exists for jobs 1..4. Each callback announces its only side effect.
+fn limited(parent, id) when id >= 1 and id <= 4 {
+    parent ! ${'blocked, id, self};
+    receive { 'never => 0 }
+}
+fn limited(parent, 43) {
+    parent ! ${'progress, self};
+    44
+}
+fn limited(parent, 50) {
+    parent ! ${'replacement, self};
+    receive { 'release => 'ready }
+}
+fn timed_pool(ns) {
+    parent = self;
+    ${'ok, p, pw} = pool.start(4, 32, fn(n) { limited(parent, n) }, ns);
+    ${a, aw} = gateway(p, "jobs@zombie");
+    ${b, bw} = gateway(p, "other@zombie");
+    ${p, pw, a, aw, b, bw}
+}
+fn ticket_for(s, name) {
+    ${'ok, link, _} = pool_remote.open(s, name);
+    ${link, grant(link)}
+}
+fn start_block(${link, id}, n) { spawn submit_async(self, link, id, n) }
+fn failed_once(${link, id}, n) {
+    receive {
+        ${'returned, n, ${'error, 'deadline_exceeded}} => 'ok;
+        ${'returned, n, result} => exit ${'bad_deadline, n, result}
+    }
+    ${'error, 'stale} = pool_remote.submit(link, id, n, 5000000000);
+    pool_remote.close(link)
+}
+fn block_all(s) {
+    a = ticket_for(s, "timed");
+    b = ticket_for(s, "timed");
+    c = ticket_for(s, "timed");
+    d = ticket_for(s, "timed");
+    prove(s, "blocks_ready");
+    start_block(a, 1);
+    start_block(b, 2);
+    start_block(c, 3);
+    start_block(d, 4);
+    failed_once(a, 1);
+    failed_once(b, 2);
+    failed_once(c, 3);
+    failed_once(d, 4);
+    eprint('four_deadlines_spent_tickets);
+    prove(s, "four_failed")
+}
+fn behind_blocks(s, name) {
+    ${'ok, link, _} = pool_remote.open(s, name);
+    prove(s, "next_ready");
+    id = grant(link);
+    ${'ok, 44} = pool_remote.submit(link, id, 43, 5000000000);
+    eprint('progress_44);
+    pool_remote.close(link);
+    prove(s, "made_progress")
+}
+fn blocked(5, old) { old }
+fn blocked(n, old) {
+    receive {
+        ${'blocked, n, pid} => {
+            'false = maps.has(old, pid);
+            blocked(n + 1, maps.put(old, pid, monitor(pid)))
+        }
+    }
+}
+fn check_dead([]) { 'ok }
+fn check_dead([${pid, w} | rest]) {
+    receive {
+        ${'down, w, pid, 'fault, 'deadline_exceeded} => check_dead(rest);
+        ${'down, w, pid, kind, why} => exit ${'unexpected_exit, kind, why}
+    }
+}
+fn occupy(parent, p) {
+    parent ! ${'finished, pool.call(p, 50, 5000000000)}
+}
+fn four_again(_, 0) { 'ok }
+fn four_again(p, n) {
+    caller = spawn occupy(self, p);
+    four_again(p, n - 1)
+}
+fn distinct(0, _, fresh) { fresh }
+fn distinct(n, old, fresh) {
+    receive {
+        ${'replacement, pid} => {
+            'false = maps.has(old, pid);
+            'false = maps.has(fresh, pid);
+            distinct(n - 1, old, maps.put(fresh, pid, 'ok))
+        }
+    }
+}
+fn resume_all([]) { 'ok }
+fn resume_all([pid | rest]) {
+    pid ! 'release;
+    receive { ${'finished, ${'ok, 'ready}} => resume_all(rest) }
+}
+fn check_stuck(${p, pw, a, aw, b, bw}) {
+    begin = barrier("blocks_ready");
+    send_b = barrier("next_ready");
+    begin ! 'ok;
+    old = blocked(1, maps.new());
+    ${'ok, ${4, 0, 0}} = pool.usage(p);
+    send_b ! 'ok;
+    verify_load(p, ${4, 1, 0}, 0, 200);
+    eprint('four_blocked_neighbor_queued);
+    check_dead(maps.to_list(old));
+    receive { ${'progress, pid} => { 'false = maps.has(old, pid); 'ok } }
+    failed = barrier("four_failed");
+    progressed = barrier("made_progress");
+    ${'ok, ${0, 0, 1, 0, 4}} = pool.stats(p);
+    four_again(p, 4);
+    fresh = distinct(4, old, maps.new());
+    ${'ok, ${4, 0, 0}} = pool.usage(p);
+    resume_all(maps.keys(fresh));
+    ${'ok, ${0, 0, 1, 0, 4}} = pool.stats(p);
+    retire(${b, bw});
+    stop(${p, pw, a, aw});
+    receive {
+        ${'blocked, id, _} => exit ${'replayed, id};
+        ${'progress, _} => exit 'duplicate_progress;
+        after 0 => 'ok
+    }
+    eprint('four_faults_four_fresh_workers_no_replay);
+    failed ! 'ok;
+    progressed ! 'ok;
+    'ok
+}
+
+fn stuck_owner(_, files) {
+    timed = timed_pool(500000000);
+    ${_, _, a, _, b, _} = timed;
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie",
+        [${"timed", a}, ${"neighbor", b}, ${"check", self}]);
+    w = monitor(s);
+    check_stuck(timed);
+    lost(${s, w})
+}
+fn stuck_peer(_, files) {
+    s = connect(files);
+    ${pid, w} = spawn_monitor behind_blocks(s, "neighbor");
+    block_all(s);
+    receive { ${'down, w, pid, 'normal, _} => 'ok }
+    node.disconnect(s);
+    'ok
+}
+
+// B occupies three workers. Every job from A must therefore use the
+// fourth slot or its replacement. Hold the last fault until B has
+// submitted two more jobs and the manager confirms both are queued.
+fn budget_job(parent, n) when n <= 3 {
+    parent ! ${'crashing, n, self};
+    receive { 'fail => 1 / 0 }
+}
+fn budget_job(parent, n) when n <= 13 {
+    parent ! ${'working, n, self};
+    receive { 'release => n + 1 }
+}
+fn budget_job(parent, n) { parent ! ${'unexpected_job, n}; n }
+fn budget_pool() {
+    parent = self;
+    ${'ok, p, pw} = pool.start(4, 32, fn(n) { budget_job(parent, n) },
+        15000000000, 2, 60000000000);
+    ${a, aw} = gateway(p, "jobs@zombie");
+    ${b, bw} = gateway(p, "other@zombie");
+    ${p, pw, a, aw, b, bw}
+}
+
+fn crash_client(s) {
+    prove(s, "crashes");
+    ${'ok, link, _} = pool_remote.open(s, "budget");
+    failed = ${'error, 'worker};
+    failed = pool_remote.submit(link, grant(link), 1, 5000000000);
+    failed = pool_remote.submit(link, grant(link), 2, 5000000000);
+    failed = pool_remote.submit(link, grant(link), 3, 5000000000);
+    eprint('three_worker_errors);
+    prove(s, "failed_three");
+    // The pool has exited. Its export still gives a terminal answer.
+    ${'error, 'restart_limit} = pool_remote.reserve(link, 5000000000);
+    pool_remote.close(link);
+    prove(s, "admission_closed")
+}
+fn begin_job(s, name, n) {
+    ticket = ticket_for(s, name);
+    start_block(ticket, n);
+    ${link, _} = ticket;
+    link
+}
+fn returned(n, expected) {
+    receive {
+        ${'returned, n, expected} => 'ok;
+        ${'returned, n, other} => exit ${'wrong_reply, n, other}
+    }
+}
+fn innocent(s, name) {
+    a = begin_job(s, name, 11);
+    b = begin_job(s, name, 12);
+    c = begin_job(s, name, 13);
+    prove(s, "siblings");
+    d = begin_job(s, name, 21);
+    e = begin_job(s, name, 22);
+    rejected = ${'error, 'restart_limit};
+    returned(21, rejected);
+    returned(22, rejected);
+    rejected = pool_remote.reserve(d, 5000000000);
+    pool_remote.close(d);
+    pool_remote.close(e);
+    eprint('two_queued_restart_limit);
+    prove(s, "rejected");
+    returned(11, ${'ok, 12});
+    returned(12, ${'ok, 13});
+    returned(13, ${'ok, 14});
+    pool_remote.close(a);
+    pool_remote.close(b);
+    pool_remote.close(c);
+    eprint('three_active_finished);
+    prove(s, "completed_three")
+}
+
+fn running_worker(n) {
+    receive { ${'working, n, pid} => ${pid, monitor(pid)} }
+}
+fn finish_worker(${pid, w}) {
+    pid ! 'release;
+    receive { ${'down, w, pid, 'normal, _} => 'ok }
+}
+fn crashing(p, n, total) {
+    receive {
+        ${'crashing, n, pid} => {
+            left = total - (n - 1);
+            failures = n - 1;
+            ${'ok, left} = pool.restarts_left(p);
+            ${'ok, ${4, 0, 0, 0, failures}} = pool.stats(p);
+            pid
+        }
+    }
+}
+fn fault_worker(pid) {
+    w = monitor(pid);
+    pid ! 'fail;
+    receive { ${'down, w, pid, 'fault, 'divide_by_zero} => 'ok }
+}
+fn check_budget(${p, pw, a, aw, b, bw}) {
+    begin = barrier("crashes");
+    siblings = barrier("siblings");
+    x = running_worker(11);
+    y = running_worker(12);
+    z = running_worker(13);
+    begin ! 'ok;
+    first = crashing(p, 1, 2);
+    fault_worker(first);
+    second = crashing(p, 2, 2);
+    'true = first != second;
+    fault_worker(second);
+    third = crashing(p, 3, 2);
+    'true = first != third;
+    'true = second != third;
+    siblings ! 'ok;
+    verify_load(p, ${4, 2, 0}, 0, 200);
+    eprint('two_replacements_four_active_two_queued);
+    fault_worker(third);
+    failed = barrier("failed_three");
+    rejected = barrier("rejected");
+    receive { ${'down, pw, p, _, _} => exit 'early_exit; after 0 => 'ok }
+    rejected ! 'ok;
+    finish_worker(x);
+    finish_worker(y);
+    finish_worker(z);
+    receive { ${'down, pw, p, 'exit, 'restart_limit} => 'ok }
+    failed ! 'ok;
+    closed = barrier("admission_closed");
+    completed = barrier("completed_three");
+    retire(${a, aw});
+    retire(${b, bw});
+    receive {
+        ${'unexpected_job, n} => exit ${'ran_queued, n};
+        ${'crashing, n, _} => exit ${'replayed, n};
+        ${'working, n, _} => exit ${'replayed, n};
+        after 0 => 'ok
+    }
+    eprint('budget_exhausted_no_replay);
+    closed ! 'ok;
+    completed ! 'ok;
+    'ok
+}
+
+fn budget_owner(_, files) {
+    group = budget_pool();
+    ${_, _, a, _, b, _} = group;
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie",
+        [${"budget", a}, ${"neighbor", b}, ${"check", self}]);
+    w = monitor(s);
+    check_budget(group);
+    lost(${s, w})
+}
+fn budget_peer(_, files) {
+    s = connect(files);
+    ${pid, w} = spawn_monitor innocent(s, "neighbor");
+    crash_client(s);
+    receive { ${'down, w, pid, 'normal, _} => 'ok }
+    node.disconnect(s);
+    'ok
+}
+
+// Repeat the crash test with per-peer isolation. The same peer owns
+// two exports, and B's three original callbacks hold their workers
+// until both queued jobs and a new submission have completed.
+fn isolated_job(parent, n) when n <= 13 { budget_job(parent, n) }
+fn isolated_job(parent, n) {
+    parent ! ${'executed, n, self};
+    n + 1
+}
+fn isolated_pool() {
+    parent = self;
+    ${'ok, p, pw} = pool.start(4, 32, fn(n) { isolated_job(parent, n) },
+        15000000000, 5, 60000000000, 3);
+    ${p, pw, gateway(p, "jobs@zombie"), gateway(p, "jobs@zombie"), gateway(p, "other@zombie")}
+}
+fn isolation_a(s) {
+    prove(s, "isolate_a");
+    ${'ok, main, _} = pool_remote.open(s, "isolate");
+    ${'ok, alias, _} = pool_remote.open(s, "alternate");
+    failed = ${'error, 'worker};
+    failed = pool_remote.submit(main, grant(main), 1, 5000000000);
+    failed = pool_remote.submit(alias, grant(alias), 2, 5000000000);
+    start_block(${main, grant(main)}, 3);
+    prove(s, "isolate_queue");
+    unused = grant(alias);
+    start_block(${alias, grant(alias)}, 31);
+    returned(3, failed);
+    denied = ${'error, 'quarantined};
+    returned(31, denied);
+    ${'error, 'stale} = pool_remote.submit(alias, unused, 32, 5000000000);
+    denied = pool_remote.reserve_wait(alias, 5000000000);
+    denied = pool_remote.reserve(main, 5000000000);
+    pool_remote.close(main);
+    pool_remote.close(alias);
+    ${'ok, fresh, _} = pool_remote.open(s, "alternate");
+    denied = pool_remote.reserve(fresh, 5000000000);
+    pool_remote.close(fresh);
+    eprint('three_faults_queued_rejected_hold_revoked_both_routes_quarantined);
+    prove(s, "quarantined")
+}
+
+fn isolation_b(s, name) {
+    a = begin_job(s, name, 11);
+    b = begin_job(s, name, 12);
+    c = begin_job(s, name, 13);
+    prove(s, "isolate_b");
+    d = begin_job(s, name, 21);
+    e = begin_job(s, name, 22);
+    returned(21, ${'ok, 22});
+    returned(22, ${'ok, 23});
+    ${'ok, 24} = pool_remote.submit(d, grant(d), 23, 5000000000);
+    pool_remote.close(d);
+    pool_remote.close(e);
+    eprint('two_queued_and_one_fresh_completed);
+    prove(s, "healthy");
+    returned(11, ${'ok, 12});
+    returned(12, ${'ok, 13});
+    returned(13, ${'ok, 14});
+    pool_remote.close(a);
+    pool_remote.close(b);
+    pool_remote.close(c);
+    prove(s, "all_returned")
+}
+
+fn executed(n) {
+    receive { ${'executed, n, worker} => worker }
+}
+fn release_held([]) { 'ok }
+fn release_held([${pid, _} | rest]) { pid ! 'release; release_held(rest) }
+fn joined([]) { 'ok }
+fn joined([${pid, w} | rest]) {
+    receive { ${'down, w, pid, 'normal, _} => joined(rest) }
+}
+fn isolate_faults(p) {
+    begin = barrier("isolate_a");
+    other = barrier("isolate_b");
+    running = [running_worker(11), running_worker(12), running_worker(13)];
+    begin ! 'ok;
+    first = crashing(p, 1, 5);
+    fault_worker(first);
+    second = crashing(p, 2, 5);
+    fault_worker(second);
+    third = crashing(p, 3, 5);
+    'true = first != second and second != third and first != third;
+    ready = barrier("isolate_queue");
+    ready ! 'ok;
+    other ! 'ok;
+    verify_load(p, ${4, 3, 1}, 0, 300);
+    eprint('four_active_three_queued_one_held);
+    fault_worker(third);
+    fresh = executed(21);
+    fresh = executed(22);
+    fresh = executed(23);
+    'true = fresh != first and fresh != second and fresh != third;
+    running
+}
+fn check_isolated(${p, pw, a, alias, b}) {
+    running = isolate_faults(p);
+    blocked = barrier("quarantined");
+    healthy = barrier("healthy");
+    ${'ok, 2} = pool.restarts_left(p);
+    ${'ok, ${3, 0, 0}} = pool.usage(p);
+    ${'ok, ${3, 0, 4, 0, 3}} = pool.stats(p);
+    eprint('three_failures_two_pool_credits_left);
+    release_held(running);
+    healthy ! 'ok;
+    done = barrier("all_returned");
+    ${'ok, ${0, 0, 0}} = pool.usage(p);
+    retire(a);
+    retire(alias);
+    retire(b);
+    'ok = pool.stop(p);
+    receive { ${'down, pw, p, 'normal, _} => 'ok }
+    joined(running);
+    receive {
+        ${'executed, n, _} => exit ${'unexpected_execution, n};
+        ${'crashing, n, _} => exit ${'replayed, n};
+        ${'working, n, _} => exit ${'replayed, n};
+        after 0 => 'ok
+    }
+    eprint('isolated_no_replay_normal_stop);
+    done ! 'ok;
+    blocked ! 'ok;
+    'ok
+}
+
+fn isolation_owner(_, files) {
+    group = isolated_pool();
+    ${_, _, ${a, _}, ${alias, _}, ${b, _}} = group;
+    ${'ok, s} = node.stream(files, "/fd/0", "/fd/1", "client@limb", "jobs@zombie",
+        [${"isolate", a}, ${"alternate", alias}, ${"other", b}, ${"check", self}]);
+    w = monitor(s);
+    check_isolated(group);
+    lost(${s, w})
+}
+fn isolation_peer(_, files) {
+    s = connect(files);
+    ${pid, w} = spawn_monitor isolation_b(s, "other");
+    isolation_a(s);
+    receive { ${'down, w, pid, 'normal, _} => 'ok }
+    node.disconnect(s);
+    'ok
+}

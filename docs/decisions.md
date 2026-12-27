@@ -909,3 +909,20 @@ existing frame, fault and reduction rules. The list library needs no
 special callback dispatch in the runtime.
 
 [Semantics](semantics.md#function-values) · [Instructions](bytecode.md#function-values)
+
+## D109 - Actor execution deadlines
+
+A caller can abandon a reply while the worker continues running. Give
+the worker its own optional deadline, independent of the caller and any
+receive timers. Only the actor holding its own current Ref can clear
+the limit. The scheduler faults an expired actor through the normal
+monitor and resource cleanup path. A pool can then reuse the capacity
+after observing worker death.
+
+A blocked slot has at most one heap entry, keyed by the earlier active
+time. A runnable actor checks its cutoff before dispatch. Clearing the
+deadline also checks the clock so a callback that runs over in its
+last quantum cannot report success through the pool. No helper actor
+or timer message can outlive an assignment.
+
+[Semantics](semantics.md#execution-deadlines) · [Instructions](bytecode.md#execution-deadlines) · [Pool policy](pool.md#worker-deadlines)

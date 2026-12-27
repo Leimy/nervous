@@ -63,6 +63,7 @@ static char *builtinname[] = {
 	"divide_by_zero", "explicit_fail", "host_error", "io_error",
 	"mailbox_full", "out_of_memory", "overflow", "reduction_limit",
 	"system_limit", "down", "normal", "fault", "exit", "noproc", "none", "exit_limited",
+	"deadline_exceeded",
 };
 
 static NvTerm

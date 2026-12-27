@@ -5,13 +5,14 @@ if(! ~ $#* 2 3 || ! ~ $2 /*) exit usage
 source=tests/io/node-stream.nv
 mode=regression
 if(~ $#* 3){
-    ~ $3 -batch -actor -pipeline -channels -groups || exit usage
+    ~ $3 -batch -actor -pipeline -channels -groups -admission || exit usage
     mode=batch
     if(~ $3 -actor) mode=actor
     source=bench/retirement.nv
     if(~ $3 -pipeline -channels -groups){mode=pipeline; source=bench/pipeline.nv}
     if(~ $3 -channels) mode=channels
     if(~ $3 -groups) mode=groups
+    if(~ $3 -admission){mode=admission; source=tests/io/pool-stream.nv}
 }
 root=`{pwd}
 host=$1
@@ -24,6 +25,8 @@ cp $bin endpoint && cp $root/tests/io/hybrid-peer/peer.rc peer.rc || exit inputs
 @{cd $root && tar czf $work/native.tgz mkfile include/*.h cmd/nervous/*.c cmd/nervous/*.h lib/*.c lib/*.h} &&
     $root/nervous -L $root/lib -c $root/$source >stream.nvb &&
     rc $root/tests/io/hybrid-peer/build-client.rc $work/strict || exit build
+if(~ $mode regression admission)
+    $root/nervous -L $root/lib -c $root/tests/io/pool-stream.nv >admission.nvb || exit admission-build
 for(k in client next){
     auth/rsagen -b 2048 -t 'service=ssh' >$k.key && chmod 600 $k.key &&
         auth/rsa2ssh $k.key >$k.pub || {rm -f client.key next.key; exit client-key}
@@ -205,10 +208,95 @@ fn restart_both {
     echo 'ok - outbox 75 to 25 bytes, retired 73:1 rejected after another restart, value 1 version 1'
     exit ''
 }
+# One limb VM, one pool. The zombie backend reserves jobs on the
+# reverse direction of the authenticated SSH stream.
+fn admission {
+    rfork n
+    for(p in admitcut.pipe admitretry.pipe admitretry.gate){
+        mkdir $p && bind '#|' $p || exit pipe
+    }
+    echo >success
+    @{alarm 60 $root/nervous -O -D -p 4 -X admission.nvb limb >[2]admission.client
+      echo $status >admission.result} &
+    owner=$apid
+    @{
+        for(t in admitcut admitretry){
+            trial $t host.pin client host
+            result=$status
+            @{audit $t} || exit $t^-shutdown
+            ~ $result '' && grep -s 'kex=mlkem768x25519-sha256' $t.server || exit $t^-trial
+        }
+        exit ''
+    }
+    result=$status
+    wait $owner
+    cat admission.client
+    ~ $result '' && cmp success admission.result &&
+        grep -s zombie_holds_36 admitcut.server && grep -s zombie_submitted_once admitretry.server &&
+        grep -s '^ok$' admitretry.exit && grep -s '^''ok$' admitretry.server &&
+        grep -s reservations_held admission.client && grep -s reservations_reclaimed admission.client &&
+        grep -s all_slots_reused admission.client && grep -s '^''ok$' admission.client || exit admission
+    echo 'ok - zombie reserved all 36 places, TCP cut released all 36 on limb, reconnect ran one job'
+}
+# Two concurrent zombie backends share a single pool on limb. Bind
+# each stream to its own pinned server identity. Audit only after both
+# have exited since both serve invocations share the tagged executable.
+fn fairness {
+    rfork n
+    for(p in faira.pipe fairb.pipe){
+        mkdir $p && bind '#|' $p || exit pipe
+    }
+    echo >success
+    @{alarm 60 $root/nervous -O -D -p 4 -X admission.nvb fair_limb >[2]fair.client
+      echo $status >fair.result} &
+    owner=$apid
+    @{trial faira host.pin client host
+      echo $status >faira.result} &
+    first=$apid
+    trial fairb hostnext.pin client hostnext
+    second=$status
+    wait $first
+    wait $owner
+    cat fair.client
+    for(t in faira fairb){
+        @{audit $t} || exit $t^-shutdown
+        grep -s '^ok$' $t.exit && grep -s '^''ok$' $t.server &&
+            grep -s 'kex=mlkem768x25519-sha256' $t.server || exit $t^-trial
+    }
+    ~ $second '' && cmp success faira.result && cmp success fair.result &&
+        grep -s no_extra_share faira.server && grep -s oldest_still_valid faira.server &&
+        grep -s balanced_18_each fairb.server && grep -s completed_42 fairb.server &&
+        grep -s second_peer_finished fair.client && grep -s one_peer_all_36_again fair.client &&
+        grep -s four_active_32_submitted fair.client && grep -s four_active_during_grant fair.client &&
+        grep -s neighbor_first_then_four_active_30_queued fair.client &&
+        grep -s all_36_jobs_returned faira.server && grep -s neighbor_got_43 fairb.server &&
+        grep -s four_blocked_neighbor_queued fair.client &&
+        grep -s four_faults_four_fresh_workers_no_replay fair.client &&
+        grep -s four_deadlines_spent_tickets faira.server && grep -s progress_44 fairb.server &&
+        grep -s two_replacements_four_active_two_queued fair.client &&
+        grep -s budget_exhausted_no_replay fair.client && grep -s three_worker_errors faira.server &&
+        grep -s two_queued_restart_limit fairb.server && grep -s three_active_finished fairb.server &&
+        grep -s four_active_three_queued_one_held fair.client &&
+        grep -s three_failures_two_pool_credits_left fair.client &&
+        grep -s three_faults_queued_rejected_hold_revoked_both_routes_quarantined faira.server &&
+        grep -s two_queued_and_one_fresh_completed fairb.server &&
+        grep -s isolated_no_replay_normal_stop fair.client &&
+        grep -s '^''ok$' fair.client || exit fairness
+    echo 'ok - A held all 36, B took 18 and returned 42, A refilled all 36'
+    echo 'ok - A submitted 36, B returned 43 on its first turn, all 36 A jobs completed'
+    echo 'ok - four A callbacks expired, B returned 44, four replacements busy together, no replay'
+    echo 'ok - two replacements, three A faults, two B rejections, three B completions, no replay'
+    echo 'ok - A quarantined across gateways, B completed its queue and new work, 2 of 5 pool credits left'
+}
 fn check {
     for(k in host hostnext){
         awk '{print "-----BEGIN KEY-----"; print $2; print "-----END KEY-----"}' $k.pub |
             auth/pemdecode KEY | sha1sum -2 256 | awk '{print "ssh sha256=" $1}' >$k.pin
+    }
+    if(~ $mode regression admission){
+        @{admission} || exit admission
+        @{fairness} || exit fairness
+        if(~ $mode admission)exit ''
     }
     if(~ $mode pipeline channels groups){
         for(i in 1 2 3 4 5 6 7 8) touch $i.client.outbox || exit lane
@@ -317,7 +405,7 @@ if(~ $result '' && ~ $mode regression){
 rm -f client.key next.key
 remote clean || exit remote-clean
 if(! ~ $result ''){
-    rm -rf native.tgz endpoint strict stream.nvb peer.rc client.pub next.pub host.pub hostnext.pub *.pin *.addr *.launch
+    rm -rf native.tgz endpoint strict stream.nvb admission.nvb peer.rc client.pub next.pub host.pub hostnext.pub *.pin *.addr *.launch
     echo $result in $work >[1=2]
     exit $result
 }

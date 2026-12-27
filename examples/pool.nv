@@ -1,0 +1,10 @@
+import pool;
+
+fn square(n) { n * n }
+
+fn main() {
+    ${'ok, p, w} = pool.start(4, 32, fn square);
+    ${'ok, answer} = pool.call(p, 12, 1000000000);
+    'ok = pool.stop(p);
+    receive { ${'down, w, p, 'normal, _} => answer }
+}

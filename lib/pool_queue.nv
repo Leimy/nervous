@@ -1,0 +1,83 @@
+// FIFO within a peer, round robin across peers. Keep the last peer
+// separate so a new peer can run before it gets another turn. When
+// nobody else has work, the same peer can use every available worker.
+import fifo;
+
+export fn new() { ${[], 'local, fifo.new()} }
+
+export fn assigned(group) { ${[], group, fifo.new()} }
+
+export fn push(${rest, group, jobs}, group, item) {
+    ${rest, group, fifo.push(jobs, item)}
+}
+fn push(${rest, last, jobs}, group, item) {
+    ${enqueue(rest, group, item), last, jobs}
+}
+fn enqueue([], group, item) { [${group, fifo.push(fifo.new(), item)}] }
+fn enqueue([${group, jobs} | rest], group, item) {
+    [${group, fifo.push(jobs, item)} | rest]
+}
+fn enqueue([head | rest], group, item) { [head | enqueue(rest, group, item)] }
+
+fn append([], pair) { [pair] }
+fn append([h | t], pair) { [h | append(t, pair)] }
+export fn pop(${[], last, jobs}) {
+    match fifo.pop(jobs) {
+        'empty => 'empty;
+        ${'ok, item, left} => ${'ok, item, ${[], last, left}}
+    }
+}
+fn pop(${[${group, jobs} | rest], last, previous}) {
+    ${'ok, item, left} = fifo.pop(jobs);
+    next = if fifo.is_empty(previous) { rest }
+           else { append(rest, ${last, previous}) };
+    ${'ok, item, ${next, group, left}}
+}
+
+// Cancellation removes the specific monitor without advancing a turn.
+export fn remove(${rest, last, jobs}, w) {
+    match drop(jobs, w, []) {
+        ${ref, left} => ${ref, ${rest, last, left}};
+        'none => match search(rest, w) {
+            'none => 'none;
+            ${ref, kept} => ${ref, ${kept, last, jobs}}
+        }
+    }
+}
+fn search([], _) { 'none }
+fn search([${group, jobs} | rest], w) {
+    match drop(jobs, w, []) {
+        ${ref, left} => {
+            kept = if fifo.is_empty(left) { rest } else { [${group, left} | rest] };
+            ${ref, kept}
+        }
+        'none => match search(rest, w) {
+            'none => 'none;
+            ${ref, kept} => ${ref, [${group, jobs} | kept]}
+        }
+    }
+}
+fn drop(q, w, kept) {
+    match fifo.pop(q) {
+        'empty => 'none;
+        ${'ok, ${_, ref, w}, rest} => ${ref, restore(kept, rest)};
+        ${'ok, x, rest} => drop(rest, w, [x | kept])
+    }
+}
+fn restore([], q) { q }
+fn restore([x | rest], q) { restore(rest, fifo.push_front(q, x)) }
+
+// Extract one peer without advancing the turn or changing any other FIFO.
+export fn detach(${rest, group, jobs}, group) {
+    ${${[], group, jobs}, ${rest, group, fifo.new()}}
+}
+fn detach(${rest, last, jobs}, group) {
+    ${removed, kept} = split(rest, group);
+    ${${[], group, removed}, ${kept, last, jobs}}
+}
+fn split([], _) { ${fifo.new(), []} }
+fn split([${group, jobs} | rest], group) { ${jobs, rest} }
+fn split([item | rest], group) {
+    ${removed, kept} = split(rest, group);
+    ${removed, [item | kept]}
+}

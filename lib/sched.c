@@ -180,6 +180,73 @@ hostref(NvExec *e, NvTerm *value, char *err, int nerr)
 	return rc;
 }
 
+/* D109: only the current actor can arm or clear its execution limit.
+ * The token counter is stable across copying GC and scheduler migration. */
+static int
+hostarmdeadline(NvExec *e, NvTerm duration, NvTerm *key, char *err, int nerr)
+{
+	NvScheduler *s;
+	NvProcess *p;
+	NvTerm pid;
+	uvlong now;
+	vlong ns;
+	int rc;
+
+	s = e->host->aux;
+	if(currentpid(e, &pid, err, nerr) < 0)
+		return -1;
+	if(nvtermkind(duration) != Vint || (ns = nvtermint(duration)) <= 0 ||
+	   ns > s->runtime.limits.maxduration){
+		snprint(err, nerr, "bad_timeout");
+		return -1;
+	}
+	lockrt(s, e->sched);
+	p = nvprocat(&s->runtime, nvpidslot(pid));
+	now = s->clock.now(s->clock.aux);
+	rc = -1;
+	if(p->cutoff != 0)
+		snprint(err, nerr, "bad_state");
+	else if(now + (uvlong)ns < now)
+		snprint(err, nerr, "bad_timeout");
+	else if(nvprocref(&s->runtime, &e->heap, key, err, nerr) == 0){
+		p->cutoff = now + ns;
+		p->cutoffkey = nvrefcounter(*key);
+		rc = 0;
+	}
+	unlockrt(s);
+	return rc;
+}
+
+static int
+hostcleardeadline(NvExec *e, NvTerm key, char *err, int nerr)
+{
+	NvScheduler *s;
+	NvProcess *p;
+	NvTerm pid;
+	int rc;
+
+	s = e->host->aux;
+	if(currentpid(e, &pid, err, nerr) < 0)
+		return -1;
+	if(nvtermkind(key) != Vref){
+		snprint(err, nerr, "bad_argument");
+		return -1;
+	}
+	locklocal(s, e->sched);
+	p = nvprocat(&s->runtime, nvpidslot(pid));
+	rc = 0;
+	if(p->cutoff != 0 && s->clock.now(s->clock.aux) >= p->cutoff){
+		snprint(err, nerr, "deadline_exceeded");
+		rc = -1;
+	}else if(p->cutoff != 0 && nvrefincarnation(key) == s->runtime.incarnation &&
+	         nvrefcounter(key) == p->cutoffkey){
+		p->cutoff = p->cutoffkey = 0;
+		rc = 1;
+	}
+	unlocklocal(s, e->sched);
+	return rc;
+}
+
 static int
 hostmonitor(NvExec *e, NvTerm target, NvTerm *ref, char *err, int nerr)
 {
@@ -1241,6 +1308,8 @@ nvschedinit(NvScheduler *s, NvModule *m, NvLimits *limits, uvlong incarnation, u
 	s->host.makeref = hostref;
 	s->host.send = hostsend;
 	s->host.monitor = hostmonitor;
+	s->host.armdeadline = hostarmdeadline;
+	s->host.cleardeadline = hostcleardeadline;
 	s->host.demonitor = hostdemonitor;
 	s->host.spawnmonitor = hostspawnmonitor;
 	s->host.spawn = hostspawn;
@@ -1947,7 +2016,7 @@ step(NvScheduler *s, NvSched *sc, NvTerm keep, int machine, char *err, int nerr)
 	NvExec *e;
 	NvTerm pid;
 	ulong slot;
-	uvlong before, start;
+	uvlong before, start, cutoff;
 	int state, isroot, woke, kick, i;
 	NvDevice *dev;
 
@@ -2014,6 +2083,7 @@ step(NvScheduler *s, NvSched *sc, NvTerm keep, int machine, char *err, int nerr)
 	sc->dispatches++;
 	sc->currentslot = slot;
 	sc->currentgeneration = p->generation;
+	cutoff = p->cutoff;
 	sc->currentvalid = 1;
 	e->sched = sc;
 	kick = sc->runq->nrunnable >= NvStealmin && agetv(&s->idlemask) != 0;
@@ -2026,7 +2096,14 @@ step(NvScheduler *s, NvSched *sc, NvTerm keep, int machine, char *err, int nerr)
 	}
 	before = e->reductions;
 	start = sc->profile ? clockns() : 0;
-	state = nvexecrun(e, s->quantum);
+	/* After GC has joined, before either native or bytecode dispatch.
+	 * Expiry is terminal even when a quantum ended inside a guard. */
+	if(cutoff != 0 && s->clock.now(s->clock.aux) >= cutoff){
+		e->faultreason = nvatomlookup("deadline_exceeded");
+		snprint(e->fault, sizeof e->fault, "deadline_exceeded");
+		state = e->state = NvFault;
+	}else
+		state = nvexecrun(e, s->quantum);
 	if(sc->profile)
 		sc->execns += clockns()-start;
 	sc->reductions += e->reductions - before;
