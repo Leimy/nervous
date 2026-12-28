@@ -61,6 +61,19 @@ sh /tmp/build-nervous-native.sh --check /usr/dave/work/nervous \
 
 The equivalent guest target is `mk native-check` with the same `NATIVESRC` or `NATIVEPACK`. It checks Forest and Sonar from source and saved bytecode, changes a helper while retaining its name, runs constrained executions, and checks a competing actor on one scheduler. A differential test compares PCs, registers, roots and reduction charges at 24 budget boundaries. It also exercises a zero-commit decline, eight resumes across moving GC, one-reduction slices and forced GC. [CLI regression](../../tests/native/run.rc) · [Differential test](../../tests/native/oracle.c)
 
+The differential test also checks every opcode, including those absent
+from the selected programs. It recompiles the pack with `NV_NATIVE_CHECK`
+to expose the generator's names and operand counts indexed by C opcode.
+It compares these with `nvdisasm` and reads the synthetic image back with
+`nvread`. The test never executes that image. Regenerate older C packs
+before running `mk native-check` so they include the test table.
+
+The generator must read a complete image even when it compiles just
+one loop. Hashmap and deadline instructions can appear elsewhere in
+the program and run in the interpreter. To exercise both sets of
+instructions in a pack, append `tests/process/hashmap.nv` and
+`tests/service/pool.nv` to the command above.
+
 To run the ordinary suite against the native CLI in a private namespace:
 
 ```rc

@@ -7,6 +7,58 @@
 #include "nvproc.h"
 #include "nvsched.h"
 
+/* The pack supplies one spelling and operand list per C opcode. Give
+ * every field a distinct value so the disassembler reveals the arity.
+ * This synthetic module only exercises the format. Never execute it. */
+extern char *nvopcodecheck[Nopcode];
+
+static void
+opcodes(char *path)
+{
+	NvInsn code[Nopcode];
+	NvFunc f;
+	NvModule m, *readback;
+	Biobuf *b;
+	char err[128], want[128], *line;
+	int i;
+
+	memset(&m, 0, sizeof m);
+	memset(&f, 0, sizeof f);
+	m.func = &f;
+	m.nfunc = 1;
+	f.name = "opcodes";
+	f.nreg = 5;
+	f.insn = code;
+	f.ninsn = Nopcode;
+	for(i = 0; i < Nopcode; i++){
+		if(nvopcodecheck[i] == nil)
+			sysfatal("native generator missing opcode %s", nvopname(i));
+		code[i] = (NvInsn){i, 1, 2, 3, 4};
+	}
+	if((b = Bopen(path, OWRITE)) == nil)
+		sysfatal("create %s: %r", path);
+	nvdisasm(b, &m);
+	Bterm(b);
+	if((b = Bopen(path, OREAD)) == nil)
+		sysfatal("open %s: %r", path);
+	Brdline(b, '\n'); /* module */
+	Brdline(b, '\n'); /* function */
+	for(i = 0; i < Nopcode; i++){
+		snprint(want, sizeof want, "%d: %s", i, nvopcodecheck[i]);
+		line = Brdstr(b, '\n', 1);
+		if(line == nil || strcmp(line, want) != 0)
+			sysfatal("opcode %d: generator '%s', runtime '%s'", i, want, line);
+		free(line);
+	}
+	Bseek(b, 0, 0);
+	readback = nvread(b, path, err, sizeof err);
+	Bterm(b);
+	if(readback == nil)
+		sysfatal("read opcode table: %s", err);
+	nvmodulefree(readback);
+	print("ok - native generator matches all %d runtime opcodes and operand counts\n", Nopcode);
+}
+
 /* Run two independent heaps at matching scheduler boundaries. Only the
  * second exec admits native loops. Its scheduler records actual commits. */
 static NvSched counter;
@@ -286,8 +338,9 @@ main(int argc, char **argv)
 	NvTerm args[6], list, arg;
 	int seed, delta, first, second, i, requests;
 
-	if(argc != 2 || (in = Bopen(argv[1], OREAD)) == nil)
-		sysfatal("usage: oracle sonar-list.nvb");
+	if(argc != 3 || (in = Bopen(argv[1], OREAD)) == nil)
+		sysfatal("usage: oracle sonar-list.nvb opcode-scratch.nvb");
+	opcodes(argv[2]);
 	m = nvread(in, argv[1], err, sizeof err);
 	Bterm(in);
 	if(m == nil || nvverify(m, err, sizeof err) < 0)

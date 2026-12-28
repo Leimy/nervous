@@ -12,8 +12,7 @@ sys.dont_write_bytecode = True
 from derive import Compiler, Function, HEADER, TooLarge
 
 
-# Symbolic spelling and arity from nvdisasm and nvread. In particular, the
-# spelling of spawn_monitor differs from its C enum constant.
+# Symbolic spelling and arity from nvdisasm and nvread.
 OPERANDS = {
     op: count
     for count, ops in enumerate((
@@ -21,11 +20,11 @@ OPERANDS = {
         "jump return fail self makeref recvwait exit guard recvdeadline recvwaitdeadline "
         "listnil binalloc binremget binend",
         "binjoin floatbits bitsfloat recur loadk move tailcall recvbegin recvnext demonitor "
-        "monitor print eprint bintestbinary binskip",
+        "monitor print eprint bintestbinary binskip arm_deadline clear_deadline",
         "guardlt guardle guardgt guardge guardeq guardne "
         "testlt testle testgt testge tailapply termcmp eqpair cons testlist listget tuple call testatom testint "
         "testfloat testeq testarity getelem add sub mul div rem lt le gt ge send spawn "
-        "spawn_monitor istype binappend binintget binbinget",
+        "spawn_monitor istype binappend binintget binbinget hput hget hremove hslot",
         "closure apply binbyteat callregs binappint binappbin",
     ))
     for op in ops.split()
@@ -148,8 +147,20 @@ def image_pairs(paths, grid):
         yield path, original, False, False
 
 
+def c_opcode(op):
+    # spawn_monitor, arm_deadline and clear_deadline lose their underscores.
+    return "O" + op.replace("_", "")
+
+
 def generate(paths, output, grid=False):
     output.write(HEADER)
+    # The native oracle recompiles the pack with this table enabled. Index
+    # by the same C enums used below, independent of the selected programs.
+    output.write("#ifdef NV_NATIVE_CHECK\nchar *nvopcodecheck[Nopcode] = {\n")
+    for op, arity in OPERANDS.items():
+        operands = "".join(f" {i+1}" for i in range(arity))
+        output.write(f'    [{c_opcode(op)}] "{op}{operands}",\n')
+    output.write("};\n#endif\n")
     entries, images, bodies = [], [], {}
     for number, (path, (pool, functions), retain, replace) in enumerate(image_pairs(paths, grid)):
         try:
@@ -175,7 +186,7 @@ def generate(paths, output, grid=False):
                 bodies[f.code] = body_name
                 instructions = []
                 for op, args in f.code:
-                    enum = "Ospawnmonitor" if op == "spawn_monitor" else "O" + op
+                    enum = c_opcode(op)
                     operands = args + (0,) * (4 - len(args))
                     instructions.append("{" + ", ".join([enum, *map(str, operands)]) + "}")
                 output.write(array(f"static NvInsn {body_name}", instructions))

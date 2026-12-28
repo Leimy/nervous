@@ -11,14 +11,14 @@ case *; exit architecture
 work=/tmp/nervous-native-oracle-$pid
 mkdir $work || exit scratch
 fn run {
-    $O^c -FTVw -Iinclude -o $work/loops.$O $1 &&
+    $O^c -FTVw -DNV_NATIVE_CHECK -Iinclude -o $work/loops.$O $1 &&
         $O^c -FTVw -Iinclude -o $work/check.$O tests/native/oracle.c || exit compile
     objs=()
     for(f in bcread bytecode gc value native native-exec native-verify)
         objs=($objs lib/$f^.$O)
     $O^l -o $work/check $work/check.$O $work/loops.$O $objs || exit link
     ./nervous -c bench/sonar-list.nv >$work/sonar.nvb || exit bytecode
-    $work/check $work/sonar.nvb || exit differential
+    $work/check $work/sonar.nvb $work/opcodes.nvb || exit differential
     exit ''
 }
 @{run $1} >$work/check.log >[2=1]
