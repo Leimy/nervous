@@ -805,13 +805,35 @@ verifycalls(NvModule *m, ushort *entry, char *err, int nerr)
 	return 0;
 }
 
+/* Recognize two complete successful arms after the one-argument unpack.
+ * The tuple test may fail to another clause. Never inline that edge. */
+static int
+accessarity(NvModule *m, NvFunc *f)
+{
+	NvInsn *p;
+	NvConst *k;
+
+	p = f->insn;
+	if(f->applypc != 2 || f->ninsn < 8 ||
+	   p[2].op != Otestatom || p[2].a != 1 || p[2].c != 5 ||
+	   p[3].op != Oloadk || p[4].op != Oreturn || p[4].a != p[3].a ||
+	   p[5].op != Otestarity || p[5].a != 1 ||
+	   p[6].op != Ogetelem || p[6].b != 1 || p[6].c < 0 || p[6].c >= p[5].b ||
+	   p[7].op != Oreturn || p[7].a != p[6].a)
+		return 0;
+	k = m->konst+p[3].b;
+	if(k->kind != Kint || k->ival < NvMinsmall || k->ival > NvMaxsmall)
+		return 0;
+	return p[5].b;
+}
+
 int
 nvverify(NvModule *m, char *err, int nerr)
 {
 	NvFunc *f;
 	ushort *entry;
 	char scratch[128];
-	int ok, pc;
+	int ok, pc, arity;
 	static Lock publish;
 	NvLoop loop;
 #ifdef NVNATIVE
@@ -862,6 +884,9 @@ nvverify(NvModule *m, char *err, int nerr)
 		f = &m->func[i];
 		if(f->applypc != entry[i])
 			f->applypc = entry[i];
+		arity = accessarity(m, f);
+		if(f->accessarity != arity)
+			f->accessarity = arity;
 		findloop(f, &loop);
 #ifdef NVNATIVE
 		if(loop.cost == 0 && image != nil && image[i].index >= 0){

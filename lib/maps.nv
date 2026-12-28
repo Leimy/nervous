@@ -57,12 +57,31 @@ fn balance(k, v, left, right) {
 export fn put('empty_map, key, value) {
     ${key, value, 1, 1, 'empty_map, 'empty_map}
 }
-fn put(${k, v, h, n, left, right}, key, value) {
+fn put(tree, key, value) {
+    ${k, _, h, n, left, right} = tree;
     match term_compare(key, k) {
         0 => ${k, value, h, n, left, right};
-        -1 => balance(k, v, put(left, key, value), right);
-        1 => balance(k, v, left, put(right, key, value))
+        -1 => put_left(tree, h, put(left, key, value), right);
+        1 => put_right(tree, h, left, put(right, key, value))
     }
+}
+
+// A put never shrinks a child. If the updated child is still shorter
+// than its old parent, the parent keeps its height and balance. Copy
+// that parent with a fresh count and share the untouched sibling.
+// Tail calls keep these temporaries out of the recursive put frame.
+fn put_left(${k, v, _, _, _, _}, h, left, right) {
+    ${_, _, child_height, count, _, _} = left;
+    if child_height < h {
+        ${k, v, h, 1 + count + size(right), left, right}
+    } else { balance(k, v, left, right) }
+}
+
+fn put_right(${k, v, _, _, _, _}, h, left, right) {
+    ${_, _, child_height, count, _, _} = right;
+    if child_height < h {
+        ${k, v, h, 1 + size(left) + count, left, right}
+    } else { balance(k, v, left, right) }
 }
 
 export fn remove('empty_map, _) { 'empty_map }

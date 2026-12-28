@@ -559,6 +559,8 @@ enum {
 	PrepCollect = 1,
 	PrepCompared,
 	PrepCompareLimit,
+	PrepFused,
+	Tail4cost = 2+1+4,
 };
 
 /* Fuse tuple, return and the caller's in-place comparison. An intervening
@@ -588,6 +590,73 @@ returnpair(NvExec *e, NvTerm *frame, NvInsn *tuple)
 	caller[NvFramehdr + dst] = equal ? cachedtrue : cachedfalse;
 	caller[NvFramepc]++;
 	return PrepCompared;
+}
+
+/* A tuple used immediately as the argument of a static tail call need
+ * never become a root. applypc proves the callee unpacks exactly four
+ * registers and cannot observe X0. Commit only the complete seven-op
+ * sequence. Growth, GC retries and split grants use ordinary dispatch. */
+static int
+tailregs4(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong remaining)
+{
+	NvFunc *target;
+	int fn;
+
+	if(remaining < Tail4cost || in+1 >= f->insn+f->ninsn ||
+	   in[1].op != Otailcall || in[1].b != in->a ||
+	   e->traceon || e->gcstress || e->heap.maxwords || e->work.max ||
+	   e->heap.cur == nil || e->heap.words > e->heap.cur->cap)
+		return 0;
+	fn = e->module->konst[in[1].a].call.index;
+	if(fn < 0)
+		return 0;
+	target = e->module->func+fn;
+	if(target->applypc != 5 || target->nreg > e->nstack-e->fp-NvFramehdr)
+		return 0;
+	/* The source may overlap X1..X4, even starting at X0. Preserve
+	 * caller and destination, and clear every other callee root. */
+	memmove(r+1, r+in->b, 4*sizeof *r);
+	r[0] = NvNil;
+	memset(r+5, 0, (target->nreg-5)*sizeof *r);
+	e->stack[e->fp+NvFramefunc] = fn;
+	e->sp = e->fp+NvFramehdr+target->nreg;
+	setpc(e, 5);
+	return 1;
+}
+
+/* Fuse callregs through return only when the ordinary frame would fit
+ * without growth or collection. Read the argument before writing a possibly
+ * overlapping destination. A miss leaves the entire call for dispatch. */
+static int
+accesscall(NvExec *e, NvInsn *in, NvTerm *r, uvlong remaining)
+{
+	NvFunc *f;
+	NvInsn *p;
+	NvTerm arg, atom;
+	int fn;
+
+	fn = e->module->konst[in->b].call.index;
+	if(fn < 0)
+		return 0;
+	f = e->module->func+fn;
+	if(!f->accessarity || remaining < 4 || e->traceon || e->gcstress ||
+	   e->heap.maxwords || e->work.max || e->work.count >= NvWorkunit ||
+	   e->nframe >= e->maxframe || NvFramehdr+f->nreg > e->nstack-e->sp ||
+	   e->heap.cur == nil || e->heap.words > e->heap.cur->cap)
+		return 0;
+	p = f->insn;
+	atom = e->module->konst[p[2].b].atom;
+	if(atom == NvNil)
+		return 0;
+	arg = r[in->c];
+	if(arg == atom){
+		r[in->a] = ((NvTerm)e->module->konst[p[3].b].ival << 2) | NvTagint;
+		return 4; /* callregs, testatom, loadk, return */
+	}
+	if(remaining < 5 || !NvBoxed(arg) || NvBoxptr(arg)[0] != NvHdr(Btuple, f->accessarity))
+		return 0;
+	r[in->a] = NvBoxptr(arg)[1+p[6].c];
+	return 5; /* callregs, testatom, testarity, getelem, return */
 }
 
 /*
@@ -629,6 +698,10 @@ prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *detail, ch
 		else space = 3;
 		break;
 	case Otuple:
+		if(in->c == 4 && !retry && tailregs4(e, curfunc(e), in, curregs(e), remaining)){
+			*detail = Tail4cost;
+			return PrepFused;
+		}
 		/* Verified tuples always have a fallthrough successor. Only inspect
 		 * its caller when that successor returns this exact pair. */
 		if(in->c == 2 && in[1].op == Oreturn && in[1].a == in->a &&
@@ -745,6 +818,13 @@ prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *detail, ch
 		}
 		goto checkframe;
 	case Ocallregs: case Ocall: case Otailcall:
+		if(in->op == Ocallregs && in->d == 1 && !retry){
+			*detail = accesscall(e, in, curregs(e), remaining);
+			if(*detail){
+				setpc(e, curpc(e)+1);
+				return PrepFused;
+			}
+		}
 		tail = in->op == Otailcall;
 		k = &e->module->konst[tail ? in->a : in->b];
 		idx = k->call.index;
@@ -990,9 +1070,7 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 	int j;
 
 	used = 0;
-#ifdef NVAVLJIT
 reenter:
-#endif
 	in = f->insn + curpc(e);
 	header = e->countedloops && f->loop.cost ? f->insn+f->loop.pc : nil;
 	if(in == header){
@@ -1006,8 +1084,23 @@ reenter:
 	}
 	for(; used < budget; used++){
 		switch(in->op){
-#ifdef NVAVLJIT
+		case Otuple:
+			if(in->c != 4 || e->gcretry || !tailregs4(e, f, in, r, budget-used))
+				goto done;
+			used += Tail4cost;
+			f = curfunc(e);
+			goto reenter;
 		case Ocallregs:
+			if(in->d == 1 && !e->gcretry){
+				j = accesscall(e, in, r, budget-used);
+				if(j){
+					used += j-1;
+					break;
+				}
+			}
+#ifndef NVAVLJIT
+			goto done;
+#else
 			{
 				int fn;
 				ulong caller;
@@ -1207,8 +1300,8 @@ reenter:
 				int resume;
 
 				used += loopstep(e, f, in, r, budget-used-1, &resume, 0);
-				if(resume < 0)
-					return used+1; /* include the entering recur */
+				if(resume < 0 || r != curregs(e))
+					return used+1; /* return or newly materialized child */
 				if(e->loopresume){
 					/* A direct child may now be the active frame. */
 					setpc(e, resume);
@@ -1374,7 +1467,7 @@ run(NvExec *e, uvlong quantum, uvlong used)
 	uchar *bbytes;
 	ulong pc, callerfp, newsp;
 	double x;
-	int detail; /* arithmetic float flag or verified apply entry PC */
+	int detail; /* float flag, verified apply entry PC or accessor cost */
 	int j, truth, eq, rc, found, targetidx, dstreg, bw, bflags;
 
 	if(e->state != NvYield) return e->state;
@@ -1393,6 +1486,11 @@ run(NvExec *e, uvlong quantum, uvlong used)
 		rc = prepare(e, insn, quantum-used, &ir, &detail, hosterr, sizeof hosterr);
 		if(rc > 0){
 			if(rc == PrepCollect) return NvCollect;
+			if(rc == PrepFused){
+				used += detail;
+				e->reductions += detail;
+				goto framechanged;
+			}
 			used += 3;
 			e->reductions += 3;
 			if(rc == PrepCompareLimit) return fault(e,"system_limit");
@@ -1566,7 +1664,7 @@ run(NvExec *e, uvlong quantum, uvlong used)
 				e->reductions += charge;
 				if(e->loopresume)
 					return NvYield;
-				if(resume < 0)
+				if(resume < 0 || regs != curregs(e))
 					goto framechanged;
 			}
 #endif

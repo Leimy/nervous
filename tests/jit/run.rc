@@ -78,4 +78,7 @@ p=2
 check boxed main 1920
 rc tests/jit/loop.rc $work || fail loops
 rc tests/jit/callbacks.rc $work || fail callbacks
+rc tests/jit/recursive.rc $work || fail recursive
+rc tests/jit/tail4.rc $work || fail tail4
+rc tests/jit/accessor.rc $work || fail accessor
 rm -r $work || exit cleanup

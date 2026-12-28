@@ -37,6 +37,7 @@ struct LoopSite {
 	int entry; /* cached recur index + 1, -1 if unavailable */
 	int unpack; /* zero unknown, -1 ineligible, otherwise tuple arity */
 	uchar tried, useful; /* scheduled direct edge before chain promotion */
+	int selfpc; /* return PC of a compiled recursive register call */
 	int post; /* nonzero for a continuation starting after callregs */
 	void *text;
 };
@@ -81,7 +82,8 @@ static LoopSite *sites, *posts;
 static uvlong entries, returned, continued, tails, handoffs, rematches;
 static CallSite *calls;
 static int attempts, limited;
-static int published, direct, nestedgrid, childresume;
+static uvlong selfbatches, selfcost;
+static int published, selfcalls, direct, nestedgrid, childresume;
 static uvlong savedchild, savedsuffix;
 static uvlong linkedruns, nestedruns, retries;
 static uvlong completed, suspended, nested;
@@ -114,10 +116,11 @@ nvloopstart(NvModule *m, int schedulers)
 		sites = mallocz(m->nfunc * (sizeof *sites + 1), 1);
 		if(sites != nil){
 			module = m;
-			/* Inlined leaves use ordinary loop ops. Only calls to
-			 * another code block require Jcallleaf support. */
+			/* A recursive walk branches inside one block and uses
+			 * the actor stack. Only cross-block calls need Jcallleaf. */
 			callbacks = enabled("nervous_callbackjit");
-			direct = nvjitcanlink() && enabled("nervous_direct");
+			selfcalls = enabled("nervous_direct");
+			direct = selfcalls && nvjitcanlink();
 			nestedgrid = direct && enabled("nervous_nested");
 			if(direct){
 				char *opt;
@@ -147,13 +150,16 @@ nvloopstop(int stats)
 	nvjitprobes.image = nil;
 	nvjitprobes.flags = nil;
 	freepairs(stats);
+	if(stats && selfbatches)
+		fprint(2, "stats: JIT recursion %llud batches, %llud reductions\n", selfbatches, selfcost);
+	selfbatches = selfcost = 0;
 	if(stats && sites != nil)
 		fprint(2, "stats: JIT direct %llud completed, %llud grid, %llud retries\n",
 			linkedruns, nestedruns, retries);
 	if(stats && sites != nil)
 		fprint(2, "stats: JIT child %llud saved, %llud suffix\n", savedchild, savedsuffix);
 	savedchild = savedsuffix = 0;
-	direct = nestedgrid = childresume = 0;
+	selfcalls = direct = nestedgrid = childresume = 0;
 	linkedruns = nestedruns = retries = 0;
 	if(stats)
 		fprint(2, "stats: loop JIT %d sites, %llud batches, %llud reductions\n",
@@ -1680,6 +1686,10 @@ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
 		b = in->b;
 		d = in->c;
 		p->fuel += NvWorkunit;
+		if(site->selfpc && in->op != Orecur && in->op != Omove && in->op != Ojump &&
+		   in->op != Oloadk && in->op != Oadd && in->op != Osub && in->op != Omul &&
+		   in->op != Oapply && in->op != Ocallregs)
+			break;
 		if(in->op == Orecur){
 			if(a != site->pc || b != site->keep)
 				break;
@@ -1687,6 +1697,16 @@ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
 				if(site->tagged ? !term(p, i) : !integer(p, i))
 					goto stop;
 			charge(c, p->fuel);
+			if(site->selfpc){
+				emit(c, Jload, 17, 0, Window);
+				emit(c, Jsubi, 17, 17, (NvFramehdr+f->nreg)*sizeof(NvTerm));
+				emit(c, Jstore, 17, 0, Window);
+				for(i = 1; i <= b; i++)
+					spill(c, 0, i);
+				jump(c, p->start);
+				c->backedges++;
+				return;
+			}
 			if(p->words)
 				commitwords(c, p->words);
 			if(p->direct){
@@ -1726,7 +1746,7 @@ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
 			callprefix(c, site, p);
 			break;
 		}
-		if(in->op == Oapply){
+		if(in->op == Oapply || (site->selfpc && in->op == Ocallregs)){
 			if(!inlineleaf(c, site, p, in))
 				break;
 			continue;
@@ -1789,10 +1809,21 @@ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
 		if(c->chain == nil && !allocate(c, p, in->op, &a, &b, &d))
 			break;
 		if(in->op == Otestatom){
-			if(a >= AtomRegs || !p->atom[a] || d < p->pc)
+			if(a >= AtomRegs || d < p->pc || module->konst[b].atom == NvNil)
 				break;
-			if(module->konst[p->atom[a]-1].atom != module->konst[b].atom)
-				p->pc = d;
+			if(p->atom[a]){
+				if(module->konst[p->atom[a]-1].atom != module->konst[b].atom)
+					p->pc = d;
+			}else{
+				/* A direct child commit cannot be unwound by a
+				 * deferred failure arm in the parent. */
+				if(p->direct || !term(p, a) || nvavlowns(module, f))
+					break;
+				literal(c, 17, module->konst[b].atom);
+				emit(c, Jcmp, a, 17, 0);
+				if(!forkpath(c, p, Eq, d))
+					break;
+			}
 			continue;
 		}
 		if(in->op == Otestlist || in->op == Otestarity){
@@ -1924,6 +1955,116 @@ stop:
 	jump(c, Done);
 }
 
+/* A verified self call followed by a tail recurrence has just one return
+ * layout, however many times it nests. Accept a guarded tuple split and
+ * a straight-line, nonallocating suffix. Registers below the destination
+ * are exactly the initialized parent window, including dead temporaries.
+ * Require a single definition of each scratch register before the call. */
+static int
+selfcall(NvFunc *f, LoopSite *site)
+{
+	NvInsn *v, *in;
+	int pc, next, k, node, arity;
+
+	pc = site->pc;
+	k = site->keep;
+	if(!selfcalls || site->post || !site->tagged || site->binary ||
+	   pc != k+1 || pc+3 >= f->ninsn)
+		return 0;
+	v = f->insn+pc;
+	node = v[0].a;
+	if(v[0].op != Otestatom || node < 1 || node > k || v[0].c != pc+2 ||
+	   module->konst[v[0].b].atom == NvNil ||
+	   v[1].op != Oreturn || v[1].a < 1 || v[1].a > k ||
+	   v[2].op != Otestarity || v[2].a != node || v[2].b > 15)
+		return 0;
+	arity = v[2].b;
+	next = k+1;
+	for(pc += 3; pc < f->ninsn && next < Regs; pc++, next++){
+		in = f->insn+pc;
+		if(in->a != next)
+			return 0;
+		if(in->op == Ocallregs){
+			if(module->konst[in->b].call.index != f-module->func ||
+			   in->d != k || in->c < 1 || in->c+k > next)
+				return 0;
+			return pc+1;
+		}
+		if(in->op == Ogetelem && in->b == node && in->c >= 0 && in->c < arity)
+			continue;
+		if(in->op != Omove || in->b < 1 || in->b >= next)
+			return 0;
+	}
+	return 0;
+}
+
+/* Window points into the existing actor stack. Save a complete caller
+ * before descending. On return keep the child checkpoint untouched until
+ * every guard and the entire suffix charge succeed. The native stack
+ * never grows. No allocation, runtime call or collection occurs here. */
+static void
+selfloop(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
+{
+	NvInsn *v, *call, *in;
+	int i, k, back, bytes;
+
+	k = site->keep;
+	bytes = (NvFramehdr+f->nreg)*sizeof(NvTerm);
+	v = f->insn+site->pc;
+	call = f->insn+site->selfpc-1;
+	literal(c, 17, module->konst[v->b].atom);
+	emit(c, Jcmp, v->a, 17, 0);
+	back = c->n;
+	branch(c, Eq, Done);
+	boxheader(c, v->a);
+	emit(c, Jcmpi, 17, NvHdr(Btuple,v[2].b), 0);
+	branch(c, Ne, Done);
+	emit(c, Jload, 17, 0, Window);
+	emit(c, Jload, k+1, 0, Result);
+	emit(c, Jcmp, 17, k+1, 0);
+	branch(c, Hs, Done);
+	/* Skip the base return. callregs enters after the unpack prologue. */
+	charge(c, (site->selfpc-site->pc-1)*NvWorkunit);
+	for(in = v+3; in < call; in++)
+		if(in->op == Ogetelem)
+			emit(c, Jload, in->a, in->b, in->c+1);
+		else
+			emit(c, Jmove, in->a, in->b, 0);
+	for(i = 1; i < call->a; i++)
+		emit(c, Jstore, i, 17, i);
+	emit(c, Jaddi, 17, 17, bytes);
+	emit(c, Jstore, 17, 0, Window);
+	for(i = 1; i <= k; i++){
+		emit(c, Jmove, i, call->c+i-1, 0);
+		spill(c, 0, i);
+	}
+	jump(c, p->start);
+
+	/* Stop at the outer base case. An ordinary return may need to
+	 * copy a root result, or its caller may have a different layout. */
+	if(back >= Maxops)
+		return;
+	c->code[back].d = c->n;
+	emit(c, Jload, 17, 0, Window);
+	emit(c, Jload, k+1, 0, Room);
+	emit(c, Jcmp, 17, k+1, 0);
+	branch(c, Eq, Done);
+	emit(c, Jsubi, 17, 17, bytes);
+	emit(c, Jmove, call->a, v[1].a, 0);
+	for(i = 1; i <= call->a; i++){
+		if(i < call->a)
+			emit(c, Jload, i, 17, i);
+		if(i > k){
+			p->loc[i] = i;
+			p->owner[i] = i;
+		}
+		p->terms |= 1U<<i;
+	}
+	p->pc = site->selfpc;
+	p->fuel = 2*NvWorkunit; /* testatom and return */
+	lower(c, site, f, p);
+}
+
 /* Called once when a candidate reaches Hot. Charge before scanning
  * bytecode, including failed matches, oversized code and failed flushes.
  * AVL recognition and publication have their own independent limits. */
@@ -1993,7 +2134,11 @@ compile(LoopSite *site, NvFunc *f, CallSite *chain)
 		path.terms |= 1<<i;
 		path.dirty |= 1<<i;
 	}
-	lower(c, site, f, &path);
+	if(chain == nil && (site->selfpc = selfcall(f, site)) != 0){
+		site->unpack = -1;
+		selfloop(c, site, f, &path);
+	}else
+		lower(c, site, f, &path);
 	while(c->pending && c->n < Maxops){
 		path = c->paths[--c->pending];
 		c->code[path.branch].d = c->n;
@@ -2313,6 +2458,67 @@ execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 	return cost;
 }
 
+/* The stack cannot grow during a batch. A callback reuses the just
+ * returned child's depth, but its register window may be larger.
+ * Restore every pending frame before yielding, even on a failed guard. */
+static uvlong
+runself(LoopSite *site, NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
+{
+	NvTerm snap[Slots+NvMaxreg], *end, *frame;
+	NvInsn *call;
+	ulong stride, room, depth;
+	uvlong left, cost;
+
+	if(r[0] != NvNil || !e->heap.cur || e->heap.words > e->heap.cur->cap ||
+	   e->nframe >= e->maxframe || e->sp > e->nstack)
+		return 0;
+	stride = NvFramehdr+f->nreg;
+	room = e->nstack-e->sp;
+	if(room < site->framewords)
+		return 0;
+	if(site->framewords > stride)
+		room -= site->framewords-stride;
+	depth = room/stride;
+	if(depth > e->maxframe-e->nframe)
+		depth = e->maxframe-e->nframe;
+	if(!depth)
+		return 0;
+	snap[0] = budget*NvWorkunit;
+	memmove(snap+1, r+1, site->keep*sizeof *r);
+	snap[Window] = snap[Room] = (uintptr)r;
+	snap[Result] = (uintptr)(r+depth*stride);
+	left = ((uvlong(*)(NvTerm*))site->text)(snap);
+	if(left > snap[0])
+		left = ~left;
+	if(left == snap[0])
+		return 0;
+	end = (NvTerm*)(uintptr)snap[Window];
+	call = f->insn+site->selfpc-1;
+	while(r < end){
+		r[0] = NvNil;
+		memset(r+call->a, 0, (f->nreg-call->a)*sizeof *r);
+		e->stack[e->fp+NvFramepc] = site->selfpc;
+		frame = e->stack+e->sp;
+		frame[NvFramefunc] = f-module->func;
+		frame[NvFramecaller] = e->fp;
+		frame[NvFramedst] = call->a;
+		frame[NvFramepc] = site->pc;
+		e->fp = e->sp;
+		e->sp += stride;
+		e->nframe++;
+		r = frame+NvFramehdr;
+	}
+	r[0] = NvNil;
+	memmove(r+1, snap+1, site->keep*sizeof *r);
+	memset(r+1+site->keep, 0, (f->nreg-1-site->keep)*sizeof *r);
+	cost = (snap[0]-left)/NvWorkunit;
+	batches++;
+	reductions += cost;
+	selfbatches++;
+	selfcost += cost;
+	return cost;
+}
+
 uvlong
 nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resume, int entering)
 {
@@ -2351,6 +2557,11 @@ nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resum
 		compile(site, f, nil);
 		if(site->text == nil)
 			goto rejected;
+	}
+	if(site->selfpc){
+		if(site->pc != in->a || site->keep != in->b)
+			return 0;
+		return runself(site, e, f, r, budget);
 	}
 	cost = execute(site, e, f, in, r, budget, resume, e->nframe > 1);
 	if(retry && cost)
@@ -2495,7 +2706,7 @@ nvloopafter(NvExec *e, NvFunc *f, NvTerm *r, int pc, int dst, uvlong budget, int
 	/* Stay in generated code at the new header. No recursive C calls,
 	 * even when the parent itself has a compiled return. */
 	site = &sites[f-module->func];
-	if(cost < budget && site->text && !nvloopready(e, f, in))
+	if(cost < budget && site->text && !site->selfpc && !nvloopready(e, f, in))
 		cost += execute(site, e, f, in, r, budget-cost, resume, 0);
 	return cost;
 }

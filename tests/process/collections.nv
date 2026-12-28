@@ -159,6 +159,61 @@ fn churn() {
     'ok
 }
 
+// A sorted list is the oracle for mixed inserts, replacements and removals.
+fn change([], _, 'drop) { [] }
+fn change([], k, v) { [${k, v}] }
+fn change([${x, y} | rest], k, v) {
+    match term_compare(k, x) {
+        -1 => lists.append(change([], k, v), [${x, y} | rest]);
+        0 => lists.append(change([], k, v), rest);
+        1 => [${x, y} | change(rest, k, v)]
+    }
+}
+
+fn evolve(0, seed, m, pairs) { ${seed, m, pairs} }
+fn evolve(n, seed, m, pairs) {
+    // Park-Miller with a fixed seed makes failures reproducible.
+    s = (seed * 48271) % 2147483647;
+    i = s % 67;
+    k = if i % 2 == 0 { i } else { ${'odd, i} };
+    v = if (s / 67) % 5 < 2 { 'drop } else { s };
+    next = if v == 'drop { maps.remove(m, k) } else { maps.put(m, k, v) };
+    expected = change(pairs, k, v);
+    ${_, count} = audit(next);
+    count = lists.length(expected);
+    expected = maps.to_list(next);
+    evolve(n - 1, s, next, expected)
+}
+
+fn randomized(seed, steps) {
+    ${s, first, before} = evolve(steps, seed, maps.new(), []);
+    it = maps.iterator(first);
+    ${_, last, final_pairs} = evolve(steps, s, first, before);
+    before = maps.to_list(first);
+    'ok = cursor_matches(it, before);
+    final_pairs = maps.to_list(last);
+    ${_, count} = audit(first);
+    count = lists.length(before);
+    'ok
+}
+
+fn cursor_matches(it, []) { 'end = maps.next(it); 'ok }
+fn cursor_matches(it, [${k, v} | rest]) {
+    ${k, v, next} = maps.next(it);
+    cursor_matches(next, rest)
+}
+
+// Grow a nontrivial tree under a heap limit. Replacing an existing
+// value keeps the size and must leave the old version readable.
+fn bounded_map() {
+    first = fill(257, maps.new());
+    second = maps.put(first, 0, 'changed);
+    257 = maps.size(second);
+    ${'ok, 'changed} = maps.get(second, 0);
+    ${'ok, 1} = maps.get(first, 0);
+    'ok
+}
+
 fn echo(parent) {
     receive {
         ${ref, m} => {

@@ -1,0 +1,30 @@
+import intmap;
+import maps;
+
+// An LCG with a full period modulo 4096. Insert the same keys twice.
+// Each updated value is one larger on the second pass.
+fn next(x) { (x * 109 + 89) % 4096 }
+fn key(x) { if x % 2 == 0 { x } else { ${'odd, x} } }
+fn fill(0, _, tree) { tree }
+fn fill(n, x, tree) {
+    fill(n - 1, next(x), maps.put(tree, key(x), x + (8192 - n) / 4096))
+}
+fn plus(_, v, total) { total + v }
+fn mixed() {
+    tree = fill(8192, 0, maps.new());
+    4096 = maps.size(tree);
+    maps.fold(tree, 0, fn plus)
+}
+fn build(0, _, tree) { tree }
+fn build(n, x, tree) {
+    build(n - 1, next(x), intmap.put(tree, x, x + (8192 - n) / 4096))
+}
+fn walk(it, total) {
+    match intmap.next(it) {
+        'end => total;
+        ${_, v, more} => walk(more, total + v)
+    }
+}
+fn ints() { walk(intmap.iterator(build(8192, 0, intmap.new())), 0) }
+
+fn shape(n) { fill(n, 0, maps.new()) }

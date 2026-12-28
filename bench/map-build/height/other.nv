@@ -1,0 +1,22 @@
+import maps;
+import lists;
+fn desc(size) {
+    lists.foldl(lists.seq(1, size), maps.new(), fn(x, tree) { maps.put(tree, 0 - x, x * 3) })
+}
+fn add(_, v, acc) { acc + v }
+fn verify_desc(size) { maps.fold(desc(size), 0, fn add) }
+fn reverse(size) { tree = desc(size); maps.size(tree) }
+
+// Four complete update passes on the same 1,024 keys. Retain and
+// read the first version so an in-place update would be observable.
+fn update(0, _, _, tree) { tree }
+fn update(n, start, x, tree) {
+    update(n - 1, start, (x * 109 + 89) % 1024, maps.put(tree, x, 5 * x + (start - n) / 1024))
+}
+fn replace() {
+    first = update(1024, 1024, 0, maps.new());
+    last = update(4096, 5120, 0, first);
+    1024 = maps.size(last);
+    maps.fold(first, 0, fn add) + maps.fold(last, 0, fn add)
+}
+fn final_tree() { update(5120, 5120, 0, maps.new()) }

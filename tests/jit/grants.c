@@ -152,6 +152,154 @@ armstop(NvExec *a, NvExec *b)
 	print("ok - exact grant and moving GC before and after match call\n");
 }
 
+/* Stop exactly at tuple 4. The reference executes every instruction.
+ * Through six reductions both machines must have the same frame. At
+ * seven only X0 (the dead argument tuple) may differ. */
+static void
+tailgrants(NvModule *m, NvTerm arg)
+{
+	NvExec a, b;
+	NvTerm *x, *y;
+	NvFunc *f;
+	NvInsn *in;
+	int i, q, mode, s, idx;
+	uvlong base, words;
+	char err[128];
+
+	idx = nvfuncindex(m, "pack");
+	if(idx < 0 || m->func[idx].applypc != 5)
+		sysfatal("missing register entry");
+	for(mode=0; mode<=5; mode++) for(q=mode ? 7 : 1; q<=7; q++){
+		if(nvexecinit(&a,m,"probe",arg,0,nil,0,err,sizeof err)<0 ||
+		   nvexecinit(&b,m,"probe",arg,0,nil,0,err,sizeof err)<0)
+			sysfatal("init: %s",err);
+		a.traceon = 1;
+		b.countedloops = 1;
+		for(;;){
+			f = m->func+a.stack[a.fp+NvFramefunc];
+			in = f->insn+a.stack[a.fp+NvFramepc];
+			if(in->op == Otuple && in->c == 4 && in[1].op == Otailcall)
+				break;
+			if(nvexecruninline(&a,1)!=NvYield || nvexecruninline(&b,1)!=NvYield)
+				sysfatal("tail site missing");
+			compare(&a,&b,1);
+		}
+		if(nvexeccollect(&a,5)<0 || nvexeccollect(&b,5)<0)
+			sysfatal("tail GC before");
+		base = b.reductions;
+		words = b.heap.words;
+		switch(mode){
+		case 1: b.gcstress = 1; break;
+		case 2: b.heap.maxwords = 65536; break;
+		case 3: b.work.max = 65536; break;
+		case 4: b.traceon = 1; break;
+		case 5: b.gcretry = 1; break;
+		}
+		if(nvexecruninline(&a,q)!=NvYield || nvexecruninline(&b,q)!=NvYield ||
+		   b.reductions!=base+q || b.reductions!=a.reductions || b.nframe!=1)
+			sysfatal("tail grant %d mode %d", q, mode);
+		if(q==7 && !mode && b.heap.words!=words)
+			sysfatal("tail allocated an argument tuple");
+		if(nvexeccollect(&a,0)<0 || nvexeccollect(&b,0)<0)
+			sysfatal("tail GC after");
+		if(q<7 || mode)
+			compare(&a,&b,q);
+		else{
+			x = a.stack+a.fp;
+			y = b.stack+b.fp;
+			if(a.sp!=b.sp || a.fp!=b.fp || memcmp(x,y,NvFramehdr*sizeof *x) ||
+			   y[NvFramefunc]!=idx || y[NvFramepc]!=5 || y[NvFramehdr]!=NvNil ||
+			   a.heap.words!=b.heap.words+5 || b.heap.words>words)
+				sysfatal("tail register frame");
+			for(i=NvFramehdr+1; i<NvFramehdr+m->func[idx].nreg; i++)
+				if(x[i]!=y[i] && nvtermequal(x[i],y[i])!=1)
+					sysfatal("tail root %d",i);
+		}
+		do{
+			s = nvexecruninline(&a,1);
+			if(nvexecruninline(&b,1)!=s) sysfatal("tail state");
+		}while(s==NvYield);
+		if(s!=NvDone || a.reductions!=b.reductions || nvtermequal(a.result->root,b.result->root)!=1)
+			sysfatal("tail result");
+		nvexecfree(&a);
+		nvexecfree(&b);
+	}
+	print("ok - tail registers, grants 1-7, moving GC and guarded fallback\n");
+}
+
+/* Compare every possible stop within the call against traced dispatch.
+ * A sentinel just outside the live stack distinguishes a skipped frame
+ * from an ordinary push and pop even when the results are identical. */
+static void
+accessgrants(NvModule *m, NvTerm arg)
+{
+	static char *entry[] = {"atom_probe", "tuple_probe", "miss_probe", "wide_probe"};
+	NvExec a, b;
+	NvFunc *f;
+	NvInsn *in;
+	uvlong base;
+	ulong mark;
+	int i, q, cost, mode, state;
+	char err[128];
+
+	for(i=0; i<nelem(entry); i++){
+		cost = i==0 || i==3 ? 4 : 5;
+		for(mode=0; mode<=(i<2 ? 6 : 0); mode++) for(q=mode ? cost : 1; q<=cost; q++){
+			if(nvexecinit(&a,m,entry[i],arg,0,nil,0,err,sizeof err)<0 ||
+			   nvexecinit(&b,m,entry[i],arg,0,nil,0,err,sizeof err)<0)
+				sysfatal("init: %s",err);
+			a.traceon = 1;
+			b.countedloops = 1;
+			f = m->func+a.stack[a.fp+NvFramefunc];
+			for(;;){
+				in = f->insn+a.stack[a.fp+NvFramepc];
+				if(in->op == Ocallregs)
+					break;
+				if(nvexecruninline(&a,1)!=NvYield || nvexecruninline(&b,1)!=NvYield)
+					sysfatal("missing accessor call");
+				compare(&a,&b,1);
+			}
+			if(nvexeccollect(&a,0)<0 || nvexeccollect(&b,0)<0)
+				sysfatal("accessor GC before");
+			mark = b.sp+NvFramefunc;
+			if(mark>=b.nstack) sysfatal("no sentinel slot");
+			b.stack[mark] = ~0ULL;
+			base = b.reductions;
+			switch(mode){
+			case 1: b.gcstress = 1; break;
+			case 2: b.heap.maxwords = 65536; break;
+			case 3: b.work.max = 65536; break;
+			case 4: b.traceon = 1; break;
+			case 5: b.gcretry = 1; break;
+			case 6:
+				if(nvexecsetframelimit(&a,1)<0 || nvexecsetframelimit(&b,1)<0 ||
+				   nvexecruninline(&a,q)!=NvFault || nvexecruninline(&b,q)!=NvFault ||
+				   b.reductions!=base+1 || a.reductions!=b.reductions || a.faultreason!=b.faultreason)
+					sysfatal("accessor skipped frame limit");
+				nvexecfree(&a);
+				nvexecfree(&b);
+				continue;
+			}
+			if(nvexecruninline(&a,q)!=NvYield || nvexecruninline(&b,q)!=NvYield ||
+			   b.reductions!=base+q || (b.stack[mark]==~0ULL)!=(i<2 && !mode && q==cost))
+				sysfatal("accessor %s grant %d mode %d",entry[i],q,mode);
+			compare(&a,&b,q);
+			if(nvexeccollect(&a,0)<0 || nvexeccollect(&b,0)<0)
+				sysfatal("accessor GC after");
+			compare(&a,&b,q);
+			do{
+				state = nvexecruninline(&a,1);
+				if(nvexecruninline(&b,1)!=state) sysfatal("accessor state");
+			}while(state==NvYield);
+			if(state!=NvDone || a.reductions!=b.reductions || nvtermequal(a.result->root,b.result->root)!=1)
+				sysfatal("accessor result");
+			nvexecfree(&a);
+			nvexecfree(&b);
+		}
+	}
+	print("ok - accessor grants, moving GC, misses and guarded fallback\n");
+}
+
 extern void selectorgrants(NvModule*, NvTerm, int);
 extern void directgrants(NvModule*, NvTerm, int);
 
@@ -165,7 +313,7 @@ main(int argc, char **argv)
 	NvHeap h;
 	NvTerm arg;
 	char err[128];
-	int i,q,seed,s,structured,collect,grid,wide,build,through,outer,inner;
+	int recursive, i,q,seed,s,structured,collect,grid,wide,build,through,outer,inner;
 	NvFunc *current;
 	uvlong boundaries, collections;
 
@@ -176,8 +324,12 @@ main(int argc, char **argv)
 	nvheapinit(&h,0);
 	arg=nvtuple(&h,nil,0);
 	nvloopstart(m,1);
-	if(strcmp(argv[2],"slices")==0 || strcmp(argv[2],"direct")==0 || strcmp(argv[2],"selector")==0){
-		if(strcmp(argv[2],"selector")==0)
+	if(strcmp(argv[2],"accessor")==0 || strcmp(argv[2],"tail4")==0 || strcmp(argv[2],"slices")==0 || strcmp(argv[2],"direct")==0 || strcmp(argv[2],"selector")==0){
+		if(strcmp(argv[2],"accessor")==0)
+			accessgrants(m,arg);
+		else if(strcmp(argv[2],"tail4")==0)
+			tailgrants(m,arg);
+		else if(strcmp(argv[2],"selector")==0)
 			selectorgrants(m,arg,strcmp(argv[3],"arm64")==0);
 		else if(strcmp(argv[2],"direct")==0)
 			directgrants(m,arg,strcmp(argv[3],"grid")==0);
@@ -189,6 +341,7 @@ main(int argc, char **argv)
 		exits(nil);
 	}
 	collections=boundaries=0;
+	recursive=strncmp(argv[2],"recursive_",10)==0 || strcmp(argv[2],"map_probe")==0;
 	through=strncmp(argv[2],"through_",8)==0;
 	inner=outer=0;
 	grid=strncmp(argv[2],"grid_",5)==0;
@@ -201,8 +354,11 @@ main(int argc, char **argv)
 		q=i<0 ? 4096 : grants[i];
 		if(nvexecinit(&a,m,argv[2],arg,0,nil,0,err,sizeof err)<0 ||
 		   nvexecinit(&b,m,argv[2],arg,0,nil,0,err,sizeof err)<0) sysfatal("init: %s",err);
-		/* Tracing with no sink forces the ordinary executor. */
-		a.traceon=1;
+		/* Tracing materializes X0 for apply and four-argument tail
+		 * calls. Keep the same register entry for recursive and grid
+		 * probes, with native execution disabled on the reference. */
+		a.traceon=!(recursive || grid);
+		a.countedloops=0;
 		b.countedloops=1;
 		/* Reserve enough room to exercise the full three-frame region
 		 * even on a fresh executor. Normal CLI probes also test growth. */
@@ -213,8 +369,8 @@ main(int argc, char **argv)
 			a.heap.stackwords=a.nstack=b.heap.stackwords=b.nstack=256;
 		}
 		if(strcmp(argv[3],"limit")==0){
-			nvexecsetframelimit(&a, 3);
-			nvexecsetframelimit(&b, 3);
+			nvexecsetframelimit(&a, recursive ? 5 : 3);
+			nvexecsetframelimit(&b, recursive ? 5 : 3);
 		}
 		a.work.count=b.work.count=seed%NvWorkunit;
 		if(i<0 && seed==69 && strcmp(argv[2],"grid_arms")==0)
@@ -226,6 +382,8 @@ main(int argc, char **argv)
 			if((through || build) && (a.heap.words!=b.heap.words || a.heap.cur->top!=b.heap.cur->top))
 				sysfatal("heap cursor mismatch at grant %d", q);
 			collect=s==NvYield && b.nframe>=4 && q==63;
+			if(recursive && s==NvYield && q==127 && b.nframe>=2)
+				collect=1;
 			if(s==NvYield && q==7 && strcmp(argv[2],"checksum_probe")==0)
 				collect=1;
 			if(s==NvYield && b.nframe>=3 && q==17 && strcmp(argv[2],"nested_rows")==0)
@@ -275,7 +433,7 @@ main(int argc, char **argv)
 		sysfatal("no nested collection");
 	if(through && (!inner || !outer))
 		sysfatal("missing collection in caller or callee");
-	if((structured || grid || wide) && !collections)
+	if((structured || grid || wide || (recursive && strcmp(argv[3],"limit")!=0)) && !collections)
 		sysfatal("no collection with tagged roots");
 	if(strcmp(argv[2],"checksum_probe")==0){
 		int leaf, parent;

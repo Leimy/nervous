@@ -88,6 +88,14 @@ matches(NvFunc *f)
 	       v[22].op == Orecur && v[22].a == Header && v[22].b == 2;
 }
 
+/* Keep the dedicated integer descent reachable while it warms up.
+ * Called during loop compilation only, never on the dispatch path. */
+int
+nvavlowns(NvModule *m, NvFunc *f)
+{
+	return sites != nil && m == module && matches(f);
+}
+
 static void*
 publish(NvFunc *f)
 {

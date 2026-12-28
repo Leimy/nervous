@@ -1,0 +1,114 @@
+#!/bin/rc
+# Run from the project root. Supply an optional baseline maps.nv.
+rfork en
+if(! ~ $objtype amd64 arm64) exit architecture
+if(! ~ $#* 0 1){echo 'usage: rc bench/map-build/height/run.rc [old-maps.nv]' >[1=2]; exit usage}
+d=bench/map-build/height
+old=$1
+if(~ $#* 0){
+    git/fs </dev/null >/dev/null >[2]/dev/null || exit git
+    old=.git/fs/object/1e8a8ce6aa8383039e83405ce33f0598f46c524c/tree/lib/maps.nv
+}
+mkdir -p /tmp/nervous || exit scratch
+w=/tmp/nervous/map-height-$pid
+mkdir -m 700 $w && mkdir $w/build $w/lab || exit scratch
+fn fail {echo 'map benchmark failed' $* 'in' $w >[1=2];exit bench}
+cp $old $w/baseline.nv && cp $d/^(bench.c mix.nv other.nv) $w/lab || fail copy
+tar c mkfile cmd/nervous/*.c cmd/nervous/*.h include/*.h lib/*.c lib/*.h lib/*.nv bench/library.nv |
+    @{cd $w/build && tar x} || fail snapshot
+cd $w/build || fail cd
+for(f in /env/nervous_*) rm -f $f
+path=(/bin .)
+nervous_direct=1
+nervous_nested=1
+nervous_pairs=1
+nervous_child=0
+nervous_callbackjit=1
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_disableloops=0
+nervous_loopjit=1
+nervous_avljit=1
+cc=6c
+ld=6l
+o=6
+if(~ $objtype arm64){
+    cc=7c
+    ld=7l
+    o=7
+}
+libs=lib/^(alloc bcread bytecode gc patbc pattern process port sched value verify vm)^.$o
+fn builddriver {
+    mk nervous && cp ../lab/bench.c . &&
+    $cc -FTVw -Iinclude -o bench.$o bench.c &&
+    $cc -FTVw -DNVAVLJIT -o execjit.$o lib/exec.c &&
+    $cc -FTVw -o avl.$o lib/avljit.c &&
+    $cc -FTVw -o new.$o lib/loopjit.c &&
+    $cc -FTVw -o arch.$o lib/jit$objtype.c &&
+    $ld -o nv-new bench.$o execjit.$o avl.$o new.$o arch.$o $libs || exit build
+    # Only the separate diagnostic executable records stack growth.
+    awk '{print} /e->heap.stackwords = cap;/ {print "    fprint(2, \"capacity %lud\\n\", cap);"}' lib/exec.c >lib/stack.c &&
+    $cc -FTVw -DNVAVLJIT -o stack.$o lib/stack.c &&
+    $ld -o nv-stack bench.$o stack.$o avl.$o new.$o arch.$o $libs || exit stack
+    mkdir ../oldlib && cp lib/*.nv ../oldlib && cp ../baseline.nv ../oldlib/maps.nv || exit baseline
+    for(mode in old new){
+        dir=lib
+        if(~ $mode old)dir=../oldlib
+        ./nervous -L $dir -c bench/library.nv >$mode.nvb &&
+        ./nervous -L $dir -c ../lab/mix.nv >mix-$mode.nvb &&
+        ./nervous -L $dir -c ../lab/other.nv >other-$mode.nvb || exit save
+        ./nervous -p 1 -X $mode.nvb table 4096 >../$mode-asc.tree &&
+        ./nervous -p 1 -X other-$mode.nvb desc 4096 >../$mode-desc.tree &&
+        ./nervous -p 1 -X other-$mode.nvb verify_desc 4096 >../sum &&
+        grep -s '^25171968$' ../sum &&
+        ./nervous -p 1 -X other-$mode.nvb final_tree >../$mode-last.tree &&
+        ./nervous -p 1 -X mix-$mode.nvb shape 8192 >../$mode-mixed.tree || exit table
+    }
+    for(name in asc desc last mixed) cmp ../old-$name.tree ../new-$name.tree || exit shape
+    exit ''
+}
+@{builddriver} >../driver.log >[2=1] || { tail -16 ../driver.log >[1=2]; fail driver }
+fn job {
+    kind=$1
+    mode=$2
+    jit=1
+    if(~ $kind off) jit=0
+    args=($mode.nvb folded 4096 0)
+    if(~ $kind desc) args=(other-$mode.nvb reverse 4096)
+    if(~ $kind replace) args=(other-$mode.nvb replace)
+    if(~ $kind mixed) args=(mix-$mode.nvb mixed)
+    if(~ $kind full) args=($mode.nvb folded 4096 256)
+    if(~ $3 stack){
+        nervous_loopjit=$jit nervous_avljit=$jit alarm 30 ./nv-stack 1 0 $args >../out >[2]../stats || fail stack
+        awk '/^capacity / {words=$2} END {if(!words) exit 1; print words}' ../stats >../$kind-$mode.cap || fail capacity
+        exit ''
+    }
+    nervous_loopjit=$jit nervous_avljit=$jit alarm 30 ./nv-new 5 0 $args >../out >[2]../stats || fail $kind $mode
+    echo $sysname $3 $kind $mode `{cat ../$kind-$mode.cap} >../label
+    awk '
+        BEGIN {OFS="\t"}
+        NR==1 {host=$1; b=$2; task=$3; mode=$4; stack=$5; next}
+        NR==2 {answer=$1}
+        NR<=6 {if($1!=answer)bad=1; next}
+        /^trial / {
+            if(n && (r!=$6 || d!=$8 || gc!=$12))bad=1
+            if($2!=n || $10!=0)bad=1
+            ns[n++]=$4; r=$6; d=$8; gc=$12
+        }
+        /^stats: loop JIT / {sites=$4; native=$8; seen++}
+        END {
+            if(bad || n!=5 || seen!=1)exit 1
+            print host,b,task,mode,answer,r,d,gc,sites,native,stack,ns[0],ns[1],ns[2],ns[3],ns[4]
+        }
+    ' ../label ../out ../stats || fail stats $kind $mode
+}
+kinds=(asc desc mixed replace full off)
+for(n in old new) for(k in $kinds) @{job $k $n stack} || fail diagnostic
+echo 'host	block	task	case	answer	reductions	dispatches	collections	process_sites	process_native	stack_words	first_ns	warm1_ns	warm2_ns	warm3_ns	warm4_ns'
+for(b in 0 1 2 3 4 5 6 7 8 9 10 11){
+    order=(old new)
+    if(~ $b 1 3 5 7 9 11) order=(new old)
+    for(k in $kinds) for(n in $order) job $k $n $b
+}
+cd /tmp && rm -r $w || exit cleanup
+exit ''

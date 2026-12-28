@@ -1,5 +1,6 @@
 void nvavlstart(NvModule*, int);
 void nvavlstop(int);
+int nvavlowns(NvModule*, NvFunc*);
 uvlong nvavlwalk(NvExec*, NvFunc*, NvTerm*, uvlong);
 /* One byte per function in the active single-scheduler loop JIT.
  * A bit permits a probe. Only the slow path can authorize execution. */

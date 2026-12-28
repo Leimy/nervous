@@ -103,6 +103,21 @@ Function constants retain symbolic names in the saved module. Module setup resol
 
 `callregs` pushes a normal return frame and passes `count` consecutive caller registers into callee registers X1 through Xcount. X0 starts uninitialized. The verifier checks that the callee begins with an arity test on X0 and the matching ordered tuple projections. Register entry skips those instructions and begins at the next PC, including any constant loads, patterns and guards. Definite-initialization analysis covers both entries. Each argument stays rooted in the caller through any collection or stack growth needed to push the new frame.
 
+For a one-argument `callregs`, the verifier also recognizes two consecutive
+patterns after the unpack. An atom returns a small integer constant, and
+a tuple of a known arity returns one field. The executor can then write
+the result directly to the caller without pushing a frame. For example,
+`maps.height` returns zero for the empty map or the height field of a
+node. Recognition depends only on the verified instructions. There is
+no new opcode or saved metadata.
+
+Including the call and return, the atom path costs four reductions and
+the tuple path costs five. The entire path must fit in the remaining
+grant and an ordinary frame must fit without growth or collection.
+A mismatch runs the original call so later clauses and faults still
+work. Tracing, GC stress, collection retries and heap or work limits
+also use ordinary dispatch.
+
 The compiler emits this instruction for non-tail calls when every clause of the callee has the same positive arity and it matches the call. Clause patterns and guards still run in source order. Mixed-arity functions keep tuple calls. If the expanded entries exceed a register, instruction, or constant limit, the compiler retries the module with the earlier self-tail-call eligibility rule. Ordinary calls, spawns and external entry points can still use the tuple entry of the same function. Older saved modules run on the updated executor. Reading a saved `callregs` requires the updated VM. [Prime-count measurements](../bench/runs/register-calls/README.md)
 
 For a single comparison in a clause guard, the compiler emits a guarded branch.
@@ -186,7 +201,7 @@ Every ordinary branch preserves the active guard identity. Only falling through 
 
 `loadk`, `move`, `tuple`, `call`, `callregs`, `closure`, `apply`, `getelem`, arithmetic, ordering, `self`, `makeref`, `send`, `spawn`, `monitor`, `spawn_monitor`, `demonitor`, `print`, `eprint`, `istype`, `binalloc`, `binappint`, `binappbin`, `binappend`, `binbyteat`, `binintget`, `binbinget`, and `binremget` initialize their destination. `binbyteat`, `binintget` and `binbinget` write their destination only on their fallthrough, so their fail-target edge carries the state from before the instruction. `guard` has two successors, its fallthrough and its fail target; one edge from the `guard` itself is sufficient for definite initialization because registers are only ever set, so the set live at the `guard` is a subset of the set live at any instruction in the guarded region. `recvbegin` and `recvnext` initialize both distinct destination registers. `send` reads its PID and message registers; `spawn` reads its argument-tuple register; `exit` reads its reason register; `print` and `eprint` read their value register. Tests read their inputs and branch to the next instruction on success or the explicit failure target on failure. `recvwait` transfers to its retry target after wakeup; `recvwaitdeadline` has two successors, its retry target and its ordinary fallthrough into the timeout body, and both are checked. `recur`, `jump`, `recvwait`, `return`, `tailcall`, `tailapply`, `exit`, and `fail` have no fallthrough. `istype`'s kind operand must name a real term kind.
 
-Tuple entry initializes X0 with the semantic argument tuple; all other X registers begin uninitialized. The `call` and `tailcall` instructions place their argument-tuple register in the callee's X0. All initialized X registers are conservatively roots at call and allocation safe points.
+Tuple entry initializes X0 with the semantic argument tuple; all other X registers begin uninitialized. On ordinary tuple entry, `call` and `tailcall` place the argument tuple in the callee's X0. A [verified four-argument tail call](#four-argument-tail-calls) can enter directly with X1 through X4 initialized. All initialized X registers are conservatively roots at call and allocation safe points.
 
 ## Local monitoring (D092)
 
@@ -305,3 +320,24 @@ keep all live terms. [Guarded native callbacks](../tools/jit/README.md#guarded-c
 can eliminate a frame for a small leaf while charging the same work.
 A direct `callregs` to such a leaf continues to skip the prologue and its
 charges.
+
+### Four-argument tail calls
+
+When a four-element `tuple` is immediately followed by a static
+`tailcall` consuming its destination, either executor can use the
+verified register entry above. The target must unpack exactly four
+arguments and be safe to enter at PC 5 without X0. The executor moves
+the four arguments into X1 through X4 before clearing X0 and the new
+frame's scratch registers. Overlap is allowed. The caller and result
+destination stay in place. The new frame roots the live arguments
+across a moving collection.
+
+The whole sequence costs seven reductions (tuple, tail call, arity
+test and four projections). With a smaller grant the executor runs
+the original instructions and may yield inside the prologue. Stack
+growth, tracing, forced collection, allocation retries and explicit
+heap or traversal limits also keep tuple dispatch. The saved bytecode
+and scheduler quantum are unchanged.
+
+[Regression checks](../tests/jit/tail4.rc) cover grants of one through
+seven reductions, moving GC and peer progress on a single scheduler.

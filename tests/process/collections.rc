@@ -23,6 +23,9 @@ for(mode in source saved){
     }
     check '''ok' $args main
     check '''ok' $args churn
+    check '''ok' $args randomized 1729 512
+    # Keep the recursive put frame small enough for this bounded actor.
+    check '''ok' -H 2560 $args bounded_map
     check '''ok' -G $args mailbox
     check '''ok' -p 2 $args mailbox
     check '[${''counter, 2}, ${''logger, 1}]' $example main
@@ -35,6 +38,10 @@ fn reject {
     if(./nervous $* >$tmp/out >[2]$tmp/err){echo expected failure $*; exit accepted}
     grep -s $want $tmp/err || {cat $tmp/err; exit wrong-error}
 }
+check '''ok' -G -X $bc randomized 65537 12
+check '''ok' -H 8192 -X $bc randomized 214013 512
+reject system_limit -H 2048 -X $bc bounded_map
+echo ok - persistent AVL updates, randomized insert and remove, moving GC and heap limits
 reject system_limit -w 100 -X $bc comparison_limit
 reject system_limit -X $bc depth_limit
 reject length_mismatch -X $bc bad_zip

@@ -125,6 +125,15 @@ fn main() {
 The result is `[7, 42]`. Updates return new values and share the
 unchanged subtrees of an AVL tree. Lookup, insertion and deletion use
 O(log n) key comparisons. A comparison can itself walk a long key.
+
+On the way back from an insertion, `maps.put` checks the updated child's
+height. If it is still below the old parent height, the parent stays
+balanced at that height. The update copies the parent, recomputes its
+size and shares the unchanged sibling. Replacing a value keeps the size
+unchanged. Deletion can shorten a subtree, so `maps.remove` checks the
+balance at every ancestor. Existing maps and iterators keep their
+original contents.
+
 Use [intmap](#integer-maps) for integer-only workloads that need floor
 lookup or the specialized AVL JIT.
 

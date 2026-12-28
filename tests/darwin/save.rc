@@ -15,7 +15,7 @@ cp bench/runs/independent-rings/manyrings.erl $out || exit reference
 save tests/darwin/smoke.nv smoke
 save tests/process/collections.nv collections
 save tests/process/functions.nv functions
-for(f in loops lookup child boxed selector)
+for(f in loops lookup child boxed selector recursive tail4)
     save tests/jit/$f.nv $f
 cat tests/jit/lookup.nv >$out/pressure.nv &&
     awk -f tests/jit/pressure.awk >>$out/pressure.nv || exit pressure

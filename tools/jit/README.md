@@ -213,8 +213,9 @@ and [grant test](../../tests/jit/grants.c).
 
 On fixed ARM64, `nervous_loopjit=1` with one scheduler also enables
 a direct call to a separately compiled loop and a return to the generated
-caller. The regular `nervous` binary, the AVL switch and AMD64 behavior
-are unchanged. Use the same executable for comparisons.
+caller. AMD64 supports [recursive calls within one block](recursive.md).
+Calls between separate native blocks still require ARM64. Use the same
+executable for comparisons.
 
 ```rc
 mk jit
@@ -225,8 +226,9 @@ nervous_loopjit=1 nervous_nested=0 ./nervous-jit -p 1 -s -L lib -I -r examples/f
 
 - `nervous_nested=0` disables the checked-grid extension. Simple direct
   leaf calls stay eligible.
-- `nervous_direct=0` disables both direct paths. Ordinary compiled
-  loops, VM frame transitions and inlined chains remain eligible.
+- `nervous_direct=0` disables both direct paths and single-block recursive
+  calls. Ordinary compiled loops, VM frame transitions and inlined chains
+  remain eligible.
 - Leave both controls unset or empty for the defaults. A value of 1
   also allows a path. Neither control can turn on JIT execution.
 
@@ -426,6 +428,10 @@ and short grants leave control at the return PC. Root results still use
 the normal copy and limit checks. See the [measurements](../../bench/runs/jit-frames/README.md).
 
 ## Guarded callbacks
+
+See [recursive folds](recursive.md) for register preservation on ARM64
+and AMD64, runtime atom tests, inlined callbacks on return and map fold
+timings.
 
 The single-scheduler ARM64 and AMD64 loop JITs can inline a small function
 passed as a value. The interpreter also supports [indirect register
