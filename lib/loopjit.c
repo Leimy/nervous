@@ -19,15 +19,30 @@ enum {
 	MinTrial = 250, /* one quarter of the launcher quantum */
 	Minprefix = 8, /* avoid a round trip for a few guards and moves */
 	Regs = JitRegs,
+	CompareRequest = 2, /* descent returned two terms in scratch */
+	CompareVisits = 8*NvWorkunit, /* cap speculative comparison work */
 	AtomRegs = 32,
 	Maxpaths = 64,
 	Done = 1, ShortGrant = 3,
 };
 
+typedef struct Arm Arm;
+struct Arm {
+	int pc, downcost, visits, upcost, words, stack, child;
+	int tailcost, target;
+	void *down, *up;
+};
+typedef struct Rebuild Rebuild;
+static void freerebuild(Rebuild*);
+static uvlong rebuilddown, rebuildreturns, constructed, constructcost;
+static int rebuild, keycompare;
+static uvlong keydescents, keyvisits, keylimits;
 typedef struct LoopSite LoopSite;
 typedef struct Path Path;
 typedef struct Compiler Compiler;
 struct LoopSite {
+	Rebuild *rebuild;
+	Arm *constructor;
 	int hits, pc, keep, binary, tagged, framewords, builds, linked;
 	int grids, helperarity;
 	int callback; /* sampled kept register and function index, never a heap pointer */
@@ -103,10 +118,41 @@ enabled(char *name)
 	return on;
 }
 
+/* Decide once per image. Only small, nonrecursive helpers with a
+ * register entry, a tuple result and optional verified accessors are
+ * worth probing. The emitter still has to prove every compiled path. */
+static int
+tuplecandidate(NvModule *m, NvFunc *f)
+{
+	NvInsn *v;
+	int pc, fn, found;
+
+	if(f->applypc < 2 || f->ninsn > 64)
+		return 0;
+	found = 0;
+	for(pc = f->applypc; pc < f->ninsn; pc++){
+		v = f->insn+pc;
+		switch(v->op){
+		case Otuple:
+			found = 1;
+			break;
+		case Ocallregs:
+			fn = m->konst[v->b].call.index;
+			if(fn < 0 || !m->func[fn].accessarity)
+				return 0;
+			break;
+		case Orecur: case Otailcall: case Ocall: case Oapply: case Otailapply:
+			return 0;
+		}
+	}
+	return found;
+}
+
 void
 nvloopstart(NvModule *m, int schedulers)
 {
 	char *flag;
+	int i;
 
 	if(schedulers != 1)
 		return;
@@ -121,6 +167,8 @@ nvloopstart(NvModule *m, int schedulers)
 			callbacks = enabled("nervous_callbackjit");
 			selfcalls = enabled("nervous_direct");
 			direct = selfcalls && nvjitcanlink();
+			rebuild = direct && enabled("nervous_rebuild");
+			keycompare = rebuild && enabled("nervous_termjit");
 			nestedgrid = direct && enabled("nervous_nested");
 			if(direct){
 				char *opt;
@@ -136,6 +184,10 @@ nvloopstart(NvModule *m, int schedulers)
 			nvjitprobes.flags = (uchar*)(sites+m->nfunc);
 			memset(nvjitprobes.flags, JitTryLoop | JitTryEntry |
 				(calls ? JitTryCall : 0) | (posts ? JitTryPost : 0), m->nfunc);
+			if(direct && enabled("nervous_tuplejit"))
+				for(i = 0; i < m->nfunc; i++)
+					if(tuplecandidate(m, m->func+i))
+						nvjitprobes.flags[i] |= JitTuple;
 			nvjitprobes.image = m;
 		}
 	}
@@ -150,6 +202,17 @@ nvloopstop(int stats)
 	nvjitprobes.image = nil;
 	nvjitprobes.flags = nil;
 	freepairs(stats);
+	if(stats && (rebuilddown || rebuildreturns))
+		fprint(2, "stats: JIT rebuild %llud descents, %llud returns\n", rebuilddown, rebuildreturns);
+	if(stats && constructed)
+		fprint(2, "stats: JIT tuples %llud returns, %llud reductions\n", constructed, constructcost);
+	constructed = constructcost = 0;
+	rebuilddown = rebuildreturns = 0;
+	if(stats && (keydescents || keylimits))
+		fprint(2, "stats: JIT termcmp %llud descents, %llud visits, %llud limited\n",
+			keydescents, keyvisits, keylimits);
+	keydescents = keyvisits = keylimits = 0;
+	rebuild = keycompare = 0;
 	if(stats && selfbatches)
 		fprint(2, "stats: JIT recursion %llud batches, %llud reductions\n", selfbatches, selfcost);
 	selfbatches = selfcost = 0;
@@ -202,6 +265,14 @@ nvloopstop(int stats)
 	}
 	completed = suspended = nested = 0;
 	if(sites != nil){
+		for(i = 0; i < module->nfunc; i++){
+			if(sites[i].rebuild)
+				freerebuild(sites[i].rebuild);
+			if(sites[i].constructor){
+				nvjitfree(sites[i].constructor->up);
+				free(sites[i].constructor);
+			}
+		}
 		for(i = 0; i < module->nfunc; i++)
 			if(sites[i].text != nil)
 				nvjitfree(sites[i].text);
@@ -2204,6 +2275,751 @@ eligible(NvExec *e, uvlong budget)
 	   e->branchpending || e->work.count >= NvWorkunit);
 }
 
+/* A recursive register call without a recur backedge can still be hot.
+ * Compile one guarded descent and one constructor ending in return per
+ * call site. Keep the real frame as the checkpoint until the last guard.
+ * Never embed an actor address or call a helper on the native stack. */
+typedef struct Trace Trace;
+typedef struct Split Split;
+struct Rebuild {
+	int hits, n, recent;
+	Arm arm[2], leaf;
+};
+struct Trace {
+	Path types;
+	int reg[NvMaxreg];
+	uchar dirty[NvMaxreg];
+	int next, helper;
+};
+/* A standalone constructor may fork once. Both paths must prove the
+ * same reservation, but can return different reduction charges. */
+struct Split {
+	Trace other;
+	int pc, branch, cost;
+};
+
+/* R1 points to the current frame registers. Moves only change the
+ * compile-time bindings. A tail helper has no access to its old frame. */
+static int
+readslot(Compiler *c, Trace *t, int v)
+{
+	int a;
+
+	if(t->reg[v])
+		return t->reg[v];
+	if(t->helper || t->next >= Regs)
+		return 0;
+	a = t->next++;
+	emit(c, Jload, a, 1, v);
+	t->types.terms |= 1U<<a;
+	return t->reg[v] = a;
+}
+
+static int
+projectable(Compiler *c, Trace *t, int a, int n)
+{
+	if(!a || n < 0 || n > 15)
+		return 0;
+	if(t->types.shape[a] != NvHdr(Btuple,n)){
+		boxheader(c, a);
+		emit(c, Jcmpi, 17, NvHdr(Btuple,n), 0);
+		branch(c, Ne, Done);
+		t->types.shape[a] = NvHdr(Btuple,n);
+	}
+	return 1;
+}
+
+/* Prove that the constructor is the result. No effect, failure, GC
+ * point or branch depending on the allocated value may follow it. */
+static int
+finaltuple(Compiler *c, Trace *t, NvFunc *f, int pc, Arm *arm, int standalone)
+{
+	int i, src[Regs], result, n;
+	NvInsn *v, *in;
+
+	v = f->insn+pc;
+	n = v->c;
+	if(n < 1 || n > nelem(src))
+		return 0;
+	result = v->a;
+	for(;;){
+		if(++pc >= f->ninsn || pc-(v-f->insn) > 16)
+			return 0;
+		in = f->insn+pc;
+		arm->upcost++;
+		if(in->op == Omove && in->b == result)
+			result = in->a;
+		else if(in->op == Ojump && in->a > pc)
+			pc = in->a-1;
+		else if(in->op == Oreturn && in->a == result)
+			break;
+		else
+			return 0;
+	}
+	for(i = 0; i < n; i++)
+		if(!(src[i] = readslot(c, t, v->b+i)))
+			return 0;
+	/* The caller checked the entire reservation. No exits after here. */
+	emit(c, Jload, 0, 0, 1);
+	literal(c, 17, NvHdr(Btuple,n));
+	emit(c, Jstore, 17, 0, 0);
+	for(i = 0; i < n; i++)
+		emit(c, Jstore, src[i], 0, i+1);
+	if(standalone){
+		/* R16 counts one saved instruction per atom accessor arm. */
+		literal(c, 0, arm->upcost);
+		emit(c, Jsub, 0, 0, 16);
+	}
+	emit(c, Jret, 0, 0, 0);
+	arm->words = 1+n;
+	return 1;
+}
+
+/* A failed ordering test may select a different tail helper. Forward
+ * its four arguments to the executor if the entire arm consists of
+ * moves, tuple, tailcall. Returning 1 requests that transfer. */
+static int
+tailarm(Compiler *c, Trace *t, NvFunc *f, int pc, Arm *arm)
+{
+	int i, j, fn, src[4];
+	NvInsn *v;
+
+	if(!t->helper || arm->tailcost || pc+5 >= f->ninsn)
+		return 0;
+	v = f->insn+pc;
+	if(v[4].op != Otuple || v[4].c != 4 ||
+	   v[5].op != Otailcall || v[5].b != v[4].a)
+		return 0;
+	fn = module->konst[v[5].a].call.index;
+	if(fn < 0 || module->func[fn].applypc != 5)
+		return 0;
+	for(i = 0; i < 4; i++){
+		if(v[i].op != Omove || v[i].a != v[4].b+i)
+			return 0;
+		j = v[i].b-v[4].b;
+		src[i] = j >= 0 && j < i ? src[j] : t->reg[v[i].b];
+		if(!src[i])
+			return 0;
+	}
+	for(i = 0; i < 4; i++)
+		emit(c, Jstore, src[i], 0, 2+i);
+	literal(c, 0, 1);
+	emit(c, Jret, 0, 0, 0);
+	arm->target = fn;
+	arm->tailcost = arm->upcost+4+7;
+	return 1;
+}
+
+/* A descent is read-only until its final stores. For the first termcmp
+ * only, ask the executor to compare other terms using the language's
+ * order. On reentry use the tagged result only for the exact same two
+ * operands. A sibling trace may share that comparison at this depth.
+ * Later termcmp instructions still require two small integers. */
+static int
+descentcmp(Compiler *c, Trace *t, Arm *arm, int a, int b, int d)
+{
+	int general, cached, left, right, end;
+
+	cached = left = right = 0;
+	general = keycompare && !arm->visits;
+	if(general){
+		if(!term(&t->types, b) || !term(&t->types, d) || c->n+32 >= Maxops)
+			return 0;
+		emit(c, Jload, a, 0, 1);
+		emit(c, Jcmpi, a, 0, 0);
+		cached = c->n;
+		branch(c, Ne, Done);
+		emit(c, Jmask, 17, b, 3);
+		emit(c, Jcmpi, 17, NvTagint, 0);
+		left = c->n;
+		branch(c, Ne, Done);
+		emit(c, Jmask, 17, d, 3);
+		emit(c, Jcmpi, 17, NvTagint, 0);
+		right = c->n;
+		branch(c, Ne, Done);
+	}else if(!small(c, &t->types, b) || !small(c, &t->types, d))
+		return 0;
+
+	/* Every comparison costs at least one visit. Only the result
+	 * is known to be a small integer on both paths. */
+	arm->visits++;
+	t->types.ints |= 1U<<a;
+	literal(c, a, NvTagint);
+	emit(c, Jcmp, b, d, 0);
+	branch(c, Eq, c->n+5);
+	branch(c, Lt, c->n+3);
+	emit(c, Jaddi, a, a, 4);
+	jump(c, c->n+2);
+	emit(c, Jsubi, a, a, 4);
+	if(general){
+		end = c->n;
+		jump(c, Done);
+		c->code[left].d = c->code[right].d = c->n;
+		emit(c, Jstore, b, 0, 2);
+		emit(c, Jstore, d, 0, 3);
+		literal(c, 0, CompareRequest);
+		emit(c, Jret, 0, 0, 0);
+		c->code[cached].d = c->n;
+		emit(c, Jload, 17, 0, 2);
+		emit(c, Jcmp, b, 17, 0);
+		branch(c, Ne, Done);
+		emit(c, Jload, 17, 0, 3);
+		emit(c, Jcmp, d, 17, 0);
+		branch(c, Ne, Done);
+		c->code[end].d = c->n;
+	}
+	return 1;
+}
+
+/* Argument 0 points to the registers and, for constructors, a heap
+ * cursor. Recursive returns also have four slots for tail arguments.
+ * Descents have a comparison result slot and two operand slots.
+ * A guard miss returns nil. Recursive paths return CompareRequest,
+ * 1 for a descent or tail transfer, or a new tuple. Standalone paths
+ * (split != nil) return their charge and use the supplied heap cursor. */
+static int
+rebuildpath(Compiler *c, NvFunc *f, Arm *arm, int up, Split *split)
+{
+	Trace trace, *t;
+	NvInsn *in, *call;
+	NvFunc *g;
+	NvConst *k;
+	int i, pc, stop, a, b, d, args[4], *cost, steps, take;
+	int maxcost, words, atom;
+
+	t = &trace;
+	memset(t, 0, sizeof *t);
+	t->next = 2;
+	maxcost = words = 0;
+	pc = up ? arm->pc : f->applypc;
+	stop = up ? -1 : arm->pc-1;
+	cost = up ? &arm->upcost : &arm->downcost;
+	c->n = 0;
+	jump(c, 3);
+	literal(c, 0, 0);	/* Done: leave the VM state unchanged. */
+	emit(c, Jret, 0, 0, 0);
+	emit(c, Jload, 1, 0, 0);
+	if(split)
+		literal(c, 16, 0);
+	for(steps = 0; steps < 80 && pc < f->ninsn && c->n < Maxops; steps++){
+		in = f->insn+pc;
+		(*cost)++;
+		if(pc == stop){
+			/* Match pushframe exactly, including initialized scratch
+			 * roots the collector will see in this suspended parent. */
+			for(i = 0; i < f->nreg; i++)
+				if(t->dirty[i])
+					emit(c, Jstore, t->reg[i], 1, i);
+			literal(c, 0, 1);
+			emit(c, Jret, 0, 0, 0);
+			return 1;
+		}
+		pc++;
+		switch(in->op){
+		case Ojump:
+			if(in->a < pc)
+				return 0;
+			pc = in->a;
+			continue;
+		case Otestatom: case Otestint:
+			b = readslot(c, t, in->a);
+			k = module->konst+in->b;
+			if(!b || in->c < pc)
+				return 0;
+			if(in->op == Otestatom){
+				if(!k->atom)
+					return 0;
+				literal(c, 17, k->atom);
+			}else{
+				if(k->ival < NvMinsmall || k->ival > NvMaxsmall || !small(c, &t->types, b))
+					return 0;
+				literal(c, 17, ((NvTerm)k->ival<<2)|NvTagint);
+			}
+			emit(c, Jcmp, b, 17, 0);
+			take = in->c <= stop;
+			branch(c, take ? Eq : Ne, Done);
+			if(take)
+				pc = in->c;
+			continue;
+		case Otestarity:
+			if(!projectable(c, t, readslot(c, t, in->a), in->b))
+				return 0;
+			continue;
+		case Otestlt: case Otestle: case Otestgt: case Otestge:
+			b = readslot(c, t, in->a);
+			d = readslot(c, t, in->b);
+			if(!small(c, &t->types, b) || !small(c, &t->types, d))
+				return 0;
+			emit(c, Jcmp, b, d, 0);
+			(*cost)++; /* ordering branch charge */
+			if(split){
+				if(split->branch || in->c < pc || c->n >= Maxops)
+					return 0;
+				split->pc = in->c;
+				split->branch = c->n;
+				split->cost = *cost;
+				split->other = *t;
+				branch(c, condition(in->op)^1, Done);
+				continue;
+			}
+			i = c->n;
+			branch(c, condition(in->op)^1, Done);
+			if(tailarm(c, t, f, in->c, arm)){
+				c->code[i].a ^= 1;
+				c->code[i].d = c->n;
+			}
+			continue;
+		case Otuple:
+			if(!up)
+				return 0;
+			if(in->c != 4 || pc >= f->ninsn || f->insn[pc].op != Otailcall){
+				if(!finaltuple(c, t, f, pc-1, arm, split != nil))
+					return 0;
+				if(!split || !split->branch)
+					return 1;
+				if(words){
+					if(*cost < maxcost)
+						*cost = maxcost;
+					return words == arm->words;
+				}
+				/* Emit the false arm from the pre-branch bindings. */
+				words = arm->words;
+				maxcost = *cost;
+				*cost = split->cost;
+				pc = split->pc;
+				c->code[split->branch].d = c->n;
+				*t = split->other;
+				continue;
+			}
+			/* Use precisely the executor's four-register tail ABI. */
+			call = f->insn+pc;
+			if(t->helper || call->b != in->a || module->konst[call->a].call.index < 0)
+				return 0;
+			g = module->func+module->konst[call->a].call.index;
+			if(g->applypc != 5)
+				return 0;
+			for(i = 0; i < 4; i++)
+				if(!(args[i] = readslot(c, t, in->b+i)))
+					return 0;
+			memset(t->reg, 0, sizeof t->reg);
+			memmove(t->reg+1, args, sizeof args);
+			t->helper = 1;
+			f = g;
+			pc = f->applypc;
+			arm->stack = NvFramehdr+f->nreg;
+			*cost += 1+pc;
+			continue;
+		case Omove:
+			a = readslot(c, t, in->b);
+			if(!a)
+				return 0;
+			break;
+		default:
+			if(t->next >= Regs)
+				return 0;
+			a = t->next++;
+			t->types.terms |= 1U<<a;
+			switch(in->op){
+			case Ogetelem:
+				b = readslot(c, t, in->b);
+				if(!b || in->c < 0 || in->c >= NvHdrlen(t->types.shape[b]))
+					return 0;
+				emit(c, Jload, a, b, 1+in->c);
+				break;
+			case Oloadk:
+				k = module->konst+in->b;
+				if(k->kind == Katom && k->atom)
+					literal(c, a, k->atom);
+				else if(k->kind == Kint && k->ival >= NvMinsmall && k->ival <= NvMaxsmall)
+					literal(c, a, ((NvTerm)k->ival<<2)|NvTagint);
+				else
+					return 0;
+				break;
+			case Oadd: case Osub:
+				b = readslot(c, t, in->b);
+				d = readslot(c, t, in->c);
+				if(!arithmetic(c, &t->types, in->op, a, b, d))
+					return 0;
+				t->types.ints |= 1U<<a;
+				break;
+			case Otermcmp:
+				b = readslot(c, t, in->b);
+				d = readslot(c, t, in->c);
+				if(up || !descentcmp(c, t, arm, a, b, d))
+					return 0;
+				break;
+			case Ocallregs:
+				if(!up || in->d != 1 || module->konst[in->b].call.index < 0)
+					return 0;
+				g = module->func+module->konst[in->b].call.index;
+				b = readslot(c, t, in->c);
+				if(!b || !g->accessarity || !module->konst[g->insn[2].b].atom)
+					return 0;
+				atom = 0;
+				if(split){
+					literal(c, 17, module->konst[g->insn[2].b].atom);
+					emit(c, Jcmp, b, 17, 0);
+					atom = c->n;
+					branch(c, Eq, Done);
+				}
+				if(!projectable(c, t, b, g->accessarity))
+					return 0;
+				emit(c, Jload, a, b, g->insn[6].c+1);
+				if(split){
+					i = c->n;
+					jump(c, Done);
+					if(c->n >= Maxops)
+						return 0;
+					c->code[atom].d = c->n;
+					choicevalue(c, a, -1-g->insn[3].b);
+					emit(c, Jaddi, 16, 16, 1);
+					c->code[i].d = c->n;
+					/* The atom arm did not prove a tuple shape. */
+					t->types.shape[b] = 0;
+				}
+				i = 2*NvFramehdr+f->nreg+g->nreg;
+				if(arm->stack < i)
+					arm->stack = i;
+				arm->child = 1;
+				*cost += 4;
+				break;
+			default:
+				return 0;
+			}
+		}
+		t->reg[in->a] = a;
+		t->dirty[in->a] = 1;
+	}
+	return 0;
+}
+
+static void
+freerebuild(Rebuild *s)
+{
+	int i;
+
+	for(i = 0; i < s->n; i++){
+		nvjitfree(s->arm[i].up);
+		if(s->arm[i].down)
+			nvjitfree(s->arm[i].down);
+	}
+	if(s->leaf.up)
+		nvjitfree(s->leaf.up);
+	free(s);
+}
+
+/* The verified caller's PC distinguishes the two children even after
+ * stack relocation, a scheduler turn or a tail call by the child. */
+static void
+rebuildcompile(NvFunc *f, Rebuild *s)
+{
+	Compiler *c;
+	Arm *a;
+	NvInsn *in;
+	int i;
+
+	if(!trycompile())
+		return;
+	c = mallocz(sizeof *c, 1);
+	if(!c)
+		return;
+	for(i = f->applypc; i < f->ninsn && s->n < nelem(s->arm); i++){
+		in = f->insn+i;
+		if(in->op != Ocallregs || module->konst[in->b].call.index != f-module->func)
+			continue;
+		a = &s->arm[s->n];
+		memset(a, 0, sizeof *a);
+		a->pc = i+1;
+		if(!rebuildpath(c, f, a, 1, nil) || c->n >= Maxops)
+			continue;
+		a->up = nvjitgenerate(c->code, c->n, JitLoop);
+		if(!a->up)
+			break;
+		published++;
+		s->n++;
+		if(rebuildpath(c, f, a, 0, nil) && c->n < Maxops){
+			a->down = nvjitgenerate(c->code, c->n, JitLoop);
+			if(a->down)
+				published++;
+		}
+	}
+	/* The same constructor rules cover a terminal arm at entry. */
+	a = &s->leaf;
+	a->pc = f->applypc;
+	if(s->n && rebuildpath(c, f, a, 1, nil) && c->n < Maxops){
+		a->up = nvjitgenerate(c->code, c->n, JitLoop);
+		if(a->up)
+			published++;
+	}
+	free(c);
+}
+
+static Arm*
+compiletuple(NvFunc *f)
+{
+	Arm *a;
+	Split *split;
+	Compiler *c;
+
+	if(!trycompile())
+		return nil;
+	a = mallocz(sizeof *a, 1);
+	if(!a)
+		return nil;
+	c = mallocz(sizeof *c, 1);
+	split = mallocz(sizeof *split, 1);
+	a->pc = f->applypc;
+	if(c && split && rebuildpath(c, f, a, 1, split) && c->n < Maxops)
+		a->up = nvjitgenerate(c->code, c->n, JitLoop);
+	free(split);
+	free(c);
+	if(!a->up){
+		free(a);
+		return nil;
+	}
+	published++;
+	return a;
+}
+
+/* The executor has already entered the real frame. Reserve for the
+ * longest path, then charge exactly the path taken. Nil means no
+ * stores and no charge. The executor owns the pop and continuation. */
+uvlong
+nvloopconstruct(NvExec *e, NvFunc *f, uvlong budget, NvTerm *value)
+{
+	LoopSite *site;
+	Arm *a;
+	NvChunk *h;
+	NvTerm *caller, snap[2];
+	uvlong used;
+	int fn;
+
+	if(!eligible(e, budget) || !e->heap.managed || e->nframe < 2)
+		return 0;
+	fn = f-module->func;
+	site = sites+fn;
+	a = site->constructor;
+	if(!a){
+		if(++site->hits < Hot)
+			return 0;
+		a = site->constructor = compiletuple(f);
+		if(!a){
+			nvjitprobes.flags[fn] &= ~JitTuple;
+			return 0;
+		}
+	}
+	h = e->heap.cur;
+	if(!h || e->heap.words >= h->cap || a->upcost > budget ||
+	   a->words > h->cap-h->top || a->words > h->cap-e->heap.words ||
+	   a->stack > e->nstack-e->fp || (a->child && e->nframe >= e->maxframe))
+		return 0;
+	if(a->words == 3){
+		caller = e->stack+e->stack[e->fp+NvFramecaller];
+		if(module->func[caller[NvFramefunc]].insn[caller[NvFramepc]].op == Oeqpair)
+			return 0;
+	}
+	snap[0] = (uintptr)(e->stack+e->fp+NvFramehdr);
+	snap[1] = (uintptr)(h->word+h->top);
+	used = ((NvTerm(*)(NvTerm*))a->up)(snap);
+	if(used){
+		*value = snap[1];
+		h->top += a->words;
+		e->heap.words += a->words;
+		e->heap.exhausted = 0;
+		builtwords += a->words;
+		constructed++;
+		constructcost += used;
+		batches++;
+		reductions += used;
+	}
+	return used;
+}
+
+static uvlong rebuildup(NvExec*, NvFunc*, int, uvlong, int*);
+
+/* Each successful path is indivisible and bounded. Push only into
+ * existing frame capacity. The next child starts at its verified PC.
+ * No pointer into this window is retained after the batch. */
+uvlong
+nvrebuildenter(NvExec *e, uvlong budget)
+{
+	NvTerm *frame, *r, snap[4], status;
+	NvWork visits;
+	NvFunc *f;
+	NvInsn *call;
+	Rebuild *s;
+	Arm *a;
+	int i, fn, stride, resume, cmp;
+	uvlong used, cost, work, extra;
+
+	if(!eligible(e, budget) || !e->heap.cur || e->heap.words > e->heap.cur->cap)
+		return 0;
+	fn = e->stack[e->fp+NvFramefunc];
+	s = sites[fn].rebuild;
+	f = module->func+fn;
+	if(s->hits < Hot){
+		if(++s->hits < Hot)
+			return 0;
+		rebuildcompile(f, s);
+		if(!s->n){
+			nvjitprobes.flags[fn] &= ~JitRebuild;
+			return 0;
+		}
+	}
+	used = cost = work = 0;
+	a = nil;
+	stride = NvFramehdr+f->nreg;
+	while(e->nframe < e->maxframe && stride <= e->nstack-e->sp && used < budget){
+		r = e->stack+e->fp+NvFramehdr;
+		snap[0] = (uintptr)r;
+		snap[1] = NvNil;
+		extra = 0;
+		for(i = 0; i < s->n; i++){
+			a = &s->arm[i^s->recent];
+			work = e->work.count+a->visits+(a->visits ? extra : 0);
+			cost = a->downcost+work/NvWorkunit;
+			if(!a->down || cost > budget-used)
+				continue;
+			status = ((NvTerm(*)(NvTerm*))a->down)(snap);
+			if(status == CompareRequest){
+				/* No allocation, yield or actor work debit while the
+				 * operands are borrowed. A short grant or traversal
+				 * limit leaves the original interpreter PC intact. */
+				visits.count = 0;
+				visits.max = CompareVisits;
+				cmp = nvtermcomparew(snap[2], snap[3], &visits);
+				if(cmp == NvTermlimit){
+					keylimits++;
+					goto stop;
+				}
+				snap[1] = nvint(nil, cmp);
+				extra = visits.count-1;
+				work += extra;
+				cost = a->downcost+work/NvWorkunit;
+				if(cost > budget-used)
+					continue;
+				status = ((NvTerm(*)(NvTerm*))a->down)(snap);
+			}
+			if(status == 1)
+				break;
+		}
+		if(i == s->n)
+			break;
+		if(snap[1] && a->visits){
+			keydescents++;
+			keyvisits += extra+1;
+		}
+		s->recent ^= i;
+		call = f->insn+a->pc-1;
+		e->stack[e->fp+NvFramepc] = a->pc;
+		frame = e->stack+e->sp;
+		frame[NvFramefunc] = fn;
+		frame[NvFramecaller] = e->fp;
+		frame[NvFramedst] = call->a;
+		frame[NvFramepc] = f->applypc;
+		frame += NvFramehdr;
+		frame[0] = NvNil;
+		memmove(frame+1, r+call->c, call->d*sizeof *r);
+		memset(frame+f->applypc, 0, (f->nreg-f->applypc)*sizeof *r);
+		e->fp = e->sp;
+		e->sp += stride;
+		e->nframe++;
+		e->work.count = work%NvWorkunit;
+		used += cost;
+		rebuilddown++;
+	}
+stop:
+	if(used){
+		batches++;
+		reductions += used;
+	}
+	if(s->leaf.up && used < budget)
+		used += rebuildup(e, f, f->applypc, budget-used, &resume);
+	return used;
+}
+
+/* A successful arm ends at a real, non-root return. Check both bump
+ * space and adopted-word pressure exactly as prepare does. On a miss
+ * keep the caller's result in its original slot and retry in dispatch. */
+static uvlong
+rebuildup(NvExec *e, NvFunc *f, int pc, uvlong budget, int *resume)
+{
+	NvChunk *h;
+	NvTerm *frame, snap[6], result, *caller;
+	Rebuild *s;
+	Arm *a;
+	uvlong used;
+	int i, fn;
+
+	h = e->heap.cur;
+	fn = f-module->func;
+	s = sites[fn].rebuild;
+	if(!s || !s->n || !h || !e->heap.managed || e->heap.words >= h->cap)
+		return 0;
+	used = 0;
+	while(e->nframe > 1 && used < budget){
+		if(pc == f->applypc){
+			a = &s->leaf;
+			if(!a->up)
+				break;
+		}else{
+			for(i = 0; i < s->n && s->arm[i].pc != pc; i++)
+				;
+			if(i == s->n)
+				break;
+			a = &s->arm[i];
+		}
+		if(a->upcost > budget-used || a->stack > e->nstack-e->fp ||
+		   (a->child && e->nframe >= e->maxframe) ||
+		   a->words > h->cap-h->top || a->words > h->cap-e->heap.words)
+			break;
+		frame = e->stack+e->fp;
+		caller = e->stack+frame[NvFramecaller];
+		/* Preserve the executor's allocation-free equality pair. */
+		if(a->words == 3 && module->func[caller[NvFramefunc]].insn[caller[NvFramepc]].op == Oeqpair)
+			break;
+		snap[0] = (uintptr)(frame+NvFramehdr);
+		snap[1] = (uintptr)(h->word+h->top);
+		result = ((NvTerm(*)(NvTerm*))a->up)(snap);
+		if(result == NvNil)
+			break;
+		if(result == 1){
+			/* Only the argument snapshot has changed. A rejected
+			 * tail transfer falls back at the original return PC. */
+			f = module->func+a->target;
+			if(a->tailcost > budget-used || NvFramehdr+f->nreg > e->nstack-e->fp)
+				break;
+			frame[NvFramefunc] = a->target;
+			frame[NvFramepc] = pc = f->applypc;
+			frame[NvFramehdr] = NvNil;
+			memmove(frame+NvFramehdr+1, snap+2, 4*sizeof *frame);
+			memset(frame+NvFramehdr+5, 0, (f->nreg-5)*sizeof *frame);
+			e->sp = e->fp+NvFramehdr+f->nreg;
+			used += a->tailcost;
+			break;
+		}
+		h->top += a->words;
+		e->heap.words += a->words;
+		e->heap.exhausted = 0;
+		builtwords += a->words;
+		caller[NvFramehdr+frame[NvFramedst]] = result;
+		e->sp = e->fp;
+		e->fp = frame[NvFramecaller];
+		e->nframe--;
+		pc = caller[NvFramepc];
+		used += a->upcost;
+		rebuildreturns++;
+		if(caller[NvFramefunc] != fn)
+			break;
+	}
+	if(used){
+		*resume = pc;
+		batches++;
+		reductions += used;
+	}
+	return used;
+}
+
 /* Accept only a tagged child with inlined, checked reads. The
  * parent's VM stack must accommodate the child AND its helper, even
  * though their machine code doesn't push either frame. */
@@ -2620,19 +3436,27 @@ nvloopentry(NvExec *e, NvFunc *f, int arity)
 {
 	LoopSite *site;
 	NvInsn *in;
-	int pc;
+	int pc, self;
 
 	if(sites == nil || module != e->module || arity < 1 || arity >= Regs)
 		return nil;
 	site = &sites[f-module->func];
 	if(site->entry == 0){
 		site->entry = -1;
+		self = 0;
 		for(pc = arity+1; pc < f->ninsn; pc++){
 			in = f->insn+pc;
+			if(in->op == Ocallregs && module->konst[in->b].call.index == f-module->func)
+				self = 1;
 			if(in->op == Orecur && in->a == arity+1 && in->b == arity){
 				site->entry = pc+1;
 				break;
 			}
+		}
+		if(rebuild && self && site->entry < 0 && f->applypc == arity+1 && f->ninsn <= 128){
+			site->rebuild = mallocz(sizeof(Rebuild), 1);
+			if(site->rebuild)
+				nvjitprobes.flags[f-module->func] |= JitRebuild;
 		}
 	}
 	if(site->entry < 0){
@@ -2696,6 +3520,8 @@ nvloopafter(NvExec *e, NvFunc *f, NvTerm *r, int pc, int dst, uvlong budget, int
 	if(posts == nil || !eligible(e, budget) || pc <= 0 || pc >= f->ninsn ||
 	   f->insn[pc-1].op != Ocallregs || f->insn[pc-1].a != dst || dst <= 0)
 		return 0;
+	if(sites[f-module->func].rebuild && sites[f-module->func].rebuild->n)
+		return rebuildup(e, f, pc, budget, resume);
 	cost = pairtail(e, f, r, pc, budget, resume);
 	if(cost)
 		return cost;

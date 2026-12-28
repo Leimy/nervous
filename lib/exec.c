@@ -1075,6 +1075,27 @@ smallrun(NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 
 	used = 0;
 reenter:
+#ifdef NVAVLJIT
+	/* Both register calls and fused four-argument tails arrive here with
+	 * the unpack complete. A miss leaves the live frame untouched. */
+	if(Probe(e, f-e->module->func, JitTuple) && curpc(e) == f->applypc &&
+	   used < budget && e->nframe > 1){
+		uvlong charge;
+
+		charge = nvloopconstruct(e, f, budget-used, &t);
+		if(charge){
+			j = popresult(e, e->stack[e->fp+NvFramecaller], t);
+			used += charge;
+			if(used < budget && Probe(e, e->stack[e->fp+NvFramefunc], JitAfterReturn))
+				used += afterreturn(e, j, budget-used);
+			if(used == budget || e->loopresume)
+				return used;
+			f = curfunc(e);
+			r = curregs(e);
+			goto reenter;
+		}
+	}
+#endif
 	in = f->insn + curpc(e);
 	header = e->countedloops && f->loop.cost ? f->insn+f->loop.pc : nil;
 	if(in == header){
@@ -1114,7 +1135,7 @@ reenter:
 				 * to handle. Fall through to general dispatch otherwise.
 				 * A verified callregs target has an exact unpack prologue. */
 				fn = e->module->konst[in->b].call.index;
-				if(!e->countedloops || fn < 0 || Probe(e, fn, JitTryCall | JitTryEntry) ||
+				if(!e->countedloops || fn < 0 || Probe(e, fn, JitTryCall | JitTryEntry | JitRebuild) ||
 				   e->gcstress || e->gcretry || e->heap.maxwords ||
 				   e->nframe >= e->maxframe || !e->heap.cur ||
 				   e->heap.words > e->heap.cur->cap ||
@@ -1631,6 +1652,12 @@ run(NvExec *e, uvlong quantum, uvlong used)
 
 				entry = Probe(e, e->stack[e->fp+NvFramefunc], JitTryEntry) ?
 					nvloopentry(e, curfunc(e), insn->d) : nil;
+				if(entry == nil && used < quantum &&
+				   Probe(e, e->stack[e->fp+NvFramefunc], JitRebuild)){
+					charge = nvrebuildenter(e, quantum-used);
+					used += charge;
+					e->reductions += charge;
+				}
 				if(entry != nil && used < quantum){
 					charge = loopstep(e, curfunc(e), entry, curregs(e), quantum-used, &resume, 1);
 					if(resume >= 0)

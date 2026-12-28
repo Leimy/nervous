@@ -1,0 +1,42 @@
+#!/bin/rc
+# Check persistent updates and a separate recursive constructor.
+rfork e
+w=$1
+bc=$w/rebuild.nvb
+fn fail { echo 'recursive constructor failed' $* 'in' $w >[1=2]; exit rebuild }
+./nervous -L lib -c tests/jit/rebuild.nv >$bc || fail compile
+nervous_loopjit=1
+nervous_gcstress=0
+nervous_direct=1
+nervous_rebuild=1
+if(~ $objtype arm64 amd64){
+	for(entry in recursive_copy recursive_count recursive_updates recursive_large recursive_fault recursive_wrong){
+		stop=done
+		if(~ $entry recursive_fault recursive_wrong) stop=fault
+		$w/grants $bc $entry $stop >[2]$w/rebuild.stats || fail grants $entry
+		if(~ $objtype arm64 && ~ $stop done)
+			grep -s '^stats: JIT rebuild [1-9][0-9]* descents, [1-9]' $w/rebuild.stats || fail native $entry
+	}
+	$w/grants $bc recursive_copy limit >[2]$w/rebuild.stats || fail limit
+}
+echo '''ok' >$w/want
+for(mode in stock on off stress limited){
+	bin=./nervous-jit
+	if(~ $mode stock) bin=./nervous
+	nervous_rebuild=1
+	if(~ $mode off) nervous_rebuild=0
+	flags=()
+	if(~ $mode stress) flags=-G
+	if(~ $mode limited) flags=(-H 65536)
+	$bin -p 1 -s $flags -X $bc fair >$w/out >[2]$w/rebuild.stats || fail run $mode
+	cmp $w/out $w/want || fail result $mode
+	awk '/^stats: dispatches /{print $5; n++} END{exit n!=1}' $w/rebuild.stats >$w/cost || fail stats
+	if(~ $mode stock) cp $w/cost $w/rebuild.cost
+	cmp $w/cost $w/rebuild.cost || fail reductions $mode
+	if(~ $mode on && ~ $objtype arm64)
+		grep -s '^stats: JIT rebuild [1-9][0-9]* descents, [1-9]' $w/rebuild.stats || fail inactive
+	if not if(grep -s '^stats: JIT rebuild ' $w/rebuild.stats) fail bypass $mode
+}
+./nervous-jit -p 2 -s -X $bc recursive_updates >$w/out >[2]$w/rebuild.stats || fail multiple
+if(grep -s '^stats: JIT rebuild ' $w/rebuild.stats) fail schedulers
+echo ok - allocating returns, interpreter fallback, exact reductions and peer progress

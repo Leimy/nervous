@@ -23,15 +23,16 @@ OPERANDS = {
         "binjoin floatbits bitsfloat recur loadk move tailcall recvbegin recvnext demonitor "
         "monitor print eprint bintestbinary binskip",
         "guardlt guardle guardgt guardge guardeq guardne "
-        "testlt testle testgt testge eqpair cons testlist listget tuple call testatom testint "
+        "testlt testle testgt testge tailapply termcmp eqpair cons testlist listget tuple call testatom testint "
         "testfloat testeq testarity getelem add sub mul div rem lt le gt ge send spawn "
         "spawn_monitor istype binappend binintget binbinget",
-        "binbyteat callregs binappint binappbin",
+        "closure apply binbyteat callregs binappint binappbin",
     ))
     for op in ops.split()
 }
 IDENT = r"[A-Za-z_][A-Za-z_0-9]*"
-FUNCNAME = rf"{IDENT}(?:\.{IDENT})?"
+# Lifted functions have compiler-generated names in the linked image.
+FUNCNAME = rf"(?:{IDENT}(?:\.{IDENT})?|\$lambda[0-9]+)"
 
 
 def uint(text):

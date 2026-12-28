@@ -341,7 +341,8 @@ main(int argc, char **argv)
 		exits(nil);
 	}
 	collections=boundaries=0;
-	recursive=strncmp(argv[2],"recursive_",10)==0 || strcmp(argv[2],"map_probe")==0;
+	recursive=strncmp(argv[2],"recursive_",10)==0 || strncmp(argv[2],"tuple_",6)==0 ||
+		strcmp(argv[2],"map_probe")==0;
 	through=strncmp(argv[2],"through_",8)==0;
 	inner=outer=0;
 	grid=strncmp(argv[2],"grid_",5)==0;
@@ -379,7 +380,7 @@ main(int argc, char **argv)
 			s=nvexecruninline(&a,q);
 			if(nvexecruninline(&b,q)!=s) sysfatal("event mismatch");
 			compare(&a,&b,q);
-			if((through || build) && (a.heap.words!=b.heap.words || a.heap.cur->top!=b.heap.cur->top))
+			if((through || build || recursive) && (a.heap.words!=b.heap.words || a.heap.cur->top!=b.heap.cur->top))
 				sysfatal("heap cursor mismatch at grant %d", q);
 			collect=s==NvYield && b.nframe>=4 && q==63;
 			if(recursive && s==NvYield && q==127 && b.nframe>=2)

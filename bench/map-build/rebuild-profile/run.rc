@@ -1,0 +1,133 @@
+#!/bin/rc
+# This sampler uses source line numbers. Only instrument a matching copy.
+rfork en
+if(! ~ $objtype arm64) exit arm64
+d=bench/map-build/height
+p=bench/map-build/rebuild-profile
+mkdir -p /tmp/nervous || exit scratch
+w=/tmp/nervous/map-profile-$pid
+mkdir -m 700 $w && mkdir $w/tree $w/lab || exit scratch
+fn fail {echo 'profile failed' $* 'in' $w >[1=2]; exit profile}
+cp $p/^(profile.h observer.c add.awk tasks.awk report.awk source images) $w/lab || fail scripts
+tar c mkfile cmd/nervous/*.c cmd/nervous/*.h include/*.h lib/*.c lib/*.h lib/*.nv bench/library.nv $d/^(bench.c mix.nv other.nv) bench/map-build/rebuild/run.rc |
+    @{cd $w/tree && tar x} || fail snapshot
+cd $w/tree || fail cd
+sha1sum -2 256 lib/exec.c lib/loopjit.c $d/bench.c bench/map-build/rebuild/run.rc >../source
+cmp ../source ../lab/source || fail source
+sed -n '/^path=/,/^nervous_child=0/p' bench/map-build/rebuild/run.rc >../lab/env.rc
+. ../lab/env.rc
+sed -n '/^fn build [{]/,/^}$/p' bench/map-build/rebuild/run.rc >../lab/build.rc
+. ../lab/build.rc
+@{build} >../build.log >[2=1] || fail build
+sha1sum -2 256 fold.nvb mix.nvb other.nvb >../images
+cmp ../images ../lab/images || fail bytecode
+
+fn instruments {
+libs=lib/^(alloc bcread bytecode gc patbc pattern process port sched value verify vm)^.7
+cp ../lab/profile.h lib/
+awk -f ../lab/add.awk lib/exec.c >lib/observed.c &&
+awk -f ../lab/add.awk lib/loopjit.c >lib/emitter.c &&
+awk -f ../lab/add.awk bench/map-build/height/bench.c >driver.c || exit instrument
+7c -FTVw -Iinclude -o driver.7 driver.c || exit driver
+sed 's/^nvexeccollect[(]/measuredgc(/' lib/exec.c >lib/timer.c
+for(mode in timer census sample light detail writes empty){
+	flags=()
+	jit=new.7
+	src=lib/observed.c
+	if(~ $mode timer){flags=-DTIMER;src=lib/timer.c}
+	if(~ $mode census) flags=-DCENSUS
+	if(~ $mode sample) flags=-DSAMPLE
+	if(~ $mode writes) flags=(-DSAMPLE -DWRITES)
+	if(~ $mode empty) flags=(-DSAMPLE -DWRITES -DEMPTY)
+	if(~ $mode detail) flags=(-DSAMPLE -DDETAIL)
+	if(~ $mode light) flags=(-DSAMPLE -DLIGHT)
+	if(! ~ $mode timer){
+		jit=$mode^-jit.7
+		7c -FTVw $flags -o $jit lib/emitter.c || exit jit
+	}
+	7c -FTVw $flags -DNVAVLJIT -o $mode^-exec.7 $src &&
+	7c -FTVw -Ilib -Iinclude $flags -o $mode^-obs.7 ../lab/observer.c &&
+	7l -o $mode driver.7 $mode^-exec.7 avl.7 $jit arch.7 $mode^-obs.7 $libs || exit link
+}
+awk 'NR==9{print "uvlong seenkey[4];"} NR==1808{print "\t\t\tseenkey[2*((regs[insn->b]&NvTagmask)!=NvTagint) + ((regs[insn->c]&NvTagmask)!=NvTagint)]++;"}{print}' lib/exec.c >lib/keycount.c
+awk 'NR==12{print "extern uvlong seenkey[4];"} NR==62{print "    memset(seenkey,0,4*sizeof(uvlong));"} NR==74{print "    fprint(2,\"keys %d %llud %llud %llud %llud\\n\",index,seenkey[0],seenkey[1],seenkey[2],seenkey[3]);"} {print}' bench/map-build/height/bench.c >keys.c
+7c -FTVw -DNVAVLJIT -o keys-exec.7 lib/keycount.c &&
+7c -FTVw -Iinclude -o keys.7 keys.c &&
+7l -o keys keys.7 keys-exec.7 avl.7 new.7 arch.7 $libs &&
+7c -FTVw -Ilib -Iinclude -DSAMPLE -DPIECES -o piece.7 ../lab/observer.c &&
+7l -o pieces driver.7 sample-exec.7 avl.7 sample-jit.7 arch.7 piece.7 $libs || exit link
+    exit ''
+}
+@{instruments} >../compile.log >[2=1] || fail instruments
+nervous_rebuild=1
+nervous_tuplejit=0
+nervous_termjit=0
+fn one {
+    echo case $task $b $1 >>../$task.raw
+    ./$1 9 0 $args >../answer >[2]../detail || {tail -10 ../detail >[1=2];fail run}
+    awk '$1!=answer{bad=1}END{exit bad || NR!=9}' 'answer='^$want ../answer || fail answers
+    awk '/^trial /{if($2!=n || $6!=red || $8!=disp || $10!=0 || $12!=gc)bad=1;n++}
+        /^stats: JIT rebuild / {if(!$4 || !$6)bad=1; rb++}
+        /^stats: loop JIT / {if(!$8)bad=1; jit++}
+        END{exit bad || n!=9 || rb!=1 || jit!=1}' 'red='^$red 'disp='^$disp 'gc='^$gc ../detail || fail work
+    cat ../detail >>../$task.raw
+}
+for(task in asc mixed replace){
+    args=(fold.nvb folded 4096 0)
+    want=0
+    red=3878030
+    disp=3889
+    gc=16
+    order=(runner timer sample light detail census writes empty)
+    blocks=(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
+    if(~ $task mixed replace){
+        order=(runner timer sample census)
+        blocks=(0 1 2 3 4 5 6 7)
+    }
+    if(~ $task mixed){
+        args=(mix.nvb mixed)
+        want=8390656
+        red=6166974
+        disp=6184
+        gc=34
+    }
+    if(~ $task replace){
+        args=(other.nvb replace)
+        want=5241856
+        red=2816352
+        disp=2833
+        gc=37
+    }
+    echo data >../$task.raw
+    for(b in $blocks){
+        for(m in $order)one $m
+        order=($order(2-) $order(1))
+    }
+    echo $task done >[1=2]
+}
+for(task in asc mixed replace){
+    if(~ $task asc) args=(fold.nvb folded 4096 0)
+    if(~ $task mixed) args=(mix.nvb mixed)
+    if(~ $task replace) args=(other.nvb replace)
+    ./keys 3 0 $args >../$task.keys.a >[2]../$task.keys || fail key
+
+    ./pieces 49 0 $args >../$task.pc.a >[2]../$task.pc || fail pc
+    want=0
+    if(~ $task mixed) want=8390656
+    if(~ $task replace) want=5241856
+    awk '$1!=answer{bad=1} END{exit bad || NR!=52}' 'answer='^$want ../$task.keys.a ../$task.pc.a || fail answers
+}
+
+for(task in asc mixed replace){
+    echo $task
+    awk -f ../lab/tasks.awk ../$task.raw >../$task.tsv || fail tasks
+    awk -f ../lab/report.awk ../$task.tsv || fail results
+    awk '$1=="case"{mode=$4} mode=="census" && $2==1 && ($1=="flow" || $1=="timer" || $1=="calls" || $1=="tuples"){print;if($1=="flow")exit}' ../$task.raw
+    awk '$1=="keys" && $2==1{print}' ../$task.keys
+    awk '/^piece / && $2 {for(i=4;i<=NF;i++)s[i]+=$i}
+         /^sample / && $2 {n+=$4-$7}
+         END{printf "put samples %d",n;for(i=4;i<=12;i++)printf " %d",s[i]; print "";if(!n)exit 1}' ../$task.pc || fail samples
+    awk '/^case /{m=$4} /^sample / && $2 && m=="sample"{n+=$4-$7; node+=$12; oth+=$15; rot+=$5}
+         END{print "tuple samples",n,node,oth,rot}' ../$task.raw
+}
+cd /tmp/nervous && rm -r $w || exit cleanup

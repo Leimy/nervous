@@ -1,0 +1,173 @@
+asc
+control 5.3220 ms, GC 0.6437 ms incl 0.0004 setup, 12.10%
+runner   n=128 median=5.3220 delta=+0.0% gc=0.0000 samples=0 zero=0
+timer    n=128 median=5.3378 delta=+0.3% gc=0.6437 samples=0 zero=0
+census   n=128 median=5.4517 delta=+2.4% gc=0.6256 samples=0 zero=0
+sample   n=128 median=5.9400 delta=+11.6% gc=0.7460 samples=307408 zero=0
+light    n=128 median=5.8082 delta=+9.1% gc=0.7335 samples=271100 zero=0
+detail   n=128 median=5.9545 delta=+11.9% gc=0.7458 samples=283650 zero=0
+writes   n=128 median=5.9496 delta=+11.8% gc=0.7311 samples=297632 zero=0
+empty    n=128 median=5.9339 delta=+11.5% gc=0.7327 samples=279646 zero=0
+phases_ms        sample    light   detail   writes    empty
+idle             0.3540   0.3465   0.3569   0.3211   0.3444
+down             0.4861   0.4956   0.4978   0.5042   0.5015
+up               0.5741   0.4638   0.3208   0.3822   0.5092
+code             0.0000   0.0000   0.1961   0.0000   0.0000
+loop             0.0223   0.0233   0.0231   0.0195   0.0230
+alloc6           0.1201   0.1017   0.1143   0.1090   0.0000
+allocOther       0.0274   0.0246   0.0287   0.0292   0.0000
+list             0.0001   0.0001   0.0003   0.0000   0.0001
+fill             0.0000   0.0000   0.0000   0.1131   0.0026
+put              0.7235   0.7028   0.6901   0.6654   0.7267
+helper           0.1633   0.1707   0.1685   0.1600   0.1790
+balance          0.5691   0.7101   0.5779   0.7420   0.5672
+rotate           0.1762   0.1765   0.1887   0.1772   0.1848
+node             0.5287   0.5360   0.5458   0.5324   0.6010
+rotNode          0.5476   0.5321   0.5808   0.5521   0.6194
+other            0.3858   0.3945   0.3885   0.3708   0.4194
+nodeMeta         0.3183   0.0014   0.3244   0.3188   0.3271
+balMeta          0.1560   0.0003   0.1636   0.1529   0.1570
+nodeTuple        0.1783   0.1909   0.1879   0.1797   0.2928
+rotAlloc6        0.0639   0.0491   0.0538   0.0518   0.0000
+nodeReturn       0.1812   0.0005   0.1979   0.1835   0.1904
+Per-task median shares, scaled to control ms
+sample down=0.499 up=0.509 fill=0.000 put=0.693 helper=0.168 balance=0.581 rotate=0.183 node=0.543 rotNode=0.560 constructors=0.141
+light down=0.506 up=0.482 fill=0.000 put=0.717 helper=0.181 balance=0.584 rotate=0.185 node=0.551 rotNode=0.550 constructors=0.128
+detail down=0.504 up=0.321 fill=0.000 put=0.706 helper=0.169 balance=0.578 rotate=0.187 node=0.544 rotNode=0.569 constructors=0.141
+writes down=0.499 up=0.398 fill=0.118 put=0.706 helper=0.169 balance=0.578 rotate=0.184 node=0.549 rotNode=0.576 constructors=0.139
+empty down=0.502 up=0.517 fill=0.002 put=0.697 helper=0.177 balance=0.575 rotate=0.183 node=0.594 rotNode=0.625 constructors=0.000
+timer 1 17 604289 567954 226583 403513 458
+calls 1 table 1 height 0 size 0
+calls 1 $lambda1 4096 height 0 size 0
+calls 1 reduce 1 height 0 size 0
+calls 1 maps.new 1 height 0 size 0
+calls 1 maps.size 34003 height 0 size 0
+calls 1 maps.height 65376 height 0 size 0
+calls 1 maps.node 16344 height 32688 size 32688
+calls 1 maps.rotate_left 4083 height 0 size 0
+calls 1 maps.balance 12261 height 32688 size 0
+calls 1 maps.put 8848 height 0 size 0
+calls 1 maps.put_right 1783 height 0 size 1315
+calls 1 lists.seq 1 height 0 size 0
+calls 1 lists.range 1 height 0 size 0
+calls 1 lists.foldl 1 height 0 size 0
+calls 1 lists.fold 1 height 0 size 0
+tuples 1 0 1
+tuples 1 3 4100
+tuples 1 4 426
+tuples 1 6 17728
+flow 1 8166 11793 4027 18169 35508 40305
+keys 1 4752 0 0 0
+put samples 74352 2347 99 2919 794 1486 1943 0 1055 606
+tuple samples 221112 5268 407 3022
+mixed
+control 13.1644 ms, GC 1.2150 ms incl 0.0005 setup, 9.23%
+runner   n=64 median=13.1644 delta=+0.0% gc=0.0000 samples=0 zero=0
+timer    n=64 median=13.1521 delta=-0.1% gc=1.2150 samples=0 zero=0
+census   n=64 median=13.4242 delta=+2.0% gc=1.2079 samples=0 zero=0
+sample   n=64 median=14.3129 delta=+8.7% gc=1.5433 samples=332781 zero=0
+phases_ms        sample
+idle             0.4743
+down             1.2858
+up               1.4770
+code             0.0000
+loop             0.0339
+alloc6           0.1481
+allocOther       0.0204
+list             0.0000
+fill             0.0000
+put              5.0178
+helper           0.4339
+balance          0.4895
+rotate           0.1790
+node             0.5858
+rotNode          0.4466
+other            1.3573
+nodeMeta         0.3100
+balMeta          0.1223
+nodeTuple        0.1639
+rotAlloc6        0.0405
+nodeReturn       0.1727
+Per-task median shares, scaled to control ms
+sample down=1.298 up=1.497 fill=0.000 put=4.963 helper=0.435 balance=0.485 rotate=0.164 node=0.588 rotNode=0.451 constructors=0.166
+timer 1 35 1422328 976703 355698 702770 1166
+calls 1 next 8192 height 0 size 0
+calls 1 key 8192 height 0 size 0
+calls 1 fill 1 height 0 size 0
+calls 1 plus 396 height 0 size 0
+calls 1 mixed 0 height 0 size 1
+calls 1 maps.new 1 height 0 size 0
+calls 1 maps.size 29756 height 0 size 0
+calls 1 maps.height 48512 height 0 size 0
+calls 1 maps.node 13082 height 26164 size 26164
+calls 1 maps.rotate_left 1414 height 0 size 0
+calls 1 maps.rotate_right 1467 height 0 size 0
+calls 1 maps.balance 9247 height 22348 size 0
+calls 1 maps.put 55955 height 0 size 0
+calls 1 maps.put_left 1967 height 0 size 1774
+calls 1 maps.put_right 1996 height 0 size 1817
+calls 1 maps.fold 1 height 0 size 0
+calls 1 maps.walk 40 height 0 size 0
+tuples 1 0 1
+tuples 1 2 4096
+tuples 1 3 2
+tuples 1 4 676
+tuples 1 6 20827
+flow 1 5755 8875 4038 15787 77318 38355
+keys 1 2666 4175 520 44498
+put samples 175967 1412 108 7207 19998 12553 16583 4161 10212 1387
+tuple samples 244294 1896 1131 827
+replace
+control 3.9508 ms, GC 0.7518 ms incl 0.0004 setup, 19.03%
+runner   n=64 median=3.9508 delta=+0.0% gc=0.0000 samples=0 zero=0
+timer    n=64 median=3.9642 delta=+0.3% gc=0.7518 samples=0 zero=0
+census   n=64 median=3.9738 delta=+0.6% gc=0.7400 samples=0 zero=0
+sample   n=64 median=4.2426 delta=+7.4% gc=0.7974 samples=99342 zero=0
+phases_ms        sample
+idle             0.2827
+down             0.7316
+up               0.5349
+code             0.0000
+loop             0.0155
+alloc6           0.0969
+allocOther       0.0016
+list             0.0000
+fill             0.0000
+put              0.4931
+helper           0.2095
+balance          0.1162
+rotate           0.0412
+node             0.1410
+rotNode          0.1069
+other            0.4279
+nodeMeta         0.0779
+balMeta          0.0276
+nodeTuple        0.0394
+rotAlloc6        0.0100
+nodeReturn       0.0384
+Per-task median shares, scaled to control ms
+sample down=0.740 up=0.509 fill=0.000 put=0.504 helper=0.216 balance=0.120 rotate=0.042 node=0.142 rotNode=0.109 constructors=0.056
+timer 1 38 737122 554238 236661 341390 958
+calls 1 add 204 height 0 size 0
+calls 1 update 2 height 0 size 0
+calls 1 replace 0 height 0 size 1
+calls 1 maps.new 1 height 0 size 0
+calls 1 maps.size 8651 height 0 size 0
+calls 1 maps.height 12060 height 0 size 0
+calls 1 maps.node 3261 height 6522 size 6522
+calls 1 maps.rotate_left 366 height 0 size 0
+calls 1 maps.rotate_right 353 height 0 size 0
+calls 1 maps.balance 2296 height 5538 size 0
+calls 1 maps.put 5784 height 0 size 0
+calls 1 maps.put_left 1115 height 0 size 1067
+calls 1 maps.put_right 1105 height 0 size 1061
+calls 1 maps.fold 2 height 0 size 0
+calls 1 maps.walk 36 height 0 size 0
+tuples 1 0 1
+tuples 1 3 2
+tuples 1 4 268
+tuples 1 6 9500
+flow 1 1438 2204 1009 5059 39075 41826
+keys 1 4760 0 0 0
+put samples 47486 134 34 837 941 524 254 4051 157 718
+tuple samples 65953 427 1571 207

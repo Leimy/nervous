@@ -1,0 +1,46 @@
+#!/bin/rc
+rfork e
+w=$1
+bc=$w/tuple.nvb
+fn fail { echo 'tuple helper failed' $* 'in' $w >[1=2]; exit tuple }
+./nervous -L lib -c tests/jit/tuple.nv >$bc || fail compile
+nervous_loopjit=1
+nervous_gcstress=0
+nervous_direct=1
+nervous_tuplejit=1
+fn activity {
+	if(~ $1 on && ~ $objtype arm64)
+		grep -s '^stats: JIT tuples [1-9][0-9]* returns, [1-9]' $w/tuple.stats || fail inactive $2
+	if not if(grep -s '^stats: JIT tuples ' $w/tuple.stats) fail unexpected $2
+}
+if(~ $objtype arm64 amd64){
+	for(entry in tuple_normal tuple_tail tuple_miss tuple_fault){
+		stop=done
+		if(~ $entry tuple_fault) stop=fault
+		$w/grants $bc $entry $stop >[2]$w/tuple.stats || {tail -8 $w/tuple.stats; fail grants $entry}
+		activity on $entry
+	}
+}
+echo '''ok' >$w/want
+for(mode in stock on off indirect stress limited){
+	bin=./nervous-jit
+	if(~ $mode stock) bin=./nervous
+	nervous_tuplejit=1
+	if(~ $mode off) nervous_tuplejit=0
+	nervous_direct=1
+	if(~ $mode indirect) nervous_direct=0
+	flags=()
+	if(~ $mode stress) flags=-G
+	if(~ $mode limited) flags=(-H 65536)
+	$bin -p 1 -s $flags -X $bc fair >$w/out >[2]$w/tuple.stats || fail run $mode
+	cmp $w/out $w/want || fail result $mode
+	awk '/^stats: dispatches /{print $5; n++} END{exit n!=1}' $w/tuple.stats >$w/cost || fail stats
+	if(~ $mode stock) cp $w/cost $w/tuple.cost
+	cmp $w/cost $w/tuple.cost || fail reductions $mode
+	activity $mode fair
+	if(~ $mode on)
+		grep -s '^stats: GC [1-9][0-9]* collections, 0 failed' $w/tuple.stats || fail collection
+}
+./nervous-jit -p 2 -s -X $bc tuple_normal >$w/out >[2]$w/tuple.stats || fail multiple
+activity off multiple
+echo ok - tuple helpers, checked accessor arms, exact grants, moving GC and peer progress

@@ -81,5 +81,8 @@ rc tests/jit/callbacks.rc $work || fail callbacks
 rc tests/jit/recursive.rc $work || fail recursive
 rc tests/jit/tail4.rc $work || fail tail4
 rc tests/jit/accessor.rc $work || fail accessor
+rc tests/jit/rebuild.rc $work || fail rebuild
+rc tests/jit/tuple.rc $work || fail tuple
+rc tests/jit/termcmp.rc $work || fail termcmp
 rc tests/process/hashmap.rc `{pwd} $work/hashmap jit || fail hashmap
 rm -r $work || exit cleanup

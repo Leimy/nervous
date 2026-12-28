@@ -19,7 +19,7 @@ the existing opt-in single-scheduler loop JIT. Disable it with
 `nervous_direct=0`. For the dynamic fold, `nervous_callbackjit=0`
 also prevents compiling the return path.
 
-## What runs in the JIT
+## Nonallocating recursive folds
 
 The recursive call and return stay inside a single compiled block.
 The compiler branches back to the loop header with a new actor stack
@@ -71,6 +71,112 @@ The same target runs the [four-argument tail-call checks](../../tests/jit/tail4.
 and [accessor checks](../../tests/jit/accessor.rc). Both compare reductions
 across executors with normal heaps, forced collection and a heap limit.
 The grant oracle also moves live roots and checks fallback at small budgets.
+
+## Allocating recursive returns on ARM64
+
+A different path handles non-tail recursion that builds a tuple as the
+child returns. Run `mk jit-check` and try the command above with zero
+folds. Look for `stats: JIT rebuild`. Compare with `nervous_rebuild=0`
+to disable just this path. The counters count completed descents and
+tuple returns, including terminal cases. Their charges are already in
+the loop JIT totals. The earlier `JIT recursion` counters describe the
+nonallocating fold.
+
+The compiler looks for verified register calls to the same function,
+with no existing loop entry. It examines at most two return paths in
+functions of at most 128 instructions. The return PC selects the
+continuation, so the two branches of a tree can rebuild differently.
+Simple moves, projections, small-integer arithmetic, atom and tuple
+guards, a verified accessor and a four-argument tail helper can precede
+the final tuple. A guard may also transfer to an ordinary tail helper
+such as the tree balancer. The compiler uses no map names or field
+offsets specific to a library.
+
+Every descent preserves initialized parent registers and creates a
+normal child frame. Every allocation checks the space left in the
+current chunk and the pressure from adopted fragments. The last guard
+precedes all heap writes. Only a complete path commits its charge,
+including comparison visits and ordering branches. Short grants, a
+full stack, collection or a failed check leave a normal interpreter
+checkpoint. There is no extra native call stack per recursive level.
+Tracing, forced GC, explicit heap or work limits, multiple schedulers
+and `nervous_direct=0` bypass this optimization. AMD64 retains its
+existing paths.
+
+The [constructor probes](../../tests/jit/rebuild.nv) include a tuple
+copy, an integer countdown, persistent map updates and arithmetic
+fallback. The [driver](../../tests/jit/rebuild.rc) checks peer progress
+on one scheduler. See [construction and fold measurements](../../bench/map-build/rebuild/README.md).
+
+## Structured keys on ARM64
+
+Recursive rebuild can keep a descent native when its first `termcmp`
+sees a structured value. Two small integers still compare directly in
+generated code. Otherwise the block writes both terms to a temporary
+buffer and returns to the executor before changing any actor register.
+The executor uses `nvtermcomparew`, the same comparator as the
+interpreter. It reenters the block with the tagged result. The sibling
+arm at the same depth can reuse that result only after checking both
+operands. Later comparisons in one descent still require small integers.
+
+No actor can yield or collect while those terms are borrowed. The buffer
+expires at the next depth or on fallback. The runtime counts visits in a
+private work counter, checks the remaining grant again and commits the
+charge with the frame. Eight visits consume one reduction. Fractional
+work carries over just as in the interpreter. A comparison exceeding 64
+visits returns to ordinary execution at the original checkpoint. This
+bounds speculative traversal without changing the language limit.
+Explicit heap or work limits, forced GC and multiple schedulers bypass
+this path.
+
+With the single-scheduler loop JIT on, set `nervous_termjit=0` to
+disable general comparisons independently. The path also needs direct
+calls and recursive rebuild. In `stats: JIT termcmp`, descents count
+successful uses of the general comparator, visits count their traversal
+work and limited counts speculative attempts that hit a limit. These
+charges already appear in the loop totals.
+
+The [tree probes](../../tests/jit/termcmp.nv) and
+[driver](../../tests/jit/termcmp.rc) cover mixed numeric and structured
+keys, both descent directions, replacements, 64 and 65 visits, budget
+boundaries, moving collections and peer progress. See the
+[matched measurements](../../bench/map-build/rebuild/README.md#structured-keys-on-limb).
+
+## Small tuple helpers on ARM64
+
+Inside the single-scheduler loop JIT, a hot register-entry function
+such as `maps.node` can build its result tuple in native code. The
+compiler considers functions of up to 64 instructions, including
+ordinary register calls and four-argument tail entries. It recognizes
+verified bytecode without consulting function names. Compilation starts
+at 64 eligible entries and uses the shared arena and attempt limit.
+
+The compiler follows at most one forward ordering branch, retaining the
+bindings from before the test for the second arm. Both paths must prove
+the same tuple size. An inlined accessor can return a small literal for
+an atom or read a field after checking the tuple's shape. Other inputs,
+arithmetic overflow and unsupported code go back to the interpreter.
+
+Before entry the runtime checks the largest possible charge, the space
+for the accessor frame, the frame limit, the current heap chunk and
+adopted words. No heap writes occur before the last possible guard
+failure. Generated code reports the executed path's charge, including
+the cheaper atom arms. The executor pops the original frame, roots the
+result in the caller and can resume a compiled recursive return. No
+native pointer survives a scheduler turn. The 1,000-reduction quantum
+and bytecode format are unchanged.
+
+Use `nervous_tuplejit=0` to turn off just this path. It also requires
+direct calls. Tracing, forced GC, explicit heap or work limits, multiple
+schedulers and AMD64 use existing paths. The `JIT tuples` counters
+report returns and reductions included in the loop JIT totals.
+
+Run `mk jit-check` for the [helper probes](../../tests/jit/tuple.nv)
+and [test driver](../../tests/jit/tuple.rc). They cover both entries,
+unequal branch charges, moving GC, a third accessor clause, boxed
+numbers, overflow, limits and peer progress. The four grant sweeps
+on limb matched 26,440 interpreter boundaries with 72 paired collections.
+See [map benchmarks](../../bench/map-build/rebuild/README.md#small-tuple-helpers-on-limb).
 
 ## Reading the measurements
 

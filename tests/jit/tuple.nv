@@ -1,0 +1,51 @@
+// An atom path with a multi-instruction literal, a tuple projection
+// and a third clause that cannot be inlined.
+fn score('bye) { 70000 }
+fn score(${_, points}) { points }
+fn score(_) { 5 }
+
+fn record(a, b, label, payload) {
+    x = score(a);
+    y = score(b);
+    high = if x > y { x + 1 } else { y + 1 };
+    ${label, high, x + y, payload}
+}
+
+// Exercise a register call and a four-register tail independently.
+fn relay(a, b, label, payload) { record(a, b, label, payload) }
+fn play(0, _, _, result) { result }
+fn play(n, a, b, result) {
+    next = record(a, b, n, result);
+    play(n - 1, b, a, next)
+}
+fn replay(0, _, _, result) { result }
+fn replay(n, a, b, result) {
+    next = relay(a, b, n, result);
+    replay(n - 1, b, a, next)
+}
+fn tuple_normal() { play(9, 'bye, ${'home, 4}, ["old"]) }
+fn tuple_tail() { replay(9, ${'away, 10}, ${'home, 4}, ["old"]) }
+fn tuple_miss() {
+    warm = play(7, 'bye, ${'away, 3}, 'end);
+    miss = record('other, 'bye, 1, warm);
+    boxed = record(${1, 2305843009213693951}, 'bye, 2, miss);
+    record('bye, ${1, 4611686018427387904}, 3, boxed)
+}
+fn tuple_fault() {
+    warm = play(7, 'bye, ${'away, 3}, 'end);
+    record(${1, 9223372036854775807}, 'bye, 1, warm)
+}
+fn peer(p) { receive { 'go => p ! 'ran } }
+fn many(0) { 'done }
+fn many(n) {
+    ${1, 70001, 70004, _} = tuple_normal();
+    ${1, 11, 14, _} = tuple_tail();
+    many(n - 1)
+}
+fn fair() {
+    many(8);
+    p = spawn peer(self);
+    p ! 'go;
+    many(60);
+    receive { 'ran => 'ok; after 0 => exit 'starved }
+}

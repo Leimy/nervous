@@ -1,0 +1,49 @@
+import lists;
+import maps;
+
+// Deliberately independent of maps. Both recursive edges must carry
+// the compared key, result register and untouched sibling across GC.
+fn insert('end, key) { ${key, 'end, 'end} }
+fn insert(${k, left, right}, key) {
+    match term_compare(key, k) {
+        0 => ${key, left, right};
+        -1 => ${k, insert(left, key), right};
+        1 => ${k, left, insert(right, key)}
+    }
+}
+fn build([], tree) { tree }
+fn build([k | ks], tree) { build(ks, insert(tree, k)) }
+fn recursive_keys() {
+    build([${'k, [1, 2]}, 1, 'atom, 1.0, ${'k, [1, 0]}, "a", "aa",
+           9007199254740993, 9007199254740992.0, ${'k, [1, 2]}, -3.5,
+           -9223372036854775807, [1], [1, 2], ${'k}], 'end)
+}
+
+// Two distinct lists with 31 equal elements visit 63 nodes. The
+// enclosing tuple adds one visit. Its extra atom takes us over 64.
+fn recursive_border() {
+    a = lists.seq(1, 31);
+    b = lists.seq(1, 32);
+    lo = insert(${${a}, 'end, 'end}, ${b});
+    hi = insert(${${'k, b}, 'end, 'end}, ${'k, a});
+    ${lo, hi}
+}
+fn key(n) { ${'item, [0, 1, 2, n]} }
+fn fill(0, tree) { tree }
+fn fill(n, tree) { fill(n - 1, maps.put(tree, key(n), n)) }
+fn check() {
+    t = fill(96, maps.new());
+    u = maps.put(t, key(48), 700);
+    96 = maps.size(u);
+    ${'ok, 48} = maps.get(t, key(48));
+    ${'ok, 700} = maps.get(u, key(48));
+    'ok
+}
+fn peer(p) { receive { 'go => p ! 'ran } }
+fn fair() {
+    'ok = check();
+    p = spawn peer(self);
+    p ! 'go;
+    'ok = check();
+    receive { 'ran => 'ok; after 0 => exit 'starved }
+}

@@ -229,8 +229,19 @@ nervous_loopjit=1 nervous_nested=0 ./nervous-jit -p 1 -s -L lib -I -r examples/f
 - `nervous_direct=0` disables both direct paths and single-block recursive
   calls. Ordinary compiled loops, VM frame transitions and inlined chains
   remain eligible.
-- Leave both controls unset or empty for the defaults. A value of 1
-  also allows a path. Neither control can turn on JIT execution.
+- On ARM64, `nervous_rebuild=0` disables [recursive tuple construction](recursive.md#allocating-recursive-returns-on-arm64)
+  while leaving compiled folds enabled. `nervous_direct=0` also disables
+  this path.
+- On ARM64, `nervous_termjit=0` disables [general comparisons during
+  descent](recursive.md#structured-keys-on-arm64). Small integers stay
+  native. This control requires recursive rebuild. The `JIT termcmp`
+  line counts committed general comparisons, visits and limited attempts.
+- On ARM64, `nervous_tuplejit=0` disables [small tuple helpers](recursive.md#small-tuple-helpers-on-arm64)
+  independently of recursive returns. `nervous_direct=0` disables both.
+  The `JIT tuples` line counts successful returns and reductions included
+  in the loop totals.
+- An unset or empty control uses its default. A value of 1 allows a
+  path. These controls require the loop JIT.
 
 With `-s`, `stats: JIT direct` gives the total completed direct calls,
 the subset containing checked grid reads, and the number of discarded

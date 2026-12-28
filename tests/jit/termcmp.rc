@@ -1,0 +1,48 @@
+#!/bin/rc
+rfork e
+w=$1
+bc=$w/termcmp.nvb
+fn fail { echo 'term comparison failed' $* 'in' $w >[1=2]; exit termcmp }
+./nervous -L lib -c tests/jit/termcmp.nv >$bc || fail compile
+nervous_loopjit=1
+nervous_gcstress=0
+nervous_direct=1
+nervous_rebuild=1
+nervous_termjit=1
+stats=$w/termcmp.stats
+if(~ $objtype arm64 amd64){
+	for(entry in recursive_keys recursive_border){
+		$w/grants $bc $entry done >[2]$stats || {tail -8 $stats; fail grants $entry}
+		if(~ $objtype arm64){
+			awk '/^stats: JIT termcmp / && $4>0 && $6>$4 {active=1}
+				END{exit !active}' $stats || fail inactive $entry
+			if(~ $entry recursive_border)
+				awk '/^stats: JIT termcmp / && $6==64*$4 && $8>0 {ok=1}
+					END{exit !ok}' $stats || fail threshold
+		}
+		if not if(grep -s '^stats: JIT termcmp ' $stats) fail architecture
+	}
+}
+echo '''ok' >$w/want
+for(mode in stock on off stress limited capped){
+	bin=./nervous-jit
+	if(~ $mode stock) bin=./nervous
+	nervous_termjit=1
+	if(~ $mode off) nervous_termjit=0
+	flags=()
+	if(~ $mode stress) flags=-G
+	if(~ $mode limited) flags=(-H 65536)
+	if(~ $mode capped) flags=(-w 256)
+	$bin -p 1 -s $flags -X $bc fair >$w/out >[2]$stats || fail run $mode
+	cmp $w/out $w/want || fail result $mode
+	awk '/^stats: dispatches /{print $5; n++} END{exit n!=1}' $stats >$w/cost || fail stats
+	if(~ $mode stock) cp $w/cost $w/termcmp.cost
+	cmp $w/cost $w/termcmp.cost || fail reductions $mode
+	if(~ $mode on && ~ $objtype arm64)
+		grep -s '^stats: JIT termcmp [1-9]' $stats || fail inactive
+	if not if(grep -s '^stats: JIT termcmp ' $stats) fail unexpected $mode
+}
+./nervous-jit -s -p 2 -X $bc check >$w/out >[2]$stats || fail schedulers
+cmp $w/out $w/want || fail multiple
+if(grep -s '^stats: JIT termcmp ' $stats) fail multiple
+echo ok - structured keys, comparison limits, moving GC and peer progress

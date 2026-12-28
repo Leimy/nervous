@@ -1,0 +1,108 @@
+#!/bin/rc
+# Compare recursive returns, standalone tuple helpers ("tuple") or
+# structured descent comparisons ("term").
+# Run at the project root. Both modes use the same executable.
+rfork en
+if(! ~ $objtype arm64) exit arm64
+d=bench/map-build/height
+mkdir -p /tmp/nervous || exit scratch
+w=/tmp/nervous/rebuild-$pid
+mkdir -m 700 $w && mkdir $w/build || exit scratch
+fn fail { echo 'rebuild benchmark failed' $* 'in' $w >[1=2]; exit bench }
+tar c mkfile cmd/nervous/*.c cmd/nervous/*.h include/*.h lib/*.c lib/*.h lib/*.nv bench/library.nv $d/^(bench.c mix.nv other.nv) |
+    @{cd $w/build && tar x} || fail snapshot
+cd $w/build || fail cd
+# Pin the relevant controls in this private environment.
+path=(/bin .)
+nervous_disableloops=0
+nervous_callbackjit=1
+nervous_pairs=1
+nervous_nested=1
+nervous_loopjit=1
+nervous_avljit=1
+nervous_direct=1
+nervous_gcstress=0
+nervous_gcoffload=0
+nervous_child=0
+variant=rebuild
+nervous_termjit=0
+if(~ $#* 1 && ~ $1 tuple term) variant=$1
+if not if(! ~ $#* 0) fail usage
+fn runmode {
+    if(~ $variant term)
+        nervous_rebuild=1 nervous_tuplejit=1 nervous_termjit=$mode ./runner $*
+    if not if(~ $variant tuple)
+        nervous_rebuild=1 nervous_tuplejit=$mode ./runner $*
+    if not
+        nervous_rebuild=$mode nervous_tuplejit=0 ./runner $*
+}
+fn build {
+    libs=lib/^(alloc bcread bytecode gc patbc pattern process port sched value verify vm)^.7
+    mk nervous &&
+    7c -FTVw -Iinclude -o bench.7 $d/bench.c &&
+    7c -FTVw -DNVAVLJIT -o execjit.7 lib/exec.c &&
+    7c -FTVw -o avl.7 lib/avljit.c &&
+    7c -FTVw -o new.7 lib/loopjit.c &&
+    7c -FTVw -o arch.7 lib/jitarm64.c &&
+    7l -o runner bench.7 execjit.7 avl.7 new.7 arch.7 $libs &&
+    ./nervous -L lib -c bench/library.nv >fold.nvb &&
+    ./nervous -L lib -c $d/mix.nv >mix.nvb &&
+    ./nervous -L lib -c $d/other.nv >other.nvb || exit build
+    exit ''
+}
+@{build} >../build.log >[2=1] || fail build
+fn compare {
+    for(mode in 0 1)
+        runmode 1 0 $* >../tree-$mode >[2]../counts || fail tree $*
+    cmp ../tree-0 ../tree-1 || fail contents $*
+}
+compare fold.nvb table 4096
+compare other.nvb desc 4096
+compare mix.nvb shape 8192
+compare other.nvb final_tree
+fn job {
+    task=$1
+    mode=$2
+    args=(fold.nvb folded 4096 0)
+    want=0
+    if(~ $task desc){args=(other.nvb reverse 4096); want=4096}
+    if(~ $task mixed){args=(mix.nvb mixed); want=8390656}
+    if(~ $task replace){args=(other.nvb replace); want=5241856}
+    if(~ $task full){args=(fold.nvb folded 4096 256); want=6444023808}
+    if(~ $task once){args=(fold.nvb folded 4096 1); want=25171968}
+    runmode 5 0 $args >../out >[2]../stats || fail $task $mode
+    echo $b $task $mode $want $variant >../label
+    awk '
+        BEGIN {OFS="\t"}
+        NR==1 {b=$1; task=$2; mode=$3; want=$4; tuple=($5=="tuple"); term=($5=="term"); next}
+        NR<=6 {if($1!=want)bad=1; next}
+        /^trial / {
+            if(n && (red!=$6 || d!=$8 || gc!=$12))bad=1
+            if($2!=n || $10!=0)bad=1
+            ns[n++]=$4; red=$6; d=$8; gc=$12
+        }
+        /^stats: JIT termcmp / {keys=$4; visits=$6; if($8)bad=1}
+        /^stats: JIT tuples / {made=$4}
+        /^stats: JIT rebuild / {down=$4; up=$6}
+        /^stats: loop JIT / {native=$8; seen++}
+        END {
+            if(bad || n!=5 || seen!=1 || (tuple || term || mode)!=(down>0 && up>0))exit 1
+            if((term || (tuple && mode))!=(made>0))exit 1
+            if((term && mode && task=="mixed")!=(keys>0) || visits<keys)exit 1
+            print b,task,mode,want,red,d,gc,native,down+0,up+0,ns[0],ns[1],ns[2],ns[3],ns[4],made+0,keys+0,visits+0
+        }
+    ' ../label ../out ../stats || fail stats $task $mode
+}
+echo 'block	task	on	answer	reductions	dispatches	gc	native	descents	returns	first_ns	warm1_ns	warm2_ns	warm3_ns	warm4_ns	tuples	comparisons	visits' >../results
+for(b in 0 1 2 3 4 5 6 7 8 9 10 11){
+    order=(0 1)
+    if(~ $b 1 3 5 7 9 11) order=(1 0)
+    for(task in asc desc mixed replace once full)
+        for(mode in $order) job $task $mode >>../results
+}
+awk 'NR==1{next} NR%2==0{r=$5;d=$6;g=$7;next}
+    $5!=r || $6!=d || $7!=g {bad=1}
+    END{exit bad || NR!=145}' ../results || fail accounting
+cat ../results || fail output
+cd /tmp/nervous && rm -r $w || exit cleanup
+exit ''

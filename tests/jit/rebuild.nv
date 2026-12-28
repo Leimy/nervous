@@ -1,0 +1,48 @@
+import maps;
+
+// Rebuild a path of triples without using the map library. The child
+// result and the previous value both remain live across each return.
+fn grow(0, end) { end }
+fn grow(n, end) { grow(n - 1, ${n, end}) }
+fn copy('end) { ${'done} }
+fn copy(${value, tail}) {
+    child = copy(tail);
+    ${value + 1, child, value}
+}
+fn recursive_copy() { copy(grow(12, 'end)) }
+fn countdown(0) { ${'done} }
+fn countdown(n) { ${n, countdown(n - 1), n} }
+fn recursive_count() { countdown(12) }
+fn recursive_wrong() { copy(grow(12, 'broken)) }
+fn recursive_large() {
+    copy(grow(12, ${2305843009213693951, ${4611686018427387904, 'end}}))
+}
+fn recursive_fault() {
+    copy(grow(12, ${9223372036854775807, 'end}))
+}
+
+// Use both return PCs, rotations and overwrites. Keep the old map
+// reachable across a second traversal with different keys and values.
+fn fill(0, _, m) { m }
+fn fill(n, k, m) { fill(n - 1, (k * 5 + 1) % 32, maps.put(m, k, n)) }
+fn recursive_updates() {
+    a = fill(32, 0, maps.new());
+    b = maps.put(a, 0, 999);
+    c = maps.put(b, ${'key, 1}, [1, 2, 3]);
+    ${'ok, 32} = maps.get(a, 0);
+    ${'ok, 999} = maps.get(b, 0);
+    'none = maps.get(b, ${'key, 1});
+    ${'ok, [1, 2, 3]} = maps.get(c, ${'key, 1});
+    ${a, b, c}
+}
+fn peer(p) { receive { 'go => p ! 'ran } }
+fn repeat(0, t) { copy(t) }
+fn repeat(n, t) { copy(t); repeat(n - 1, t) }
+fn fair() {
+    t = grow(24, 'end);
+    p = spawn peer(self);
+    repeat(8, t);
+    p ! 'go;
+    ${2, _, 1} = repeat(100, t);
+    receive { 'ran => 'ok; after 0 => exit 'starved }
+}

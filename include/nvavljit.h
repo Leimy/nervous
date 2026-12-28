@@ -7,7 +7,8 @@ uvlong nvavlwalk(NvExec*, NvFunc*, NvTerm*, uvlong);
 enum {
 	JitTryLoop = 1, JitTryEntry = 2, JitTryCall = 4,
 	JitTryPost = 8, JitLiveCall = 16, JitPairTail = 32,
-	JitAfterReturn = JitTryPost | JitPairTail,
+	JitRebuild = 64, JitTuple = 128,
+	JitAfterReturn = JitTryPost | JitPairTail | JitRebuild,
 };
 typedef struct NvJitProbes NvJitProbes;
 struct NvJitProbes {
@@ -21,6 +22,8 @@ void nvloopstop(int);
 /* A negative resume PC returns r[1] to a real caller. */
 NvInsn *nvlooptail(NvExec*, NvFunc*, NvTerm, uvlong);
 NvInsn *nvloopentry(NvExec*, NvFunc*, int);
+uvlong nvrebuildenter(NvExec*, uvlong);
+uvlong nvloopconstruct(NvExec*, NvFunc*, uvlong, NvTerm*);
 uvlong nvloopafter(NvExec*, NvFunc*, NvTerm*, int, int, uvlong, int*);
 uvlong nvlooprun(NvExec*, NvFunc*, NvInsn*, NvTerm*, uvlong, int*, int);
 

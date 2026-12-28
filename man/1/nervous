@@ -711,8 +711,31 @@ Tiny grants and failed guards can return to ordinary dispatch.
 A standalone loop can construct tuples, empty lists and cons cells
 in the current heap chunk when the path to the next recurrence is
 straight. The JIT heap statistic counts committed words.
-The interpreter handles other allocations, space shortages and GC. Unsupported paths resume at the last
-checkpoint, which can be just before an allocation.
+On ARM64 a recursive register call can also return a newly allocated
+tuple, including through a four-argument tail helper.
+The JIT rebuild line counts native descents and tuple returns.
+Set
+.B nervous_rebuild=0
+to disable these paths while keeping compiled folds.
+On a compiled descent, the first term_compare can use the normal term
+order for structured keys. A comparison needing more than 64 visits
+returns to ordinary execution. This bound only limits speculation.
+Set
+.B nervous_termjit=0
+to keep only the small-integer comparison on these descents.
+The JIT termcmp line counts committed general comparisons, their visits
+and attempts that reached the speculative limit.
+Small register-entry functions on ARM64 can also build a tuple directly
+after a conditional and checked field accesses.
+The JIT tuples line reports completed helper returns and their reductions,
+already included in the loop totals.
+Set
+.B nervous_tuplejit=0
+to disable this optimization independently of recursive returns.
+Both require direct calls and a single scheduler.
+The interpreter handles space shortages and GC.
+Unsupported paths resume at the last checkpoint.
+.PP
 The AVL lookup compiler has an independent switch:
 .EX
 nervous_avljit=1 ./nervous-jit -s -p 1 -L lib -r tests/jit/boxed.nv main
