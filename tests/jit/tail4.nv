@@ -1,0 +1,18 @@
+// Force a live binary, tuple and list through a frame replacement.
+fn probe() { pack("ab", ${'tag, 17}, [2, 3], 99) }
+fn pack(a, b, c, d) { ${d, c, b, a} }
+
+// A peer must run before the mutual recursion finishes on one scheduler.
+fn peer(p) { receive { 'go => p ! 'ran } }
+fn left(n, a, b, c) {
+    if n == 0 { ${a, b, c} } else { right(n - 1, b, c, a) }
+}
+fn right(n, a, b, c) {
+    if n == 0 { ${a, b, c} } else { left(n - 1, b, c, a) }
+}
+fn fair() {
+    p = spawn peer(self);
+    p ! 'go;
+    ${[1, 2], "three", ${4, 5}} = left(10001, "three", ${4, 5}, [1, 2]);
+    receive { 'ran => 'ok; after 0 => exit 'starved }
+}

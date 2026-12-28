@@ -1,0 +1,23 @@
+#!/bin/rc
+rfork e
+w=$1
+bc=$w/accessor.nvb
+fn fail { echo 'accessor failed' $* 'in' $w >[1=2]; exit accessor }
+./nervous -c tests/jit/accessor.nv >$bc || fail compile
+nervous_loopjit=1
+nervous_gcstress=0
+if(~ $objtype arm64 amd64) $w/grants $bc accessor done >[2]$w/accessor.stats || { cat $w/accessor.stats; fail grants }
+echo '''ok' >$w/want
+for(bin in nervous nervous-jit){
+    for(mode in normal stress limited){
+        flags=()
+        if(~ $mode stress)flags=-G
+        if(~ $mode limited)flags=(-H 65536)
+        ./$bin -s -p 1 $flags -X $bc fair >$w/out >[2]$w/accessor.stats || fail $bin $mode
+        cmp $w/want $w/out || fail answer
+        awk '/^stats: dispatches /{print $5; n++} END{exit n!=1}' $w/accessor.stats >$w/cost || fail stats
+        if(~ $bin nervous && ~ $mode normal) cp $w/cost $w/accessor.cost
+        cmp $w/accessor.cost $w/cost || fail reductions
+    }
+}
+echo ok - atom and tuple accessors, fallback and peer progress at one scheduler

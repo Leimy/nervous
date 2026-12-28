@@ -1,0 +1,51 @@
+#!/bin/rc
+rfork e
+w=$1
+bc=$w/recursive.nvb
+fn fail { echo 'recursive JIT failed' $* 'in' $w >[1=2]; exit recursive }
+./nervous -L lib -c tests/jit/recursive.nv >$bc || fail compile
+nervous_loopjit=1
+nervous_direct=1
+nervous_callbackjit=1
+fn check {
+    entry=$1
+    echo $2 >$w/want
+    shift 2
+    for(bin in nervous nervous-jit){
+        ./$bin -p $p -s $* -X $bc $entry >$w/out >[2]$w/stats || fail run $entry
+        cmp $w/out $w/want || fail answer $entry
+        awk '/^stats: dispatches /{print $5; n++} END{exit n!=1}' $w/stats >$w/$bin.cost || fail cost
+    }
+    cmp $w/nervous.cost $w/nervous-jit.cost || fail reductions $entry
+    if(~ $objtype arm64 amd64 && ~ $p 1 && ~ $#* 0 && ~ $nervous_direct 1 && ~ $nervous_callbackjit 1){
+        grep -s '^stats: JIT recursion [1-9]' $w/stats || fail missed $entry
+        grep -s '^stats: JIT callbacks [1-9]' $w/stats || fail callback $entry
+        if(~ $objtype amd64)
+            grep -s '^stats: JIT direct 0 completed, 0 grid, 0 retries$' $w/stats || fail linked $entry
+    }
+    if not if(grep -s '^stats: JIT recursion [1-9]' $w/stats)fail bypass $entry
+    echo ok - recursive JIT $entry -p $p $*
+}
+p=1
+check recursive_fair 1574400
+check recursive_change '''ok'
+check recursive_probe 741 -G
+check recursive_probe 741 -H 65536
+nervous_direct=0 check recursive_probe 741
+nervous_callbackjit=0 check recursive_probe 741
+p=2
+check recursive_change '''ok'
+if(~ $objtype arm64 amd64){
+    for(entry in recursive_probe map_probe recursive_bad recursive_overflow recursive_limit atom_probe){
+        stop=done
+        if(~ $entry recursive_bad recursive_overflow)stop=fault
+        if(~ $entry recursive_limit)stop=limit
+        $w/grants $bc $entry $stop >[2]$w/grants.stats || fail grants $entry
+        if(~ $entry atom_probe){
+            grep -s '^stats: loop JIT .*sites, [1-9]' $w/grants.stats || fail atoms
+        }
+        if not
+            grep -s '^stats: JIT recursion [1-9]' $w/grants.stats || fail native $entry
+    }
+}
+exit ''

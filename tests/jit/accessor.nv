@@ -1,0 +1,25 @@
+// One atom arm and a direct tuple projection. Misses have a third clause.
+fn pick('none) { 7 }
+fn pick(${_, x, _}) { x }
+fn pick(_) { 'other }
+
+fn atom_probe() { a = pick('none); ${a, 1} }
+fn tuple_probe() { a = pick(${1, ["boxed"], 2}); ${a, 2} }
+fn miss_probe() { a = pick(${1, 2}); ${a, 3} }
+
+// A boxed literal must still run loadk and its allocation preflight.
+fn wide('none) { 4611686018427387904 }
+fn wide(${x, _}) { x }
+fn wide_probe() { a = wide('none); ${a, 4} }
+
+fn peer(p) { receive { 'go => p ! 'ran } }
+fn sum(0, _, total) { total }
+fn sum(n, t, total) { sum(n - 1, t, total + pick(t) + pick('none)) }
+fn fair() {
+    p = spawn peer(self);
+    p ! 'go;
+    100000 = sum(10000, ${1, 3, 5}, 0);
+    ${'other, 3} = miss_probe();
+    ${4611686018427387904, 4} = wide_probe();
+    receive { 'ran => 'ok; after 0 => exit 'starved }
+}

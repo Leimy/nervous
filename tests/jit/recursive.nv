@@ -1,0 +1,69 @@
+// Shared subtrees make very small inputs exercise many recursive calls.
+import maps;
+import lists;
+
+fn tree(0) { 'leaf }
+fn tree(n) {
+    t = tree(n - 1);
+    ${t, n, t}
+}
+fn walk('leaf, a, _) { a }
+fn walk(${left, value, right}, a, f) {
+    before = walk(left, a, f);
+    walk(right, f.(value, before), f)
+}
+fn scale(by) { fn(v, a) { a + v * by } }
+fn sub(v, a) { a - v }
+fn send(v, a) { self ! v; a + 1 }
+fn drain(0) { receive { _ => exit 'extra; after 0 => 'ok } }
+fn drain(n) { receive { _ => drain(n - 1); after 0 => exit 'missing } }
+
+// Independent of the map library, including a captured variable.
+fn recursive_probe() { walk(tree(7), 0, scale(3)) }
+// Construct without recursion so the frame limit trips inside walk.
+fn recursive_limit() {
+    a = ${'leaf, 1, 'leaf};
+    b = ${a, 2, a};
+    c = ${b, 3, b};
+    d = ${c, 4, c};
+    walk(${d, 5, d}, 0, scale(3))
+}
+fn recursive_change() {
+    t = tree(8);
+    1004 = walk(t, 0, scale(2));
+    1506 = walk(t, 0, scale(3));
+    -502 = walk(t, 0, fn sub);
+    2305843009213694453 = walk(t, 2305843009213693951, scale(1));
+    502.0 = walk(t, 0.0, scale(1));
+    255 = walk(t, 0, fn send);
+    drain(255)
+}
+fn recursive_bad() {
+    1004 = walk(tree(8), 0, scale(2));
+    walk(${'leaf, 1, 'wrong}, 0, scale(1))
+}
+fn recursive_overflow() {
+    1004 = walk(tree(8), 0, scale(2));
+    walk(tree(5), 9223372036854775807, scale(1))
+}
+
+fn peer(pid) { receive { 'go => pid ! 'ran } }
+fn total(_, v, a) { a + v }
+fn table(n) {
+    lists.foldl(lists.seq(1, n), maps.new(), fn(k, m) { maps.put(m, k, k * 3) })
+}
+fn map_probe() { maps.fold(table(32), 0, fn total) }
+fn recursive_fair() {
+    m = table(1024);
+    1574400 = maps.fold(m, 0, fn total);
+    p = spawn peer(self);
+    p ! 'go;
+    result = maps.fold(m, 0, fn total);
+    receive { 'ran => result; after 0 => exit 'starved }
+}
+// The branch on an atom is decided afresh on every iteration.
+fn scan('stop, a) { a }
+fn scan(${n, tail}, a) { scan(tail, a + n) }
+fn chain(0) { 'stop }
+fn chain(n) { ${n, chain(n - 1)} }
+fn atom_probe() { scan(chain(128), 0) }
