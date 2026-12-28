@@ -203,14 +203,16 @@ encode(Code *c, JitOp *v, JitOp *limit)
 		rr(c, 0x0f4c, AX, readreg(c, b, CX));
 		dst = AX;
 		break;
-	case Jadd: case Jsub: case Jmul: case Jmadd:
+	case Jadd: case Jsub: case Jmul: case Jmadd: case Jand:
 		/* MADD means a = a*b+d. Keep both sources intact until
 		 * the last use, including a destination aliasing the RHS. */
 		if(v->op == Jmadd || a == d)
 			dst = AX;
 		mov(c, dst, readreg(c, v->op == Jmadd ? a : b, CX));
 		src = readreg(c, v->op == Jmadd ? b : d, DX);
-		if(v->op == Jadd || v->op == Jsub)
+		if(v->op == Jand)
+			rr(c, 0x21, src, dst);
+		else if(v->op == Jadd || v->op == Jsub)
 			rr(c, v->op == Jadd ? 0x01 : 0x29, src, dst);
 		else{
 			rr(c, 0x0faf, dst, src);

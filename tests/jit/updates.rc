@@ -1,0 +1,54 @@
+#!/bin/rc
+rfork e
+w=$1
+bc=$w/updates.nvb
+fn fail { echo 'update JIT failed' $* 'in' $w >[1=2]; exit updates }
+./nervous -L lib -c tests/jit/updates.nv >$bc || fail compile
+nervous_loopjit=1
+nervous_gcstress=0
+nervous_callbackjit=1
+fn active {
+    grep -s '^stats: JIT updates [1-9][0-9]* committed$' $w/stats
+}
+fn check {
+    entry=$1
+    shift
+    for(bin in nervous nervous-jit){
+        ./$bin -s -p $p $* -X $bc $entry >$w/out >[2]$w/stats || fail run $entry
+        cmp $w/out $w/want || fail answer $entry
+        awk '/^stats: dispatches /{print $5; n++} END{exit n!=1}' $w/stats >$w/$bin.cost || fail cost
+    }
+    cmp $w/nervous.cost $w/nervous-jit.cost || fail reductions $entry
+    if(~ $objtype arm64 amd64 && ~ $p 1 && ~ $nervous_callbackjit 1 && ~ $"* '' '-o 1'){
+        active || fail missed $entry
+    }
+    if not if(active)fail bypass $entry
+    echo ok - JIT updates $entry -p $p $*
+}
+echo '''ok' >$w/want
+p=1
+check fair
+check captures
+check captures -o 1
+check collisions
+check direct
+check prune
+check limits
+check captures -w 256
+check captures -G
+check captures -H 65536
+nervous_callbackjit=0 check captures
+p=2
+check captures
+if(./nervous-jit -p 1 -s -X $bc overflow >$w/out >[2]$w/stats)fail overflow-accepted
+grep -s 'fault overflow' $w/stats || fail overflow
+echo ok - update overflow after warmup
+if(~ $objtype arm64 amd64){
+    for(entry in update_put update_remove update_direct){
+        $w/grants $bc $entry done >[2]$w/stats || fail grants $entry
+        active || fail missed-grants $entry
+        if(! ~ $entry update_direct)
+            grep -s '^stats: JIT callbacks [1-9]' $w/stats || fail callback $entry
+    }
+}
+echo ok - guarded update exits and fallback

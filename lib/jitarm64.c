@@ -29,6 +29,7 @@ encode(JitOp *v, int pc)
 	case Jcmp: return 0xeb00001f | b<<16 | a<<5;
 	case Jcmpi: return 0xf100001f | b<<10 | a<<5;
 	case Jfits32: return 0xeb20c01f | a<<16 | a<<5;
+	case Jand: return 0x8a000000 | d<<16 | b<<5 | a;
 	case Jadd: return 0xab000000 | d<<16 | b<<5 | a;
 	case Jsub: return 0xeb000000 | d<<16 | b<<5 | a;
 	case Jaddi: return 0x91000000 | d<<10 | b<<5 | a;

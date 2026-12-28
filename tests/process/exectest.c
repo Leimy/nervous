@@ -967,6 +967,75 @@ looporacle(void)
 	print("ok - counted loop registers, PC, reductions and faults across quanta 1..32\n");
 	print("ok - resumed multiply and remainder match traced dispatch with forced collection\n");
 }
+
+/* The backward jump enters smallrun at mul. Its destination aliases
+ * the left operand, so fallback must leave both inputs intact. */
+static void
+mulquanta(NvTerm arg)
+{
+	NvInsn code[] = {
+		{Ojump,3}, {Omul,1,1,2}, {Oreturn,1},
+		{Oloadk,1,0}, {Oloadk,2,1}, {Ojump,1},
+	};
+	NvConst k[2];
+	NvFunc f = {"product",3,nelem(code),code};
+	NvModule m = {nelem(k),k,1,&f};
+	struct {
+		vlong a, b, want;
+		int overflow;
+	} cases[] = {
+		{4096, 2654435761LL, 10872568877056LL},
+		{-2654435761LL, 3, -7963307283LL},
+		{-3, -2654435761LL, 7963307283LL},
+		{NvMaxsmall, 0, 0},
+		{2147483647, -2, -4294967294LL},
+		{1, NvMaxsmall, NvMaxsmall},
+		{NvMinsmall, 1, NvMinsmall},
+		{NvMinsmall, -1, NvMaxsmall+1},
+		{NvMinsmall, 4, (vlong)0x8000000000000000ULL},
+		{NvMaxsmall+1, 2, 1LL<<62},
+		{NvMinsmall, -4, 0, 1},
+		{5, NvMinsmall, 0, 1},
+		{1LL<<32, 1LL<<32, 0, 1}, /* wrapped low half is zero */
+	};
+	NvExec e;
+	char err[128];
+	uvlong used;
+	int i, q, st;
+
+	memset(k, 0, sizeof k);
+	if(nvverify(&m,err,sizeof err)<0)
+		fail("multiply module");
+	for(i=0; i<nelem(cases); i++){
+		k[0].ival = cases[i].a;
+		k[1].ival = cases[i].b;
+		for(q=1; q<=6; q++){
+			if(nvexecinit(&e,&m,"product",arg,0,nil,0,err,sizeof err)<0)
+				fail("multiply init");
+			e.gcstress = 1;
+			used = 0;
+			do{
+				st = nvexecruninline(&e,q);
+				used += q;
+				if(st==NvYield && (used>=6 || e.reductions!=used))
+					fail("multiply grant");
+				if(st==NvYield && used==5 &&
+				   (cases[i].overflow || e.stack[NvFramepc]!=2 ||
+				    nvtermint(e.stack[NvFramehdr+1])!=cases[i].want))
+					fail("multiply slice boundary");
+			}while(st==NvYield);
+			if(cases[i].overflow){
+				if(st!=NvFault || e.reductions!=5 || strcmp(e.fault,"overflow")!=0)
+					fail("multiply overflow");
+			}else if(st!=NvDone || e.reductions!=6 || nvtermkind(e.result->root)!=Vint ||
+			         nvtermint(e.result->root)!=cases[i].want)
+				fail("multiply result");
+			nvexecfree(&e);
+		}
+	}
+	print("ok - wide multiply, boxed results, overflow and quanta 1..6\n");
+}
+
 /* Compare the VM at each handoff, including the allocating slow path. */
 static void
 searchtrial(NvModule *m, NvTerm arg, uvlong q, int visits, int atheader, vlong want, char *why)
@@ -1231,6 +1300,7 @@ main(void)
 	equalityquanta(arg, Otesteq);
 	equalityquanta(arg, Oguardeq);
 	equalityquanta(arg, Oguardne);
+	mulquanta(arg);
 	searchoracle(arg);
 	frameoracle(arg);
 	applyoracle(arg);

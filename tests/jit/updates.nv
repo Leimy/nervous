@@ -1,0 +1,91 @@
+import lists;
+import hashmap;
+
+fn insert(x, t) { hashmap.put(t, x, x) }
+fn drop(x, t) { hashmap.remove(t, x) }
+fn mix(x, t) { hashmap.put(t, (x * 2654435761) % 4294967296, 3 * x) }
+fn fill(value) { fn(x, t) { hashmap.put(t, x, value) } }
+
+// Compare complete live frames across short grants and moving GC.
+fn update_put() {
+    lists.foldl(lists.seq(1, 96), hashmap.new(), fn mix)
+}
+fn seed(0, t) { t }
+fn seed(n, t) { seed(n - 1, hashmap.put(t, n, n)) }
+fn update_direct() { seed(96, hashmap.new()) }
+fn update_remove() {
+    xs = lists.seq(1, 96);
+    t = seed(96, hashmap.new());
+    lists.foldl(xs, t, fn drop)
+}
+
+fn peer(pid) { receive { 'go => pid ! 'ran } }
+fn fair() {
+    xs = lists.seq(1, 4096);
+    f = fn mix;
+    t = hashmap.new();
+    p = spawn peer(self);
+    p ! 'go;
+    built = lists.foldl(xs, t, f);
+    receive { 'ran => 'ok; after 0 => exit 'starved };
+    4096 = hashmap.size(built);
+    verify(4096, built)
+}
+fn verify(0, _) { 'ok }
+fn verify(n, t) {
+    expected = n * 3;
+    ${'ok, expected} = hashmap.get(t, (n * 2654435761) % 4294967296);
+    verify(n - 1, t)
+}
+
+fn captures() {
+    xs = lists.seq(1, 128);
+    a = lists.foldl(xs, hashmap.new(), fill(${1, 2}));
+    b = lists.foldl(xs, a, fill(${3, 4}));
+    c = lists.foldl(xs, b, fn drop);
+    ${'ok, ${1, 2}} = hashmap.get(a, 100);
+    ${'ok, ${3, 4}} = hashmap.get(b, 100);
+    0 = hashmap.size(c);
+    'ok
+}
+
+fn collisions() {
+    f = fn insert;
+    a = lists.foldl(lists.seq(1, 128), hashmap.new(), f);
+    b = lists.foldl([0, 6949403065, 9603838834, 2305843009213693952, "hi", 10], a, f);
+    133 = hashmap.size(b);
+    'none = hashmap.get(a, 0);
+    ${'ok, 6949403065} = hashmap.get(b, 6949403065);
+    ${'ok, 2305843009213693952} = hashmap.get(b, 2305843009213693952);
+    ${'ok, "hi"} = hashmap.get(b, "hi");
+    'ok
+}
+
+fn direct() {
+    t = update_direct();
+    96 = hashmap.size(t);
+    ${'ok, 17} = hashmap.get(t, 17);
+    'ok
+}
+
+fn prune() {
+    xs = lists.seq(1, 256);
+    t = seed(256, hashmap.new());
+    a = lists.foldl(xs, t, fn drop);
+    b = lists.foldl(xs, a, fn drop);
+    256 = hashmap.size(t);
+    0 = hashmap.size(b);
+    'ok
+}
+
+fn limits() {
+    a = update_put();
+    b = lists.foldl([-1, 1000000000], a, fn mix);
+    ${'ok, -3} = hashmap.get(b, -2654435761);
+    ${'ok, 3000000000} = hashmap.get(b, (1000000000 * 2654435761) % 4294967296);
+    'ok
+}
+fn overflow() {
+    a = update_put();
+    lists.foldl([4000000000], a, fn mix)
+}

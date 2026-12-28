@@ -408,16 +408,16 @@ exceeded:
  * the insertion position in a sparse node. Validate lengths before using
  * a bitmap or an index, even for user-constructed terms. */
 static int
-hamtop(NvExec *e, NvInsn *in, int retry, vlong *out, char *err, int nerr)
+hamtop(NvExec *e, NvInsn *in, NvTerm *args, int retry, vlong *out, char *err, int nerr,
+	uvlong *fuel)
 {
 	Hpath path[Hdepth], *q;
-	NvTerm *args, *p, *dst, tree, key, child, leaf, result, size;
+	NvTerm *p, *dst, tree, key, child, leaf, result, size;
 	NvWork work;
 	uvlong words;
 	uint hash, other, bits, bit, a, b;
 	int op, i, n, d, split, cmp, delta, shift, rc, change, prune;
 
-	args = curregs(e)+in->b;
 	tree = args[0];
 	key = args[1];
 	op = in->op;
@@ -429,6 +429,9 @@ hamtop(NvExec *e, NvInsn *in, int retry, vlong *out, char *err, int nerr)
 		*out = (key>>2) < NvHdrlen(*p) ? p[1+(key>>2)] : cachedfalse;
 		return 0;
 	}
+	/* Native batches stage arguments outside the frame. Keep their
+	 * speculative work bounded and leave collision trees to bytecode. */
+	if(fuel && (key&NvTagmask)!=NvTagint) return -1;
 	work.max = e->work.max;
 	work.count = 0;
 	if(hkey(key,&work,&hash)<0) goto exceeded;
@@ -465,18 +468,23 @@ hamtop(NvExec *e, NvInsn *in, int retry, vlong *out, char *err, int nerr)
 		if(!(bits&bit)) break;
 		child = p[3+i];
 		if(!Hpair(child)){
-			if(d==Hdepth-1)
+			if(d==Hdepth-1){
+				if(fuel) return -1;
 				return hcollision(e,in,retry,out,err,nerr,path,d,hash,words,&work);
+			}
 			continue;
 		}
+		if(fuel && (NvBoxptr(child)[1]&NvTagmask)!=NvTagint) return -1;
 		cmp = nvtermequalw(key,NvBoxptr(child)[1],&work);
 		if(cmp < 0) goto exceeded;
 		if(cmp)
 			leaf = child;
 		else if(op==Ohput){
 			if(hkey(NvBoxptr(child)[1],&work,&other)<0) goto exceeded;
-			if(other==hash)
+			if(other==hash){
+				if(fuel) return -1;
 				return hcollision(e,in,retry,out,err,nerr,path,d,hash,words,&work);
+			}
 			if(((hash^other)&((1ULL<<(4*(d+1)))-1))!=0) goto bad;
 			split = d+1;
 			while(split < Hdepth && (((hash^other)>>(4*split))&15)==0)
@@ -488,6 +496,7 @@ hamtop(NvExec *e, NvInsn *in, int retry, vlong *out, char *err, int nerr)
 
 	if(op==Ohget || (op==Ohremove && leaf==NvNil)){
 		result = op==Ohremove ? tree : (leaf==NvNil ? cachedfalse : leaf);
+		if(fuel && work.count>*fuel) return -1;
 		goto complete;
 	}
 	/* delta changes every size. change affects the number of slots in
@@ -510,6 +519,8 @@ hamtop(NvExec *e, NvInsn *in, int retry, vlong *out, char *err, int nerr)
 		if(delta<0 && (size<1 || (size==1 && i<d))) goto bad;
 	}
 	if(work.max && work.count>work.max) goto exceeded;
+	/* No guard or budget exit is allowed once the words are reserved. */
+	if(fuel && work.count+words>*fuel) return -1;
 	rc = hreserve(e,retry,words,&dst,err,nerr);
 	if(rc) return rc;
 	work.count += words;
@@ -565,7 +576,10 @@ hamtop(NvExec *e, NvInsn *in, int retry, vlong *out, char *err, int nerr)
 complete:
 	if((op==Ohget || (op==Ohremove && leaf==NvNil)) &&
 	   work.max && work.count>work.max) goto exceeded;
-	e->work.count += work.count;
+	if(fuel)
+		*fuel -= work.count;
+	else
+		e->work.count += work.count;
 	*out = result;
 	return 0;
 bad:
@@ -573,3 +587,20 @@ bad:
 exceeded:
 	return herror(err,nerr,"system_limit");
 }
+
+#ifdef NVAVLJIT
+/* A failed reservation must leave GC flags, heap and work untouched.
+ * Retry mode never requests GC. The interpreter retries the entire
+ * uncommitted iteration with the live frame and normal error handling. */
+int
+nvexecupdate(NvExec *e, NvInsn *in, NvTerm *args, uvlong *fuel, NvTerm *dst)
+{
+	char err[32];
+	vlong out;
+
+	if(hamtop(e, in, args, 1, &out, err, sizeof err, fuel) != 0)
+		return 0;
+	*dst = (NvTerm)out;
+	return 1;
+}
+#endif

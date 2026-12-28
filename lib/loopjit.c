@@ -45,6 +45,8 @@ struct LoopSite {
 	Arm *constructor;
 	int hits, pc, keep, binary, tagged, framewords, builds, linked;
 	int grids, helperarity;
+	NvInsn *update; /* terminal allocating primitive, owned by module */
+	int updateDst; /* retained register receiving its result */
 	int callback; /* sampled kept register and function index, never a heap pointer */
 	int suspendpc, childfn, childentry; /* verified direct-call restart map */
 	uint savemask;
@@ -102,7 +104,7 @@ static int published, selfcalls, direct, nestedgrid, childresume;
 static uvlong savedchild, savedsuffix;
 static uvlong linkedruns, nestedruns, retries;
 static uvlong completed, suspended, nested;
-static uvlong batches, reductions, pauses, resumes, builtwords;
+static uvlong updates, batches, reductions, pauses, resumes, builtwords;
 static int grids, spills, reloads, callbacks, callbacksites;
 
 /* These default-on controls apply only inside the opt-in single-scheduler JIT. */
@@ -227,6 +229,9 @@ nvloopstop(int stats)
 	if(stats)
 		fprint(2, "stats: loop JIT %d sites, %llud batches, %llud reductions\n",
 			published, batches, reductions);
+	if(stats && updates)
+		fprint(2, "stats: JIT updates %llud committed\n", updates);
+	updates = 0;
 	if(stats)
 		fprint(2, "stats: JIT heap %llud words committed\n", builtwords);
 	if(stats && sites != nil){
@@ -1612,9 +1617,87 @@ candidate(NvTerm *r, int keep)
 	return 0;
 }
 
-/* Inline a verified, straight-line, nonallocating leaf. Keep its
- * temporaries disjoint from the caller. No instruction in the leaf
- * commits anything before the next ordinary loop checkpoint. */
+/* A terminal update can only be followed by moves and the exact
+ * backedge. Stage the arguments and next header in private scratch.
+ * Reject the path unless the last move installs the callback result.
+ * Only the runtime can authorize the allocation and commit the header. */
+static int
+updateexit(Compiler *c, LoopSite *site, Path *p, NvInsn *op, int *args, int dst, int fuel)
+{
+	NvInsn *v;
+	int pc, i, result, next[Regs];
+
+	if(c->chain || !site->tagged || site->update || site->selfpc || site->post ||
+	   p->direct || p->pair || p->words || dst <= site->keep)
+		return 0;
+	for(i = 0; i < op->c; i++)
+		if(!term(p, args[i]))
+			return 0;
+	for(i = 1; i <= site->keep; i++)
+		next[i] = i;
+	result = 0;
+	for(pc = p->pc; pc < c->func->ninsn && pc-p->pc <= Regs; pc++){
+		v = c->func->insn+pc;
+		fuel += NvWorkunit;
+		if(v->op == Orecur){
+			if(!result || v->a != site->pc || v->b != site->keep || fuel > 4095)
+				return 0;
+			for(i = 1; i <= site->keep; i++)
+				if(i != result && !term(p, next[i]))
+					return 0;
+			charge(c, fuel);
+			for(i = 0; i < op->c; i++)
+				emit(c, Jstore, args[i], 0, Child+i);
+			for(i = 1; i <= site->keep; i++)
+				if(i != result)
+					emit(c, Jstore, next[i], 0, Child+3+i);
+			site->update = op;
+			site->updateDst = result;
+			c->prefixes++;
+			return 1;
+		}
+		if(result || v->op != Omove || !v->a || v->a > site->keep || !v->b)
+			return 0;
+		if(v->b == dst)
+			result = v->a;
+		else
+			next[v->a] = v->b <= site->keep ? next[v->b] : p->loc[v->b];
+	}
+	return 0;
+}
+
+/* Fold a positive wide constant into a checked tagged multiply.
+ * An unsigned guard also rejects negative inputs. A nonnegative
+ * remainder modulo a power of two can keep its tag while masking. */
+static int
+leafarith(Compiler *c, Path *p, int op, int a, int b, int d, vlong k)
+{
+	if(op == Omul && k > 0x7fffffffLL){
+		if(!small(c, p, b))
+			return 0;
+		literal(c, 17, (((uvlong)NvMaxsmall/k+1)<<2) | NvTagint);
+		emit(c, Jcmp, b, 17, 0);
+		branch(c, Hs, Done);
+		/* (k-1)*(4*x) + (4*x+1) */
+		literal(c, a, k-1);
+		emit(c, Jsubi, 17, b, 1);
+		emit(c, Jmadd, a, 17, b);
+		return 1;
+	}
+	if(op == Orem && k > 0 && !(k & (k-1))){
+		if(!small(c, p, b))
+			return 0;
+		emit(c, Jcmpi, b, 0, 0);
+		branch(c, Lt, Done);
+		emit(c, Jsubi, 17, d, 2); /* tagged k minus two is 4*k-1 */
+		emit(c, Jand, a, b, 17);
+		return 1;
+	}
+	return arithmetic(c, p, op, a, b, d);
+}
+
+/* Inline a verified straight-line leaf. Keep its temporaries disjoint
+ * from the caller until the backedge or a terminal update exit. */
 static int
 inlineleaf(Compiler *c, LoopSite *site, Path *p, NvInsn *in)
 {
@@ -1622,6 +1705,7 @@ inlineleaf(Compiler *c, LoopSite *site, Path *p, NvInsn *in)
 	NvInsn *v;
 	NvConst *k;
 	int fn, n, env, src, dst, i, a, b, d, pc, reg[Regs];
+	vlong constants[Regs];
 	uint temps;
 	uvlong id;
 
@@ -1672,6 +1756,7 @@ inlineleaf(Compiler *c, LoopSite *site, Path *p, NvInsn *in)
 		emit(c, Jcmp, 17, dst, 0);
 		branch(c, Ne, Done);
 	}
+	memset(constants, 0, sizeof constants);
 	temps = 0;
 	for(i = 1; i <= env; i++){
 		a = take(c, p);
@@ -1684,6 +1769,14 @@ inlineleaf(Compiler *c, LoopSite *site, Path *p, NvInsn *in)
 	}
 	for(pc = f->applypc; pc < f->ninsn && pc <= 2*Regs; pc++){
 		v = f->insn+pc;
+		if(src && (v->op == Ohput || v->op == Ohremove) &&
+		   pc+1 < f->ninsn && v[1].op == Oreturn && v[1].a == v->a){
+			if(updateexit(c, site, p, v, reg+v->b, in->a, p->fuel+(pc+2)*NvWorkunit)){
+				requireframe(site, f);
+				c->hasapply = 1;
+			}
+			return 0; /* stop lowering this path at the runtime exit */
+		}
 		if(v->op == Oreturn){
 			b = reg[v->a];
 			if(!term(p, b))
@@ -1705,7 +1798,7 @@ inlineleaf(Compiler *c, LoopSite *site, Path *p, NvInsn *in)
 			return 1;
 		}
 		if(v->op != Oloadk && v->op != Omove && v->op != Oadd &&
-		   v->op != Osub && v->op != Omul)
+		   v->op != Osub && v->op != Omul && v->op != Orem)
 			return 0;
 		if(!v->a || reg[v->a])
 			return 0;
@@ -1713,6 +1806,7 @@ inlineleaf(Compiler *c, LoopSite *site, Path *p, NvInsn *in)
 			if(!term(p, reg[v->b]))
 				return 0;
 			reg[v->a] = reg[v->b];
+			constants[v->a] = constants[v->b];
 			continue;
 		}
 		a = take(c, p);
@@ -1724,11 +1818,12 @@ inlineleaf(Compiler *c, LoopSite *site, Path *p, NvInsn *in)
 			k = module->konst+v->b;
 			if(k->kind != Kint || k->ival < NvMinsmall || k->ival > NvMaxsmall)
 				return 0;
+			constants[v->a] = k->ival;
 			literal(c, a, ((uvlong)k->ival<<2) | NvTagint);
 		}else{
 			b = reg[v->b];
 			d = reg[v->c];
-			if(!arithmetic(c, p, v->op, a, b, d))
+			if(!leafarith(c, p, v->op, a, b, d, constants[v->c]))
 				return 0;
 		}
 		p->ints |= 1U<<a;
@@ -1816,6 +1911,18 @@ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
 					c->code[skip].d = c->n;
 			}
 			callprefix(c, site, p);
+			break;
+		}
+		if(in->op == Ohput || in->op == Ohremove){
+			int args[3];
+
+			/* Verified ranges have exactly two or three operands. */
+			p->busy = 0;
+			for(i = 0; i < d; i++)
+				pin(p, b+i);
+			for(i = 0; i < d; i++)
+				args[i] = physical(c, p, b+i, 0);
+			updateexit(c, site, p, in, args, a, p->fuel);
 			break;
 		}
 		if(in->op == Oapply || (site->selfpc && in->op == Ocallregs)){
@@ -2249,7 +2356,10 @@ compile(LoopSite *site, NvFunc *f, CallSite *chain)
 		c->code[path.branch].d = c->n;
 		lower(c, site, f, &path);
 	}
+	/* An update site has exactly one committing exit and cannot
+	 * borrow the heap cursor, link another loop or publish a prefix. */
 	if((c->backedges || c->prefixes) && c->n < Maxops &&
+	   (!site->update || (!c->backedges && c->prefixes == 1 && !site->builds && !site->linked)) &&
 	   (chain == nil || (c->returns && c->inlined == chain->depth-1))){
 		site->grids = c->grids;
 		site->text = nvjitgenerate(c->code, c->n, JitLoop);
@@ -3188,6 +3298,42 @@ selectloop(NvExec *e, int fn)
 	return h->prefer;
 }
 
+/* Run only whole updates. The generated leaf reserves the instruction
+ * cost, then the primitive checks variable work and space before writing.
+ * No collector or yield can run here. A guard, space miss or short grant
+ * resumes bytecode at the last committed header, with all roots live. */
+static uvlong
+runupdates(LoopSite *site, NvExec *e, NvTerm *r, NvTerm *snap, uvlong budget)
+{
+	uvlong start, left, after, work;
+	NvTerm *next;
+	int i;
+
+	if(!e->heap.managed)
+		return 0;
+	next = snap+Child+3;
+	snap[Result] = 0; /* leave the final function return to bytecode */
+	start = left = (budget+1)*NvWorkunit - 1 - e->work.count;
+	for(;;){
+		snap[0] = left;
+		after = ((uvlong(*)(NvTerm*))site->text)(snap);
+		if(after >= left || !nvexecupdate(e, site->update, snap+Child, &after, next+site->updateDst))
+			break;
+		for(i = 1; i <= site->keep; i++)
+			snap[i] = next[i];
+		left = after;
+		updates++;
+	}
+	if(left == start)
+		return 0;
+	memmove(r+1, snap+1, site->keep*sizeof *r);
+	work = e->work.count + start-left;
+	e->work.count = work%NvWorkunit;
+	batches++;
+	reductions += work/NvWorkunit;
+	return work/NvWorkunit;
+}
+
 static uvlong
 execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 	uvlong budget, int *resume, int canreturn)
@@ -3208,6 +3354,8 @@ execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 		if((r[i]&NvTagmask) != NvTagint)
 			return 0;
 	memmove(snapshot+1, r+1, site->keep*sizeof *r);
+	if(site->update)
+		return runupdates(site, e, r, snapshot, budget);
 	snapshot[Regs] = 0;
 	if(site->suspendpc)
 		snapshot[Attempts] = 0;

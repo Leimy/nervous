@@ -28,6 +28,14 @@ With zero hoisted, the divisor search accounted for about 127 ms of a 156 ms pri
 
 ## Current performance work
 
+[Allocating JIT loops](map-build/update-jit/README.md) compares spread-key
+hashmap construction on limb and macOS with the checked interpreter and
+native Erlang on the Mac.
+
+[Checked multiplication](map-build/wide-mul/README.md) measures the
+fast interpreter on spread-key hashmap builds and a narrow-operand
+control, using the same saved bytecode on limb and macOS.
+
 [M40 paired register calls](runs/m40-calls/README.md) compares short and long reports, mixed and echo services, GC and runnable peer latency against M39 on limb and [zombie](runs/m40-calls/amd64/README.md).
 
 [M40 five-report profile](runs/m40-panel/README.md) measures warm worker time, register traffic, function transitions and the effects of collection on native execution.

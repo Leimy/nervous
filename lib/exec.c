@@ -693,7 +693,7 @@ prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *detail, ch
 	why = nil;
 	switch(in->op){
 	case Ohput: case Ohget: case Ohremove: case Ohslot:
-		return hamtop(e, in, retry, integer, err, nerr);
+		return hamtop(e, in, curregs(e)+in->b, retry, integer, err, nerr, nil);
 	case Olistnil:
 		space = 1;
 		break;
@@ -1250,9 +1250,18 @@ reenter:
 			case Oadd: v = a+b; break;
 			case Osub: v = a-b; break;
 			case Omul:
-				/* Two signed 32-bit factors fit a signed 64-bit product. */
-				if(a != (int)a || b != (int)b) goto done;
-				v = a*b;
+				/* Keep the cheap 32-bit case. On overflow or a boxed
+				 * result, retry this instruction before charging it. */
+				if(a == (int)a && b == (int)b)
+					v = a*b;
+				else{
+					/* Taking &v makes 7c spill the other arithmetic results. */
+					vlong product;
+
+					if(mulok(a, b, &product) < 0)
+						goto done;
+					v = product;
+				}
 				break;
 			case Odiv: case Orem:
 				if(b == 0) goto done;

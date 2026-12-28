@@ -32,6 +32,12 @@ indirect calls, tail recursion, callback order and faults, reduction counts,
 heap growth and limits, scheduler progress, local delivery, guard rejection,
 REPL reloads, formatting and saved bytecode. [Focused commands](../milestones/43-collections.md#validation)
 
+The [wide multiply cases](process/exectest.c) jump back to a multiply
+that overwrites its left input. They check tagged and boxed products,
+signed overflow, forced collection and exact charges with quanta of
+one to six reductions. Run them with `mk exectest` and
+`tests/process/exectest`.
+
 The [executor oracle](process/exectest.c) compares indirect register
 calls with traced tuple dispatch at quanta 1 through 16. It forces stack
 growth, retries after collection with one reduction left, moves boxed
@@ -44,6 +50,14 @@ ARM64 and AMD64 the `wide` fixture also requires native activity with
 two changing captures and a 64-bit literal. It repeats with off-process
 GC and checks fallback for a multiplier outside the signed 32-bit range.
 On AMD64 the driver also checks that linked calls remain inactive.
+
+[Allocating update loops](jit/updates.rc) compare direct `hashmap.put` and
+callbacks ending in `put` or `remove` against the interpreter. The
+[grant sweep](jit/grants.c) checks live frames, heap cursors and fractional
+work after each grant, including collections between slices. The actor
+cases check a runnable peer, all 4,096 values, captured terms, old map
+versions, collision buckets, wide arithmetic, overflow and fallback with
+explicit limits or multiple schedulers. Run `mk jit-check` from the root.
 
 The [iteration driver](process/iteration.rc) checks short-circuiting,
 callback order and failures, exact keys, map updates, stable priorities

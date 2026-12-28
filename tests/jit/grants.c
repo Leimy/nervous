@@ -313,7 +313,7 @@ main(int argc, char **argv)
 	NvHeap h;
 	NvTerm arg;
 	char err[128];
-	int recursive, i,q,seed,s,structured,collect,grid,wide,build,through,outer,inner;
+	int update, recursive, i,q,seed,s,structured,collect,grid,wide,build,through,outer,inner;
 	NvFunc *current;
 	uvlong boundaries, collections;
 
@@ -341,6 +341,7 @@ main(int argc, char **argv)
 		exits(nil);
 	}
 	collections=boundaries=0;
+	update=strncmp(argv[2],"update_",7)==0;
 	recursive=strncmp(argv[2],"recursive_",10)==0 || strncmp(argv[2],"tuple_",6)==0 ||
 		strcmp(argv[2],"map_probe")==0;
 	through=strncmp(argv[2],"through_",8)==0;
@@ -358,7 +359,7 @@ main(int argc, char **argv)
 		/* Tracing materializes X0 for apply and four-argument tail
 		 * calls. Keep the same register entry for recursive and grid
 		 * probes, with native execution disabled on the reference. */
-		a.traceon=!(recursive || grid);
+		a.traceon=!(recursive || grid || update);
 		a.countedloops=0;
 		b.countedloops=1;
 		/* Reserve enough room to exercise the full three-frame region
@@ -380,10 +381,10 @@ main(int argc, char **argv)
 			s=nvexecruninline(&a,q);
 			if(nvexecruninline(&b,q)!=s) sysfatal("event mismatch");
 			compare(&a,&b,q);
-			if((through || build || recursive) && (a.heap.words!=b.heap.words || a.heap.cur->top!=b.heap.cur->top))
+			if((through || build || recursive || update) && (a.heap.words!=b.heap.words || a.heap.cur->top!=b.heap.cur->top))
 				sysfatal("heap cursor mismatch at grant %d", q);
 			collect=s==NvYield && b.nframe>=4 && q==63;
-			if(recursive && s==NvYield && q==127 && b.nframe>=2)
+			if(s==NvYield && q==127 && (update || (recursive && b.nframe>=2)))
 				collect=1;
 			if(s==NvYield && q==7 && strcmp(argv[2],"checksum_probe")==0)
 				collect=1;
@@ -434,7 +435,7 @@ main(int argc, char **argv)
 		sysfatal("no nested collection");
 	if(through && (!inner || !outer))
 		sysfatal("missing collection in caller or callee");
-	if((structured || grid || wide || (recursive && strcmp(argv[3],"limit")!=0)) && !collections)
+	if((structured || grid || wide || update || (recursive && strcmp(argv[3],"limit")!=0)) && !collections)
 		sysfatal("no collection with tagged roots");
 	if(strcmp(argv[2],"checksum_probe")==0){
 		int leaf, parent;

@@ -6,7 +6,7 @@ enum {
 	Jload, Jstore, Jbyte, Jmove, Jinvert, Jret,
 	Jliteral, Jpart, Jmask, Jtest, Jcmp, Jcmpi, Jfits32,
 	Jadd, Jsub, Jaddi, Jsubi, Jmul, Jmadd, Juntag, Jshift, Jhigh,
-	Jbranch, Jjump, Jselectlt, Jcallleaf,
+	Jbranch, Jjump, Jselectlt, Jcallleaf, Jand,
 	/* Invert a branch by toggling bit 0. */
 	Eq = 0, Ne = 1, Hs = 2, Lo = 3, Vs = 6,
 	Ge = 10, Lt = 11, Gt = 12, Le = 13,

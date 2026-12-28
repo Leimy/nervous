@@ -17,6 +17,7 @@ struct NvJitProbes {
 };
 extern NvJitProbes nvjitprobes;
 
+int nvexecupdate(NvExec*, NvInsn*, NvTerm*, uvlong*, NvTerm*);
 void nvloopstart(NvModule*, int);
 void nvloopstop(int);
 /* A negative resume PC returns r[1] to a real caller. */
