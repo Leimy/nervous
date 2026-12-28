@@ -17,6 +17,7 @@ Build your first [stateful actor service](docs/actor-services.md) with calls, ca
 [Paired builds](docs/jobs.md#paired-builds-from-limb) let limb submit one snapshot to Forge (ARM64) and zombie (AMD64), disconnect and collect both logs later.
 
 Count the distinct nodes offering each service with [maps, sets and lists](docs/collections.md). [Runnable example](examples/service_counts.nv)
+For persistent dictionaries with no ordering requirement, see [hashmap](docs/collections.md#unordered-hash-maps).
 
 Try [first-class functions](docs/semantics.md#function-values) with [map, filter and fold](examples/callbacks.nv). Run `./nervous -L lib -r examples/callbacks.nv main` to get `50`.
 

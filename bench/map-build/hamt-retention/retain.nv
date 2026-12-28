@@ -1,0 +1,82 @@
+// One long-lived root actor per trial. Markers are read by the private
+// profiling executor. The same image works on the uninstrumented build.
+import maps;
+import fifo;
+
+fn key(0, i) { i }
+fn key(1, i) { (i * 2654435761) % 4294967296 }
+fn key(2, i) when i % 2 == 0 { i }
+fn key(2, i) { ${'odd, i} }
+fn key(3, i) { i * 4294967296 + (i * 2654435769) % 4294967296 }
+fn key(4, i) {
+    b = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    <<b/binary, b/binary, i:32>>
+}
+
+fn build(4096, _, t) { t }
+fn build(i, kind, t) {
+    build(i + 1, kind, maps.put(t, key(kind, i), 0))
+}
+
+// Each block of 4096 consecutive writes visits every key exactly once.
+fn write_key(kind, step) { key(kind, (step * 109 + 89) % 4096) }
+fn batch(0, _, _, t) { t }
+fn batch(n, step, kind, t) {
+    next = maps.put(t, write_key(kind, step), step);
+    batch(n - 1, step + 1, kind, next)
+}
+
+fn save(0, _, _, _, q) { q }
+fn save(keep, stride, step, t, q) when step < keep * stride { fifo.push(q, t) }
+fn save(_, _, _, t, q) {
+    ${'ok, _, rest} = fifo.pop(q);
+    fifo.push(rest, t)
+}
+
+fn run(kind, keep, stride) {
+    eprint(0);
+    cycle(0, kind, keep, stride, build(0, kind, maps.new()), fifo.new())
+}
+fn cycle(40960, kind, keep, stride, t, q) {
+    held(kind, keep, stride, t, q)
+}
+fn cycle(step, kind, keep, stride, t, q) {
+    if step == 8192 { eprint(1) } else { 'ok };
+    saved = save(keep, stride, step, t, q);
+    next = batch(stride, step + 1, kind, t);
+    cycle(step + stride, kind, keep, stride, next, saved)
+}
+
+fn add(_, v, acc) { v + acc }
+fn verify(t, kind, step) {
+    4096 = maps.size(t);
+    ${'ok, step} = maps.get(t, write_key(kind, step));
+    first = step - 4095;
+    ${'ok, first} = maps.get(t, write_key(kind, first));
+    want = (step + first) * 2048;
+    want = maps.fold(t, 0, fn add);
+    want
+}
+fn history(0, _, _, _, q, acc) {
+    'true = fifo.is_empty(q);
+    acc
+}
+fn history(n, step, stride, kind, q, acc) {
+    ${'ok, old, rest} = fifo.pop(q);
+    history(n - 1, step + stride, stride, kind, rest, acc + verify(old, kind, step))
+}
+
+// Tail calls clear the old frame before sampling the new root set.
+fn held(kind, keep, stride, t, q) {
+    eprint(2);
+    sum = history(keep, 40960 - keep * stride, stride, kind, q, 0);
+    current(t, kind, sum)
+}
+fn current(t, kind, sum) {
+    eprint(3);
+    released(sum + verify(t, kind, 40960))
+}
+fn released(sum) {
+    eprint(4);
+    sum
+}

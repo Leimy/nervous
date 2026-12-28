@@ -1,0 +1,276 @@
+--- a/include/nvbc.h
++++ b/include/nvbc.h
+@@ -115,6 +115,7 @@
+ 	Oapply, /* dst, function register, first argument register, count */
+ 	Otailapply, /* function register, first argument register, count */
+ 	Oarmdeadline, Ocleardeadline, /* a=destination, b=duration or private token */
++	Ohput, Ohget, Ohremove, Ohslot,
+ 	Nopcode,
+ };
+ 
+--- a/lib/bcread.c
++++ b/lib/bcread.c
+@@ -215,6 +215,7 @@
+ 	case Oguardeq: case Oguardne:
+ 	case Otestlt: case Otestle: case Otestgt: case Otestge:
+ 	case Otailapply: case Otermcmp: case Oeqpair: case Ocons: case Otestlist: case Olistget:
++	case Ohput: case Ohget: case Ohremove: case Ohslot:
+ 	case Otuple: case Ocall: case Otestatom: case Otestint: case Otestfloat:
+ 	case Otesteq: case Otestarity: case Ogetelem:
+ 	case Oadd: case Osub: case Omul: case Odiv: case Orem:
+--- a/lib/bytecode.c
++++ b/lib/bytecode.c
+@@ -19,6 +19,7 @@
+ 	"listnil", "cons", "testlist", "listget", "eqpair", "binbyteat",
+ 	"guardlt", "guardle", "guardgt", "guardge", "guardeq", "guardne", "termcmp",
+ 	"closure", "apply", "tailapply", "arm_deadline", "clear_deadline",
++	"hput", "hget", "hremove", "hslot",
+ };
+ 
+ int
+@@ -73,6 +74,7 @@
+ 	case Oguardeq: case Oguardne:
+ 	case Otestlt: case Otestle: case Otestgt: case Otestge:
+ 	case Otailapply: case Otermcmp: case Oeqpair: case Ocons: case Otestlist: case Olistget:
++	case Ohput: case Ohget: case Ohremove: case Ohslot:
+ 	case Otuple: case Ocall: case Otestatom: case Otestint: case Otestfloat:
+ 	case Osend: case Ospawn: case Ospawnmonitor: case Oistype:
+ 		Bprint(b, " %d %d %d", i->a, i->b, i->c);
+--- a/lib/compile.c
++++ b/lib/compile.c
+@@ -822,11 +822,59 @@
+ }
+ 
+ static int
++hamtintrinsic(char *s)
++{
++    if(strcmp(s, "hamt_put") == 0) return Ohput;
++    if(strcmp(s, "hamt_get") == 0) return Ohget;
++    if(strcmp(s, "hamt_remove") == 0) return Ohremove;
++    if(strcmp(s, "hamt_slot") == 0) return Ohslot;
++    return -1;
++}
++
++static int
++hamtforward(Fn *fn, int count)
++{
++    Expr *body, *call;
++    Exprs *x, *y, *z;
++    Clause *cl;
++    int op;
++
++    cl = fn->clauses;
++    if(!cl || cl->next || cl->guard || count!=exprcount(cl->patterns))
++        return -1;
++    body = cl->body;
++    if(body->kind!=Eblock || !body->list || body->list->next)
++        return -1;
++    call = body->list->expr;
++    if(call->kind!=Ecall || count!=exprcount(call->list))
++        return -1;
++    op = hamtintrinsic(call->text);
++    if(op<0 || count!=(op==Ohput ? 3 : 2)) return -1;
++    for(x=cl->patterns, y=call->list; x; x=x->next, y=y->next){
++        if(x->expr->kind!=Evar || y->expr->kind!=Evar ||
++           strcmp(x->expr->text,y->expr->text)!=0)
++            return -1;
++        for(z=cl->patterns; z!=x; z=z->next)
++            if(strcmp(x->expr->text,z->expr->text)==0) return -1;
++    }
++    return op;
++}
++
++static int
+ compileintrinsic(Fcomp *f, Expr *e)
+ {
+ 	int n, a, d, kind;
+ 
+-	kind = typetest(e->text);
++    kind = hamtintrinsic(e->text);
++    if(kind >= 0){
++        if(exprcount(e->list) != (kind == Ohput ? 3 : 2))
++            return seterr(f,e,"wrong HAMT arity");
++        if(compilelist(f,e->list,&a,&n,e) < 0) return -1;
++        d = newreg(f,e);
++        if(d < 0 || emit(f,kind,d,a,n) < 0) return -1;
++        return d;
++    }
++    kind = typetest(e->text);
+ 	if(kind >= 0){
+ 		n = exprcount(e->list);
+ 		if(n != 1) return seterr(f,e,"type test expects one value");
+@@ -1514,9 +1562,16 @@
+ 				return compilerecur(f, e, count);
+ 		}
+ 		if(compilelist(f, e->list, &first, &count, e) < 0) return -1;
+-		k = constant(f->compiler, Kfunc, 0, e->text);
+-		if(k < 0) return -1;
+-		if(!tail && count > 0){
++        for(callee=f->compiler->functions; callee; callee=callee->next)
++            if(strcmp(callee->name,e->text)==0) break;
++        if(callee && (pc=hamtforward(callee,count))>=0){
++            d = newreg(f,e);
++            if(d<0 || emit(f,pc,d,first,count)<0) return -1;
++            return d;
++        }
++        k = constant(f->compiler, Kfunc, 0, e->text);
++        if(k < 0) return -1;
++        if(!tail && count > 0){
+ 			for(callee = f->compiler->functions; callee != nil; callee = callee->next)
+ 				if(strcmp(callee->name, e->text) == 0) break;
+ 			if(callee != nil && callee->regarity == count){
+@@ -1840,7 +1895,7 @@
+ int
+ nvreserved(char *s)
+ {
+-	return strcmp(s,"term_compare") == 0 || strcmp(s,"binary_join") == 0 || strcmp(s,"float_bits") == 0 || strcmp(s,"bits_float") == 0 ||
++	return hamtintrinsic(s) >= 0 || strcmp(s,"term_compare") == 0 || strcmp(s,"binary_join") == 0 || strcmp(s,"float_bits") == 0 || strcmp(s,"bits_float") == 0 ||
+ 		strcmp(s,"arm_deadline") == 0 || strcmp(s,"clear_deadline") == 0 ||
+ 		strcmp(s,"demonitor") == 0 || strcmp(s,"monitor") == 0 || strcmp(s,"print") == 0 || strcmp(s,"eprint") == 0 || typetest(s) >= 0;
+ }
+--- a/lib/verify.c
++++ b/lib/verify.c
+@@ -63,8 +63,12 @@
+ 	case Obinjoin: case Ofloatbits: case Obitsfloat: case Omove:
+ 		if(!regok(f, i->a) || !regok(f, i->b)) return bad(err,nerr,f,pc,"bad move register");
+ 		break;
+-	case Otuple:
+-		if(!regok(f, i->a) || i->b < 0 || i->b > f->nreg ||
++	case Ohput: case Ohget: case Ohremove: case Ohslot:
++        if(i->c != (i->op == Ohput ? 3 : 2))
++            return bad(err,nerr,f,pc,"bad HAMT arity");
++        /* fall through */
++    case Otuple:
++        if(!regok(f, i->a) || i->b < 0 || i->b > f->nreg ||
+ 		   i->c < 0 || i->c > f->nreg-i->b)
+ 			return bad(err,nerr,f,pc,"bad tuple range");
+ 		break;
+@@ -404,6 +408,7 @@
+ 	case Otailapply:
+ 		if(readreg(f, pc, s, i->a, err, nerr) < 0) return -1;
+ 		/* fall through */
++	case Ohput: case Ohget: case Ohremove: case Ohslot:
+ 	case Otuple:
+ 		for(j = 0; j < i->c; j++)
+ 			if(readreg(f, pc, s, i->b+j, err, nerr) < 0)
+@@ -471,7 +476,8 @@
+ 		for(j = 1; j <= i->b; j++)
+ 			setreg(s, j);
+ 		break;
+-	case Oloadk: case Ofloatbits: case Obitsfloat: case Omove: case Otuple: case Oclosure: case Oapply: case Ocall: case Ocallregs: case Olistget: case Ogetelem:
++	case Oloadk: case Ofloatbits: case Obitsfloat: case Omove: case Ohput: case Ohget: case Ohremove: case Ohslot:
++	case Otuple: case Oclosure: case Oapply: case Ocall: case Ocallregs: case Olistget: case Ogetelem:
+ 	case Otermcmp: case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
+ 	case Olt: case Ole: case Ogt: case Oge:
+ 	case Oarmdeadline: case Ocleardeadline: case Odemonitor: case Omonitor: case Oself: case Omakeref: case Osend: case Ospawn: case Ospawnmonitor: case Oprint: case Oeprint:
+--- a/lib/exec.c
++++ b/lib/exec.c
+@@ -563,6 +563,8 @@
+ 	Tail4cost = 2+1+4,
+ };
+ 
++#include "hamt.h"
++
+ /* Fuse tuple, return and the caller's in-place comparison. An intervening
+  * tail call retains both the original caller and its result register. */
+ static int
+@@ -690,8 +692,10 @@
+ 	active = 0;
+ 	why = nil;
+ 	switch(in->op){
+-	case Olistnil:
+-		space = 1;
++    case Ohput: case Ohget: case Ohremove: case Ohslot:
++        return hamtop(e, in, retry, integer, err, nerr);
++    case Olistnil:
++        space = 1;
+ 		break;
+ 	case Ocons:
+ 		if(nvtermkind(curregs(e)[in->c]) != Vlist) why = "bad_list";
+@@ -1796,7 +1800,11 @@
+ 		case Otestint:
+ 			k = &e->module->konst[insn->b];
+ 			setpc(e, nvtermkind(regs[insn->a]) == Vint && nvtermint(regs[insn->a]) == k->ival ? pc+1 : insn->c); break;
+-		case Otermcmp:
++		case Ohput: case Ohget: case Ohremove: case Ohslot:
++            regs[insn->a] = (NvTerm)ir;
++            setpc(e, pc+1);
++            break;
++        case Otermcmp:
+ 			eq = nvtermcomparew(regs[insn->b], regs[insn->c], &e->work);
+ 			if(eq == NvTermlimit) return fault(e,"system_limit");
+ 			regs[insn->a] = nvint(nil, eq);
+--- a/lib/loopjit.c
++++ b/lib/loopjit.c
+@@ -558,7 +558,8 @@
+ 	for(; pc < f->ninsn && pc < end; pc++){
+ 		in = f->insn+pc;
+ 		if(v == in->a || v == in->b || v == in->c ||
+-		   (in->op == Otuple && v >= in->b && v-in->b < in->c) ||
++		   (in->op == Ohslot && v == in->b+1) ||
++           (in->op == Otuple && v >= in->b && v-in->b < in->c) ||
+ 		   ((in->op == Ocallregs || in->op == Oapply) && v >= in->c && v-in->c < in->d))
+ 			return pc;
+ 	}
+@@ -705,7 +706,7 @@
+ 	case Otestarity: case Otestlist: case Otestint: case Otestatom:
+ 		*a = physical(c, p, *a, 0);
+ 		return *a != 0;
+-	case Oadd: case Osub: case Omul: case Obinbyteat:
++	case Ohslot: case Oadd: case Osub: case Omul: case Obinbyteat:
+ 		*d = physical(c, p, *d, 0);
+ 		if(!*d)
+ 			return 0;
+@@ -1877,7 +1878,11 @@
+ 			prefix(c, site, p);
+ 			break;
+ 		}
+-		if(c->chain == nil && !allocate(c, p, in->op, &a, &b, &d))
++		if(in->op == Ohslot){
++            if(c->chain != nil || !site->tagged || p->direct) break;
++            d = b+1;
++        }
++        if(c->chain == nil && !allocate(c, p, in->op, &a, &b, &d))
+ 			break;
+ 		if(in->op == Otestatom){
+ 			if(a >= AtomRegs || d < p->pc || module->konst[b].atom == NvNil)
+@@ -1995,8 +2000,37 @@
+ 			if(!arithmetic(c, p, in->op, a, b, d))
+ 				goto stop;
+ 			break;
+-		case Obinbyteat:
+-			if(!term(p, b) || a == b || !small(c, p, d))
++		case Ohslot:
++            if(!term(p, b) || a == b || a == d || !small(c, p, d))
++                goto stop;
++            boxheader(c, b);
++            emit(c, Jmask, a, 17, 7);
++            emit(c, Jcmpi, a, Btuple, 0);
++            branch(c, Ne, Done);
++            /* length << 8, shifted down six, versus 4*index+1.
++             * The unsigned comparison also rejects negative indices. */
++            emit(c, Juntag, 17, 17, 0);
++            emit(c, Juntag, 17, 17, 0);
++            emit(c, Juntag, 17, 17, 0);
++            value = nvatomlookup("false");
++            if(!value || c->n+12 >= Maxops) goto stop;
++            literal(c, a, value);
++            emit(c, Jcmp, d, 17, 0);
++            i = c->n;
++            branch(c, Hs, Done);
++            emit(c, Jadd, 17, d, d);
++            emit(c, Jsubi, 17, 17, 2);
++            emit(c, Jadd, 17, b, 17);
++            emit(c, Jload, a, 17, 1);
++            c->code[i].d = c->n;
++            p->shape[a] = 0;
++            p->terms |= 1<<a;
++            p->ints &= ~(1<<a);
++            p->bins &= ~(1<<a);
++            p->dirty |= 1<<a;
++            continue;
++        case Obinbyteat:
++            if(!term(p, b) || a == b || !small(c, p, d))
+ 				goto stop;
+ 			if(!(p->bins & (1<<b))){
+ 				boxheader(c, b);

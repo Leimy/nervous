@@ -1,0 +1,18 @@
+#!/bin/rc
+# Run at the project root. $1 is a new private directory, $2 the experiment.
+rfork en
+w=$1
+exp=$2
+if(! ~ $objtype arm64) exit arm64
+for(f in /env/nervous_*) rm -f $f
+mkdir -p /tmp/nervous && mkdir -m 700 $w && mkdir $w/tree || exit scratch
+d=bench/map-build/height
+tar c mkfile cmd/nervous/*.c cmd/nervous/*.h include/*.h lib/*.c lib/*.h lib/*.nv bench/library.nv bench/sonar-list.nv $d/^(bench.c mix.nv other.nv) tools/jit/build.rc tests/jit tests/process/hashmap.nv tests/process/hashmap.rc examples/foggy_forest.nv platform/darwin tests/darwin |
+    @{cd $w/tree && tar x} || exit snapshot
+cp $exp/^(check.nv spread.nv build.rc check.rc) $w/tree || exit copy
+cd $w/tree || exit dir
+# Keep the benchmark module name and use the integrated implementation.
+cp lib/hashmap.nv lib/hamt.nv || exit module
+rc build.rc >../build.log >[2=1] || {tail -12 ../build.log; exit build}
+rc check.rc >../check.log >[2=1] || {tail -12 ../check.log; exit check}
+cat ../check.log

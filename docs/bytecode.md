@@ -40,6 +40,10 @@ testfloat src float-const fail-target
 floatbits dst src
 bitsfloat dst src
 termcmp dst left right
+hput dst first 3
+hget dst first 2
+hremove dst first 2
+hslot dst first 2
 testeq left right fail-target
 eqpair result-reg atom-const small-int-const
 testlt left right fail-target
@@ -267,6 +271,37 @@ like equality. Depth or work exhaustion faults `system_limit`. A list
 tail advances without incrementing depth. This instruction is forbidden
 inside a guard region. Existing bytecode remains valid. Modules containing
 `termcmp` require an M43 or newer executor.
+
+## Hash map instructions
+
+All four instructions take a destination and an initialized contiguous
+register range. The verifier checks the exact count, bounds and defined
+inputs and excludes these operations from guards. Previous images remain
+valid. The new opcodes need an executor with hash map support.
+
+- `hput` takes a root, key and value and returns an updated root.
+- `hget` takes a root and key and returns a private pair on a hit or
+  `'false` on a miss. The library converts this to its public result.
+- `hremove` takes a root and key and returns a root.
+- `hslot` reads a tuple and a zero-based small integer index. Outside the
+  tuple it returns `'false`. The interpreter and the optional JIT both
+  check bounds before loading. The fold uses the sentinel after the last
+  child. A malformed node encountered on a checked path can fault
+  `bad_hamt`.
+
+The implementation names `hamt_put`, `hamt_get`, `hamt_remove` and
+`hamt_slot` are reserved. A single unguarded wrapper forwarding distinct
+arguments unchanged can lower to the same instruction. Application code
+should use [hashmap](collections.md#unordered-hash-maps).
+
+The executor plans an update before reserving one contiguous allocation.
+A GC retry reconstructs the path from moved register roots. The work
+counter charges visits, eight-byte chunks of hashed binary or atom data,
+and words written for the new path. Charges drain at the instruction
+boundary. One large key can exceed a dispatch budget. The traversal limit
+`-w` and heap limit `-H` can fault `system_limit`. A 65,536-term expansion
+budget bounds structural hashing of shared keys. Full comparison resolves
+any ties, including those caused by this budget.
 
 ## Tagged result equality
 

@@ -4,6 +4,8 @@ The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M35 covers the 
 
 ## Last acceptance
 
+- **Unordered hash maps.** Import [hashmap](docs/collections.md#unordered-hash-maps) with `-L lib` for persistent unordered dictionaries. Ordered `maps` is unchanged. Rebuild before running saved programs using the [new instructions](docs/bytecode.md#hash-map-instructions). The full suites passed 597 checks on each host. `mk jit-check` passed 175 on limb and 159 on zombie in the isolated hashmap build. [Focused checks](tests/process/hashmap.rc)
+
 - **M46 resident jobs.** [Run the example](docs/jobs.md#keeping-a-writer-online) or [repeat the LAN trial](milestones/46-resident-jobs.md#reproduce). With limb disconnected, zombie finished four jobs on the original writer. A fresh client verified all four results with no new journal records. The service currently accepts one authenticated peer at a time.
 
 - **Build workers.** [Paired builds](docs/jobs.md#paired-builds-from-limb) use Forge for ARM64 and zombie for AMD64. Both passed 592 checks on attempt one. [Evidence and timing](bench/runs/m46-jobs/paired.md). The Mac runner also passed the interpreter and ARM64 JIT checks with fresh saved bytecode.

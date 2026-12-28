@@ -215,6 +215,7 @@ noperand(int op)
 	case Oguardeq: case Oguardne:
 	case Otestlt: case Otestle: case Otestgt: case Otestge:
 	case Otailapply: case Otermcmp: case Oeqpair: case Ocons: case Otestlist: case Olistget:
+	case Ohput: case Ohget: case Ohremove: case Ohslot:
 	case Otuple: case Ocall: case Otestatom: case Otestint: case Otestfloat:
 	case Otesteq: case Otestarity: case Ogetelem:
 	case Oadd: case Osub: case Omul: case Odiv: case Orem:

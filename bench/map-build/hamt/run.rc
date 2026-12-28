@@ -1,0 +1,7 @@
+#!/bin/rc
+# From the 9front project root, check the prototype in a throwaway tree.
+rfork en
+dir=bench/map-build/hamt
+w=/tmp/nervous/hamt-$pid
+rc $dir/setup.rc $w $dir || {echo 'HAMT check failed in' $w >[1=2]; exit hamt}
+rm -r $w || exit cleanup

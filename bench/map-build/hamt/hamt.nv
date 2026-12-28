@@ -1,0 +1,31 @@
+// Experimental unordered map. Branches and leaves are ordinary tuples.
+// Only for the private compiler and executor built by this experiment.
+export fn new() { ${0, 0} }
+export fn size(tree) { hamt_slot(tree, 0) }
+export fn is_empty(tree) { size(tree) == 0 }
+export fn get(tree, key) {
+    match hamt_get(tree, key) {
+        'false => 'none;
+        ${_, value} => ${'ok, value}
+    }
+}
+fn get(tree, key, default) {
+    match hamt_get(tree, key) {
+        'false => default;
+        ${_, value} => value
+    }
+}
+export fn has(tree, key) { hamt_get(tree, key) != 'false }
+export fn put(tree, key, value) { hamt_put(tree, key, value) }
+export fn remove(tree, key) { hamt_remove(tree, key) }
+
+// Branches and collision forks both carry two metadata fields.
+// Every slot from 2 onwards is a subtree or a key/value pair.
+export fn fold(tree, acc, f) when is_function(f) { walk(tree, 2, acc, f) }
+fn walk(tree, i, acc, f) {
+    match hamt_slot(tree, i) {
+        'false => acc;
+        ${k, v} => walk(tree, i + 1, f.(k, v, acc), f);
+        node => walk(tree, i + 1, walk(node, 2, acc, f), f)
+    }
+}

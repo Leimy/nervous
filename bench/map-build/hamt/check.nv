@@ -1,0 +1,295 @@
+import hamt;
+import maps;
+import lists;
+
+fn pair(k) { ${'id, [k, k + 1]} }
+fn make(0, m) { m }
+fn make(n, m) { make(n - 1, hamt.put(m, pair(n), [n, n + 1])) }
+fn rewrite(0, m) { m }
+fn rewrite(n, m) {
+    next = if n % 2 == 0 { hamt.remove(m, pair(n)) } else { hamt.put(m, pair(n), -n) };
+    rewrite(n - 1, next)
+}
+fn verify(0, _, _) { 'ok }
+fn verify(n, a, b) {
+    nn = n + 1;
+    ${'ok, [n, nn]} = hamt.get(a, pair(n));
+    want = if n % 2 == 0 { 'none } else { ${'ok, -n} };
+    want = hamt.get(b, pair(n));
+    verify(n - 1, a, b)
+}
+fn sum(_, v, a) { a + v }
+fn peer(p) { receive { 'go => p ! 'ran } }
+fn versions(n) {
+    p = spawn peer(self);
+    before = make(n, hamt.new());
+    p ! 'go;
+    after_edits = rewrite(n, before);
+    n = hamt.size(before);
+    half = n / 2;
+    half = hamt.size(after_edits);
+    want = 0 - half * half;
+    want = hamt.fold(after_edits, 0, fn sum);
+    'ok = verify(n, before, after_edits);
+    receive { 'ran => 'ok; after 0 => exit 'starved }
+}
+
+// The first three integers have the same 32-bit hash. The two long
+// binaries share a prefix but have different final bytes.
+fn collisions() {
+    a = hamt.put(hamt.new(), 0, 'zero);
+    b = hamt.put(a, 6949403065, 'one);
+    c = hamt.put(b, 9603838834, 'two);
+    d = hamt.put(c, 6949403065, 'replacement);
+    'none = hamt.get(d, 16553241899);
+    e = hamt.remove(d, 6949403065);
+    f = hamt.remove(e, 0);
+    g = hamt.remove(f, 9603838834);
+    'true = hamt.is_empty(g);
+    ${'ok, 'one} = hamt.get(c, 6949403065);
+    ${'ok, 'replacement} = hamt.get(d, 6949403065);
+    ${'ok, 'zero} = hamt.get(e, 0);
+    ${'ok, 'two} = hamt.get(f, 9603838834);
+    'none = hamt.get(e, 6949403065);
+    'missing = hamt.get(a, 6949403065, 'missing);
+    3 = hamt.size(hamt.remove(c, 16553241899));
+    x = "01234567890123456789012345678901234567890123456789012345678901234a";
+    y = "01234567890123456789012345678901234567890123456789012345678901234b";
+    h = hamt.put(hamt.put(d, x, 7), y, 8);
+    5 = hamt.size(h);
+    ${'ok, 7} = hamt.get(h, x);
+    ${'ok, 8} = hamt.get(h, y);
+    'ok
+}
+
+fn add_keys([], tree) { tree }
+fn add_keys([k | ks], tree) { add_keys(ks, hamt.put(tree, k, k)) }
+fn lookup([], _) { 'ok }
+fn lookup([k | ks], tree) {
+    ${'ok, k} = hamt.get(tree, k);
+    lookup(ks, tree)
+}
+fn types() {
+    id = mkref;
+    x = 23;
+    f = fn(n) { n + x };
+    ks = [1, 1.0, 0.0, -2, 4611686018427387904, -9223372036854775807, self, id, f,
+          [], [1, 2], ${'yes}, ${'yes, [3]}, 'false, 'none, "", "hello"];
+    tree = add_keys(ks, hamt.new());
+    17 = hamt.size(tree);
+    'ok = lookup(ks, tree);
+    zero = hamt.put(tree, -0.0, 'zero);
+    17 = hamt.size(zero);
+    ${'ok, 'zero} = hamt.get(zero, 0.0);
+    ${'ok, ${'yes, [3]}} = hamt.get(zero, ${'yes, [3]});
+    'ok
+}
+
+fn compare(k, v, avl) {
+    ${'ok, v} = maps.get(avl, k);
+    avl
+}
+fn agree(h, a) {
+    size = maps.size(a);
+    size = hamt.size(h);
+    a = hamt.fold(h, a, fn compare);
+    'ok
+}
+fn stream(0, _, h, a) { 'ok = agree(h, a); ${h, a} }
+fn stream(n, x, h, a) {
+    y = (x * 1664525 + 1013904223) % 4294967296;
+    k = (y / 256) % 509;
+    key = if k % 2 == 0 { k } else { pair(k) };
+    old = maps.get(a, key);
+    old = hamt.get(h, key);
+    if y % 5 == 0 {
+        stream(n - 1, y, hamt.remove(h, key), maps.remove(a, key))
+    } else {
+        stream(n - 1, y, hamt.put(h, key, n), maps.put(a, key, n))
+    }
+}
+fn random() {
+    ${h, a} = stream(2048, 1234, hamt.new(), maps.new());
+    ${later, avl} = stream(6144, 777, h, a);
+    'ok = agree(h, a);
+    agree(later, avl)
+}
+fn echo(p) {
+    receive {
+        ${'check, m} => {
+            u = rewrite(64, m);
+            'ok = verify(64, m, u);
+            p ! ${'updated, u}
+        }
+    }
+}
+fn transfer() {
+    m = make(64, hamt.new());
+    p = spawn echo(self);
+    p ! ${'check, m};
+    receive { ${'updated, u} => verify(64, m, u) }
+}
+fn bad() { hamt.put(${1, 65535, ${1, 2}}, 0, 2) }
+// 129 equal-length keys used to hit the old flat bucket ceiling.
+fn capped(0, tree) { tree }
+fn capped(n, tree) {
+    key = "0123456789012345678901234567890123456789012345678901234567890123";
+    capped(n - 1, hamt.put(tree, <<key/binary, n:8>>, n))
+}
+fn limit() { hamt.size(capped(129, hamt.new())) }
+
+// Each key has the same length and trailer. The differing bytes occur
+// well after byte 64. A list inside a tuple exercises structural hashing.
+fn prefix(0, b) { b }
+fn prefix(n, b) { prefix(n - 1, <<b/binary, b/binary>>) }
+fn prefixed(b, k) when is_binary(b) { <<b/binary, k:32, 0:64>> }
+fn prefixed(xs, k) { ${'row, xs, k} }
+fn populate(0, _, t) { t }
+fn populate(n, b, t) { populate(n - 1, b, hamt.put(t, prefixed(b, n), n)) }
+fn probe(0, _, _) { 'ok }
+fn probe(n, b, t) {
+    ${'ok, n} = hamt.get(t, prefixed(b, n));
+    probe(n - 1, b, t)
+}
+fn test_prefix(b, n) {
+    t = populate(n, b, hamt.new());
+    n = hamt.size(t);
+    // All 16 root positions should be occupied. One collision tree
+    // holding the entire set would also return correct lookup results.
+    65535 = hamt_slot(t, 1);
+    key = prefixed(b, 137);
+    updated = hamt.put(t, key, 'updated);
+    deleted = hamt.remove(updated, key);
+    'none = hamt.get(deleted, key);
+    ${'ok, 'updated} = hamt.get(updated, key);
+    expected = n * (n + 1) / 2 - 137;
+    expected = hamt.fold(deleted, 0, fn sum);
+    'none = hamt.get(t, prefixed(b, 0));
+    probe(n, b, t)
+}
+fn prefixes() {
+    b = prefix(6, "0123456789abcdef");
+    'ok = test_prefix(b, 4096);
+    test_prefix(lists.seq(1, 256), 512)
+}
+fn work_limit() {
+    b = prefix(6, "0123456789abcdef");
+    hamt.size(hamt.put(hamt.new(), b, 1))
+}
+
+// Integer fixtures exercise the real full-hash path without switching
+// hashing off. These keys all route to slot zero for all eight levels.
+fn collision_key(i) { i * 4294967296 + (i * 2654435769) % 4294967296 }
+fn fork(0, t) { t }
+fn fork(n, ${_, 1, c}) { fork(n - 1, c) }
+fn audit(${k, _}) { ${0, k, k, 1} }
+fn audit(${h, hi, l, r}) {
+    ${a, first, last, x} = audit(l);
+    ${b, start, hi, y} = audit(r);
+    'true = last < start;
+    'true = a - b < 2 and b - a < 2;
+    height = if a > b { a + 1 } else { b + 1 };
+    h = height;
+    ${h, first, hi, x + y}
+}
+fn check_fork(t, n) {
+    n = hamt.size(t);
+    ${_, _, _, n} = audit(fork(8, t));
+    'ok
+}
+fn gather(0, _, _, tree) { tree }
+fn gather(n, i, period, tree) {
+    x = (i * 109 + 89) % period;
+    gather(n - 1, x, period, hamt.put(tree, collision_key(x), x))
+}
+fn ordered(0, t) { t }
+fn ordered(n, t) { ordered(n - 1, hamt.put(t, collision_key(n - 1), n - 1)) }
+fn discard(0, _, _, tree) { tree }
+fn discard(n, i, period, tree) {
+    x = (i * 109 + 89) % period;
+    k = collision_key(x);
+    ${'ok, x} = hamt.get(tree, k);
+    next = hamt.remove(tree, k);
+    'none = hamt.get(next, k);
+    discard(n - 1, x, period, next)
+}
+fn bucket_test(n) {
+    t = gather(n, 0, n, hamt.new());
+    'ok = check_fork(t, n);
+    middle = collision_key(n / 2);
+    v = hamt.put(t, middle, 'changed);
+    n = hamt.size(v);
+    ${'ok, 'changed} = hamt.get(v, middle);
+    absent = collision_key(n);
+    'none = hamt.get(v, absent);
+    v = hamt.remove(v, absent);
+    half = n / 2;
+    reduced = discard(half, 99, n, t);
+    'ok = check_fork(reduced, half);
+    expected = n * (n - 1) / 2;
+    expected = hamt.fold(t, 0, fn sum);
+    'true = hamt.is_empty(discard(n, 0, n, t));
+    ${'ok, 'changed} = hamt.get(v, middle);
+    'ok
+}
+fn heavy() {
+    t = ordered(4096, hamt.new());
+    'ok = check_fork(t, 4096);
+    'true = hamt.is_empty(discard(4096, 7, 4096, t));
+    bucket_test(4096)
+}
+// Boxed keys, identical hashes. Moving a fork across actors must
+// preserve its separator keys as well as the two subtrees.
+fn wrapped(i) { ${'item, [collision_key(i), 0]} }
+fn pack(0, t) { t }
+fn pack(n, t) { pack(n - 1, hamt.put(t, wrapped(n), n)) }
+fn edit_fork(p) {
+    receive {
+        ${'edit, t} => {
+            u = hamt.remove(t, wrapped(127));
+            p ! ${'edited, hamt.put(u, wrapped(256), 'new)}
+        }
+    }
+}
+fn bucket() {
+    'ok = bucket_test(256);
+    t = pack(256, hamt.new());
+    p = spawn edit_fork(self);
+    p ! ${'edit, t};
+    receive {
+        ${'edited, u} => {
+            255 = hamt.size(u);
+            'none = hamt.get(u, wrapped(127));
+            ${'ok, 'new} = hamt.get(u, wrapped(256));
+            ${'ok, 256} = hamt.get(t, wrapped(256));
+            ${'ok, 127} = hamt.get(t, wrapped(127));
+            'ok
+        }
+    }
+}
+fn spine(0, t) { t }
+fn spine(n, t) { spine(n - 1, ${2, 1, t}) }
+fn bad_fork() { hamt.get(spine(8, ${1, 0, 0, 0}), 0) }
+// Repeated dynamic reads include negative indices, one past the end,
+// and a false value in a valid slot. The JIT must keep bounds checks.
+fn slots(_, 0, _, acc) { acc }
+fn slots(t, n, i, acc) {
+    j = if i > 3 { -1 } else { i + 1 };
+    match hamt_slot(t, i) {
+        'false => slots(t, n - 1, j, acc);
+        x => slots(t, n - 1, j, acc + x)
+    }
+}
+fn slot_checks() {
+    6000 = slots(${1, 2, 'false, 3}, 6000, -1, 0);
+    'false = hamt_slot(${}, -1);
+    'false = hamt_slot(${0}, 2305843009213693951);
+    'ok
+}
+fn main() {
+    'ok = collisions();
+    'ok = types();
+    'ok = versions(96);
+    'ok = transfer();
+    'ok
+}

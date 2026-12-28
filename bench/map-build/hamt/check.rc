@@ -1,0 +1,57 @@
+#!/bin/rc
+rfork en
+for(f in /env/nervous_*) rm -f $f
+nervous_loopjit=1
+nervous_avljit=1
+nervous_direct=1
+nervous_child=0
+nervous_gcstress=0
+nervous_gcoffload=0
+fn fail { echo 'failed:' $*; cat ../out ../stats; exit test }
+fn compare {
+    image=$1; entry=$2; want=$3
+    shift 3
+    echo $want >../want
+    for(bin in nervous nervous-jit){
+        ./$bin -s -p 1 $opts -X ../images/$image.nvb $entry $* >../out >[2]../stats || fail $entry
+        cmp ../out ../want || fail answer $entry
+        awk '/^stats: dispatches / {r=$5} /^stats: messages / {m=$3}
+        /^stats: GC / {c=$3; if($5!=0)exit 1} END {if(r<=0)exit 1; print r,m+0,c+0}' ../stats >../$bin.cost || fail stats
+    }
+    cmp ../nervous.cost ../nervous-jit.cost || fail accounting $entry
+    echo 'ok' $entry $* $opts 'reductions sends GC' `{cat ../nervous-jit.cost}
+}
+fn reject {
+    reason=$1; entry=$2; shift 2
+    for(bin in nervous nervous-jit){
+        if(./$bin -s -p 1 $opts -X ../images/check.nvb $entry $* >../out >[2]../stats) fail unexpected $entry
+        grep -s '^fault '^$reason^'$' ../stats || fail reason $entry
+    }
+    echo 'ok' $entry $opts $reason
+}
+opts=()
+compare check main '''ok'
+compare check slot_checks '''ok'
+grep -s '^stats: loop JIT [1-9]' ../stats || fail slots
+compare check random '''ok'
+compare check bucket '''ok'
+compare check versions '''ok' 512
+compare hfold folded 6444023808 4096 256
+grep -s '^stats: JIT callbacks [1-9]' ../stats || fail callback
+compare hmix mixed 8390656
+compare hother replace 5241856
+compare check limit 129
+compare check prefixes '''ok'
+compare check heavy '''ok'
+opts=(-w 64)
+reject system_limit work_limit
+opts=()
+reject bad_hamt bad
+reject bad_hamt bad_fork
+opts=(-G)
+compare check main '''ok'
+compare check bucket '''ok'
+opts=(-H 25000)
+compare check versions '''ok' 512
+opts=(-H 500)
+reject system_limit versions 512

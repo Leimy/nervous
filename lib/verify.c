@@ -63,6 +63,12 @@ verifyinsn(NvModule *m, NvFunc *f, int pc, NvInsn *i, char *err, int nerr)
 	case Obinjoin: case Ofloatbits: case Obitsfloat: case Omove:
 		if(!regok(f, i->a) || !regok(f, i->b)) return bad(err,nerr,f,pc,"bad move register");
 		break;
+	case Ohput: case Ohget: case Ohremove: case Ohslot:
+		if(i->c != (i->op == Ohput ? 3 : 2))
+			return bad(err,nerr,f,pc,"bad HAMT arity");
+		if(!regok(f, i->a) || i->b < 0 || i->b > f->nreg-i->c)
+			return bad(err,nerr,f,pc,"bad HAMT range");
+		break;
 	case Otuple:
 		if(!regok(f, i->a) || i->b < 0 || i->b > f->nreg ||
 		   i->c < 0 || i->c > f->nreg-i->b)
@@ -404,6 +410,7 @@ checkreads(NvFunc *f, int pc, NvInsn *i, ulong *s, char *err, int nerr)
 	case Otailapply:
 		if(readreg(f, pc, s, i->a, err, nerr) < 0) return -1;
 		/* fall through */
+	case Ohput: case Ohget: case Ohremove: case Ohslot:
 	case Otuple:
 		for(j = 0; j < i->c; j++)
 			if(readreg(f, pc, s, i->b+j, err, nerr) < 0)
@@ -471,7 +478,8 @@ transfer(NvInsn *i, ulong *s)
 		for(j = 1; j <= i->b; j++)
 			setreg(s, j);
 		break;
-	case Oloadk: case Ofloatbits: case Obitsfloat: case Omove: case Otuple: case Oclosure: case Oapply: case Ocall: case Ocallregs: case Olistget: case Ogetelem:
+	case Oloadk: case Ofloatbits: case Obitsfloat: case Omove: case Ohput: case Ohget: case Ohremove: case Ohslot:
+	case Otuple: case Oclosure: case Oapply: case Ocall: case Ocallregs: case Olistget: case Ogetelem:
 	case Otermcmp: case Ocons: case Oadd: case Osub: case Omul: case Odiv: case Orem:
 	case Olt: case Ole: case Ogt: case Oge:
 	case Oarmdeadline: case Ocleardeadline: case Odemonitor: case Omonitor: case Oself: case Omakeref: case Osend: case Ospawn: case Ospawnmonitor: case Oprint: case Oeprint:

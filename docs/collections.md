@@ -1,6 +1,7 @@
 # Collections in Nervous
 
-Use [lists](#lists) for sequences, [maps](#maps) for lookup by any term,
+Use [lists](#lists) for sequences, [maps](#maps) for ordered lookup,
+[hashmap](#unordered-hash-maps) for unordered lookup by any term,
 [sets](#sets) for unique elements and [intmap](#integer-maps) for
 integer-only keys. Use a [deque](#fifo-queues) for arrival order or a
 [priority queue](#priority-queues) to choose the next job by cost. Import the modules you need and compile with `-L lib`.
@@ -175,10 +176,53 @@ fn frequencies(words) {
 | `maps.filter(m, p)` | Keep entries where `p.(key, value)` returns `'true`. |
 | `maps.merge_with(a, b, f)` | Keep one-sided entries. For shared keys use `f.(key, left_value, right_value)`. |
 
-Map and set callbacks run in ascending key order. `maps.fold` walks
+Callbacks in `maps` and `sets` run in ascending key order. `maps.fold` walks
 the tree directly with O(log n) pending frames. `maps.map` preserves
 the tree shape. Filtering rebuilds the selected bindings, with up to
 O(n log n) comparisons. Keep an iterator for partial or resumable scans.
+
+## Unordered hash maps
+
+Use [hashmap](../lib/hashmap.nv) for immutable dictionaries when traversal
+order does not matter. Import it explicitly with `-L lib`. This example
+returns 7 and the old snapshot still reports 5 successes.
+
+```nv
+import hashmap;
+
+fn main() {
+    counts = hashmap.from_list([${'ok, 5}, ${'retry, 1}]);
+    next = hashmap.put(counts, 'ok, hashmap.get(counts, 'ok, 0) + 1);
+    ${'ok, 5} = hashmap.get(counts, 'ok);
+    hashmap.fold(next, 0, fn(_, n, total) { total + n })
+}
+```
+
+| Operation | Result |
+|---|---|
+| `hashmap.new()`, `hashmap.size(m)`, `hashmap.is_empty(m)` | Empty map, cached count or boolean |
+| `hashmap.get(m, k)`, `hashmap.has(m, k)` | `${'ok, value}` or `'none`, and boolean membership |
+| `hashmap.get(m, k, default)` | Value or the eagerly evaluated default |
+| `hashmap.put(m, k, v)`, `hashmap.remove(m, k)` | Updated map. A missing removal returns the original map. |
+| `hashmap.from_list(pairs)`, `hashmap.to_list(m)` | Build from a proper list of `${key, value}` pairs, last value wins. Export in unspecified order. |
+| `hashmap.fold(m, initial, f)` | Visit each binding once with `f.(key, value, accumulator)` in unspecified order |
+| `hashmap.equal(a, b)` | Compare bindings using exact term equality for keys and values |
+
+The [hash array mapped trie](../lib/hashmap.h) shares unchanged subtrees
+with earlier versions in the same actor. Updates copy only the affected
+path. Four bits of hash select a branch at each of up to eight levels.
+Distinct keys with equal hashes share a balanced tree. Comparisons still
+use the complete keys. The hash is deterministic and unkeyed.
+
+Keep the representation private. Send a map in a local message like any
+other term. The receiving actor gets a copy. Use pairs to cross a storage
+or protocol boundary. Convert with `maps.from_list(hashmap.to_list(m))`
+when you want sorted traversal or an ordered cursor. The reverse conversion
+is `hashmap.from_list(maps.to_list(m))`.
+
+Retaining old versions keeps the shared nodes live. Releasing the last
+reference lets the collector reclaim them, though the actor can keep
+its heap capacity. [Memory and GC comparison](../bench/map-build/hamt-retention/README.md)
 
 ## Sets
 
@@ -210,10 +254,11 @@ also drives `lists.sort` and both iterators.
 
 Treat map and set representations as private. Ordinary `==` compares
 the actual tuple tree, so two insertion orders can produce different
-terms for the same bindings. Use `maps.equal` or `sets.equal` for
-contents. If the collection itself needs to be a key, use its ordered
-`to_list` result when equivalent contents should match. This also
-applies to nested collections.
+terms for the same bindings. Compare contents with `maps.equal`,
+`hashmap.equal` or `sets.equal` for two values of the same collection
+type. For a collection used as a key, convert to a canonical ordered list
+if equivalent contents should match. For hash maps, sort the pairs from
+`hashmap.to_list` first. Apply the same rule to nested collections.
 
 A local message copies the data it carries. Send only the keys or
 values the receiver needs. Cursors retain part of a tree and are

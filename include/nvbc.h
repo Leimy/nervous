@@ -115,6 +115,7 @@ enum {
 	Oapply, /* dst, function register, first argument register, count */
 	Otailapply, /* function register, first argument register, count */
 	Oarmdeadline, Ocleardeadline, /* a=destination, b=duration or private token */
+	Ohput, Ohget, Ohremove, Ohslot, /* dst, first, arity (3 for put, 2 otherwise) */
 	Nopcode,
 };
 

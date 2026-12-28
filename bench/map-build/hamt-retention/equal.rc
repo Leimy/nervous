@@ -1,0 +1,6 @@
+#!/bin/rc
+# Called in the prepared private tree, with the absolute lab path.
+cp $1/equal.diff . && patch -p 1 equal.diff >../equal.log >[2=1] || exit patch
+libs=lib/^(alloc bcread bytecode gc patbc pattern process port sched value verify vm)^.7
+7c -FTVw -DNVAVLJIT -o equal.7 lib/exec.c &&
+7l -o equal bench.7 equal.7 avl.7 new.7 arch.7 $libs || exit build

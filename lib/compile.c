@@ -822,10 +822,61 @@ err:
 }
 
 static int
+hamtintrinsic(char *s)
+{
+	if(strcmp(s, "hamt_put") == 0) return Ohput;
+	if(strcmp(s, "hamt_get") == 0) return Ohget;
+	if(strcmp(s, "hamt_remove") == 0) return Ohremove;
+	if(strcmp(s, "hamt_slot") == 0) return Ohslot;
+	return -1;
+}
+
+/* A one-clause forwarder can use the same argument window as the
+ * intrinsic. Repeated variables, patterns, guards and argument
+ * permutations all require ordinary clause dispatch. */
+static int
+hamtforward(Fn *fn, int count)
+{
+	Expr *body, *call;
+	Exprs *x, *y, *z;
+	Clause *cl;
+	int op;
+
+	cl = fn->clauses;
+	if((count != 2 && count != 3) || !cl || cl->next || cl->guard || count != exprcount(cl->patterns))
+		return -1;
+	body = cl->body;
+	if(body->kind!=Eblock || !body->list || body->list->next)
+		return -1;
+	call = body->list->expr;
+	if(call->kind!=Ecall || count!=exprcount(call->list))
+		return -1;
+	op = hamtintrinsic(call->text);
+	if(op<0 || count!=(op==Ohput ? 3 : 2)) return -1;
+	for(x=cl->patterns, y=call->list; x; x=x->next, y=y->next){
+		if(x->expr->kind!=Evar || y->expr->kind!=Evar ||
+		   strcmp(x->expr->text,y->expr->text)!=0)
+			return -1;
+		for(z=cl->patterns; z!=x; z=z->next)
+			if(strcmp(x->expr->text,z->expr->text)==0) return -1;
+	}
+	return op;
+}
+
+static int
 compileintrinsic(Fcomp *f, Expr *e)
 {
 	int n, a, d, kind;
 
+	kind = hamtintrinsic(e->text);
+	if(kind >= 0){
+		if(exprcount(e->list) != (kind == Ohput ? 3 : 2))
+			return seterr(f,e,"wrong HAMT arity");
+		if(compilelist(f,e->list,&a,&n,e) < 0) return -1;
+		d = newreg(f,e);
+		if(d < 0 || emit(f,kind,d,a,n) < 0) return -1;
+		return d;
+	}
 	kind = typetest(e->text);
 	if(kind >= 0){
 		n = exprcount(e->list);
@@ -1514,11 +1565,16 @@ compileexpr(Fcomp *f, Expr *e, int tail)
 				return compilerecur(f, e, count);
 		}
 		if(compilelist(f, e->list, &first, &count, e) < 0) return -1;
+		for(callee = f->compiler->functions; callee != nil; callee = callee->next)
+			if(strcmp(callee->name, e->text) == 0) break;
+		if(callee != nil && (pc = hamtforward(callee, count)) >= 0){
+			d = newreg(f,e);
+			if(d<0 || emit(f,pc,d,first,count)<0) return -1;
+			return d;
+		}
 		k = constant(f->compiler, Kfunc, 0, e->text);
 		if(k < 0) return -1;
 		if(!tail && count > 0){
-			for(callee = f->compiler->functions; callee != nil; callee = callee->next)
-				if(strcmp(callee->name, e->text) == 0) break;
 			if(callee != nil && callee->regarity == count){
 				d = newreg(f, e);
 				if(d < 0) return -1;
@@ -1840,7 +1896,7 @@ fail:
 int
 nvreserved(char *s)
 {
-	return strcmp(s,"term_compare") == 0 || strcmp(s,"binary_join") == 0 || strcmp(s,"float_bits") == 0 || strcmp(s,"bits_float") == 0 ||
+	return hamtintrinsic(s) >= 0 || strcmp(s,"term_compare") == 0 || strcmp(s,"binary_join") == 0 || strcmp(s,"float_bits") == 0 || strcmp(s,"bits_float") == 0 ||
 		strcmp(s,"arm_deadline") == 0 || strcmp(s,"clear_deadline") == 0 ||
 		strcmp(s,"demonitor") == 0 || strcmp(s,"monitor") == 0 || strcmp(s,"print") == 0 || strcmp(s,"eprint") == 0 || typetest(s) >= 0;
 }

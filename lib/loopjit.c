@@ -487,7 +487,8 @@ nextuse(NvFunc *f, int pc, int v)
 	for(; pc < f->ninsn && pc < end; pc++){
 		in = f->insn+pc;
 		if(v == in->a || v == in->b || v == in->c ||
-		   (in->op == Otuple && v >= in->b && v-in->b < in->c) ||
+		   ((in->op == Otuple || in->op == Ohslot || in->op == Ohput ||
+		     in->op == Ohget || in->op == Ohremove) && v >= in->b && v-in->b < in->c) ||
 		   ((in->op == Ocallregs || in->op == Oapply) && v >= in->c && v-in->c < in->d))
 			return pc;
 	}
@@ -634,7 +635,7 @@ allocate(Compiler *c, Path *p, int op, int *a, int *b, int *d)
 	case Otestarity: case Otestlist: case Otestint: case Otestatom:
 		*a = physical(c, p, *a, 0);
 		return *a != 0;
-	case Oadd: case Osub: case Omul: case Obinbyteat:
+	case Ohslot: case Oadd: case Osub: case Omul: case Obinbyteat:
 		*d = physical(c, p, *d, 0);
 		if(!*d)
 			return 0;
@@ -1806,6 +1807,10 @@ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
 			prefix(c, site, p);
 			break;
 		}
+		if(in->op == Ohslot){
+			if(c->chain != nil || !site->tagged || p->direct) break;
+			d = b+1;
+		}
 		if(c->chain == nil && !allocate(c, p, in->op, &a, &b, &d))
 			break;
 		if(in->op == Otestatom){
@@ -1924,6 +1929,35 @@ lower(Compiler *c, LoopSite *site, NvFunc *f, Path *p)
 			if(!arithmetic(c, p, in->op, a, b, d))
 				goto stop;
 			break;
+		case Ohslot:
+			if(!term(p, b) || a == b || a == d || !small(c, p, d))
+				goto stop;
+			boxheader(c, b);
+			emit(c, Jmask, a, 17, 7);
+			emit(c, Jcmpi, a, Btuple, 0);
+			branch(c, Ne, Done);
+			/* length << 8, shifted down six, versus 4*index+1.
+			 * The unsigned comparison also rejects negative indices. */
+			emit(c, Juntag, 17, 17, 0);
+			emit(c, Juntag, 17, 17, 0);
+			emit(c, Juntag, 17, 17, 0);
+			value = nvatomlookup("false");
+			if(!value || c->n+12 >= Maxops) goto stop;
+			literal(c, a, value);
+			emit(c, Jcmp, d, 17, 0);
+			i = c->n;
+			branch(c, Hs, Done);
+			emit(c, Jadd, 17, d, d);
+			emit(c, Jsubi, 17, 17, 2);
+			emit(c, Jadd, 17, b, 17);
+			emit(c, Jload, a, 17, 1);
+			c->code[i].d = c->n;
+			p->shape[a] = 0;
+			p->terms |= 1<<a;
+			p->ints &= ~(1<<a);
+			p->bins &= ~(1<<a);
+			p->dirty |= 1<<a;
+			continue;
 		case Obinbyteat:
 			if(!term(p, b) || a == b || !small(c, p, d))
 				goto stop;

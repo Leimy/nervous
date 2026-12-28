@@ -1,0 +1,27 @@
+#!/bin/rc
+# Invoke at the root of a prepared private tree.
+rfork en
+for(f in /env/nervous_*) rm -f $f
+if(! ~ $objtype arm64) exit arm64
+d=bench/map-build/height
+libs=lib/^(alloc bcread bytecode gc patbc pattern process port sched value verify vm)^.7
+mk jit &&
+7c -FTVw -Iinclude -o bench.7 $d/bench.c &&
+7c -FTVw -DNVAVLJIT -o execjit.7 lib/exec.c &&
+7c -FTVw -o avl.7 lib/avljit.c &&
+7c -FTVw -o new.7 lib/loopjit.c &&
+7c -FTVw -o arch.7 lib/jitarm64.c &&
+7l -o runner bench.7 execjit.7 avl.7 new.7 arch.7 $libs || exit build
+mkdir -p ../images || exit images
+sed 's/^import maps;/import hamt;/' $d/mix.nv | sed 's/maps\./hamt./g' >hmix.nv
+sed 's/^import maps;/import hamt;/' $d/other.nv | sed 's/maps\./hamt./g' >hother.nv
+sed 's/^import maps;/import hamt;/;s/maps\./hamt./g' spread.nv >hspread.nv
+# Omit the independent ordered cursor benchmark from the unordered module.
+awk '/^fn walk/ {skip=1} /^fn sum_value/ {skip=0} !skip && !/^fn cursor/' bench/library.nv |
+    sed 's/^import maps;/import hamt;/;s/maps\./hamt./g' >hfold.nv || exit source
+./nervous -L lib -c bench/library.nv >../images/fold.nvb &&
+./nervous -L lib -c $d/mix.nv >../images/mix.nvb &&
+./nervous -L lib -c $d/other.nv >../images/other.nvb || exit avl
+for(f in hfold hmix hother check spread hspread)
+    ./nervous -L lib -c $f.nv >../images/$f.nvb || exit $f
+sha1sum -2 256 ../images/*.nvb

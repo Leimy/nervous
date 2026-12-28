@@ -1,0 +1,93 @@
+#!/bin/rc
+# $1 project root, $2 new scratch directory, optional $3 jit.
+rfork e
+root=$1
+tmp=$2
+cd $root && mkdir $tmp || exit setup
+fn fail { echo 'hashmap check failed:' $* 'in' $tmp >[1=2]; exit hashmap }
+src=tests/process/hashmap.nv
+bc=$tmp/hashmap.nvb
+bins=(nervous)
+nervous_loopjit=1
+nervous_avljit=1
+nervous_gcstress=0
+nervous_gcoffload=0
+if(~ $3 jit) bins=(nervous nervous-jit)
+./nervous -L lib -c $src >$bc && ./nervous -b $bc >$tmp/dis &&
+    cmp $bc $tmp/dis || fail bytecode
+for(op in hput hget hremove hslot)
+    grep -s ' '^$op^' ' $bc || fail missing $op
+
+fn check {
+    entry=$1; answer=$2; shift 2
+    echo $answer >$tmp/want
+    for(bin in $bins){
+        ./$bin -s $flags -X $bc $entry $* >$tmp/out >[2]$tmp/stats || fail $entry $bin $flags
+        cmp $tmp/out $tmp/want || fail answer $entry
+        awk '/^stats: dispatches /{r=$5}
+             /^stats: messages /{s=$3}
+             /^stats: GC /{g=$3; if($5!=0)exit 1}
+             END{if(r<=0)exit 1; print r,s+0,g+0}' $tmp/stats >$tmp/cost || fail stats
+        if(~ $bin nervous) cp $tmp/cost $tmp/base
+        cmp $tmp/base $tmp/cost || fail accounting $entry $flags
+    }
+}
+fn reject {
+    why=$1; shift
+    for(bin in $bins){
+        if(./$bin $* >$tmp/out >[2]$tmp/err) fail unexpected $*
+        grep -s $why $tmp/err || fail diagnostic $*
+    }
+}
+
+flags=(-p 1)
+check main '''ok'
+check fair '''ok'
+check versions '''ok' 512
+check slot_checks '''ok'
+if(~ $3 jit && ~ $objtype arm64 amd64)
+    grep -s '^stats: loop JIT [1-9]' $tmp/stats || fail inactive
+echo ok - hashmap persistence, exact keys, slot bounds and single-scheduler peer progress
+
+check random '''ok'
+check limit 129
+check prefixes '''ok'
+check heavy '''ok'
+reject bad_hamt -X $bc bad
+reject bad_hamt -X $bc bad_fork
+reject system_limit -w 64 -X $bc work_limit
+echo ok - hashmap randomized AVL oracle, long prefixes, full collisions and work limit
+
+flags=(-p 1 -G)
+check main '''ok'
+check bucket '''ok'
+awk '$2>=2 && $3>0{ok=1} END{exit !ok}' $tmp/cost || fail transfer-and-gc
+flags=(-p 1 -G -o 1)
+check transfer '''ok'
+flags=(-p 1 -H 25000)
+check versions '''ok' 512
+flags=(-p 1 -H 12288)
+check bounded 1024
+reject system_limit -H 1024 -X $bc bounded
+reject system_limit -H 500 -X $bc versions 512
+echo ok - hashmap actor copies, forced inline and offloaded GC, heap success and exhaustion
+
+if(! ~ $3 jit){
+    ./nervous -p 2 -L lib -r $src main >$tmp/out || fail source
+    echo '''ok' >$tmp/want
+    cmp $tmp/out $tmp/want || fail source-answer
+    echo 'module
+func main 4
+0: hput 1 0 3
+1: return 1
+end' >$tmp/bad
+    reject uninitialized -X $tmp/bad main
+    sed 's/hput 1 0 3/hget 1 0 3/' $tmp/bad >$tmp/arity
+    reject 'bad HAMT arity' -X $tmp/arity main
+    sed 's/hput 1 0 3/hremove 1 3 2/' $tmp/bad >$tmp/range
+    reject 'bad HAMT range' -X $tmp/range main
+    echo 'fn main() { hamt_put(1, 2) }' >$tmp/bad.nv
+    reject 'wrong HAMT arity' -c $tmp/bad.nv
+    echo ok - hashmap multicore source execution and saved-bytecode validation
+}
+rm -r $tmp || exit cleanup

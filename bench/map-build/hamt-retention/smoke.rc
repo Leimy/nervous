@@ -1,0 +1,22 @@
+#!/bin/rc
+# Run from the benchmark tree after building profiler and equal.
+rfork en
+for(f in /env/nervous_*) rm -f $f
+nervous_loopjit=1
+nervous_avljit=1
+nervous_direct=1
+nervous_child=0
+nervous_gcoffload=0
+nervous_gcstress=0
+echo 2673903616 >../expected
+for(f in retain hretain){
+    for(bin in runner profiler equal){
+        ./$bin 1 0 ../images/$f.nvb run 1 16 64 >../answer >[2]../report || {cat ../report;exit run}
+        cmp ../answer ../expected || exit sum
+        if(! ~ $bin runner){
+            awk '/^retain / {if($14 > $15 && $15 > $16 && $16 <= 8 && $8 > 0 && $9 > 0)ok=1}
+                 END {if(!ok)exit 1}' ../report || exit probe
+        }
+        echo ok $f $bin
+    }
+}

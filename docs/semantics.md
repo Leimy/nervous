@@ -14,7 +14,7 @@ The implemented subset contains:
 - opaque PIDs and Refs (D038)
 - named function values and lexical closures (D108).
 
-General maps and sets are [library values](collections.md#maps). Map literals, `@` whole-value binding, transparent forwarding of arbitrary PIDs, links, and catch semantics are deferred.
+Ordered maps, [unordered hash maps](collections.md#unordered-hash-maps) and sets are [library values](collections.md#maps). Map literals, `@` whole-value binding, transparent forwarding of arbitrary PIDs, links, and catch semantics are deferred.
 
 Remote actors are reached through local proxies. Named nodes can share a connection, register services and monitor exported actors. [Distribution](distribution.md)
 
@@ -37,7 +37,9 @@ Equality and literal patterns preserve type: `1 == 1.0` is false. Positive and n
 `term_compare(a, b)` returns the integer `-1`, `0` or `1`. Zero means
 exactly `a == b` for completed comparisons. Both operands are evaluated
 once from left to right. The intrinsic is unavailable in clause guards.
-The existing ordering operators still require numbers.
+The existing ordering operators still require numbers. Hash maps use exact
+key equality and leave iteration order unspecified. Their physical tuple
+layout is private. Use `hashmap.equal` to compare their contents.
 
 1. Numbers compare by numeric value without rounding integers to doubles.
    An integer precedes a float of equal numeric value. Signed float zeroes

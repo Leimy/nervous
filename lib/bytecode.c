@@ -19,6 +19,7 @@ static char *opnames[] = {
 	"listnil", "cons", "testlist", "listget", "eqpair", "binbyteat",
 	"guardlt", "guardle", "guardgt", "guardge", "guardeq", "guardne", "termcmp",
 	"closure", "apply", "tailapply", "arm_deadline", "clear_deadline",
+	"hput", "hget", "hremove", "hslot",
 };
 
 int
@@ -73,6 +74,7 @@ putinsn(Biobuf *b, int pc, NvInsn *i)
 	case Oguardeq: case Oguardne:
 	case Otestlt: case Otestle: case Otestgt: case Otestge:
 	case Otailapply: case Otermcmp: case Oeqpair: case Ocons: case Otestlist: case Olistget:
+	case Ohput: case Ohget: case Ohremove: case Ohslot:
 	case Otuple: case Ocall: case Otestatom: case Otestint: case Otestfloat:
 	case Osend: case Ospawn: case Ospawnmonitor: case Oistype:
 		Bprint(b, " %d %d %d", i->a, i->b, i->c);

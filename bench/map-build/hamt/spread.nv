@@ -1,0 +1,10 @@
+import lists;
+import maps;
+
+// Unique keys spread over a 32-bit range, with the same list and callback.
+fn spread(size) {
+    tree = lists.foldl(lists.seq(1, size), maps.new(), fn(x, t) {
+        maps.put(t, (x * 2654435761) % 4294967296, 3 * x)
+    });
+    maps.size(tree)
+}

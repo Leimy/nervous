@@ -1,0 +1,7 @@
+#!/bin/rc
+rfork en
+w=/tmp/nervous/retain-$pid
+d=`{pwd}^/bench/map-build/hamt-retention
+rc $d/build.rc $w $d &&
+@{cd $w/tree && rc $d/equal.rc $d && rc $d/smoke.rc} || {echo check $w >[1=2];exit test}
+rm -r $w || exit cleanup

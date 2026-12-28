@@ -12,6 +12,18 @@ The [stream fixture](io/pool-stream.nv) tests expiry, disconnect and protection 
 
 The [isolation check](../milestones/44-bounded-services.md#per-client-failure-isolation) repeats the faults with a per-client threshold. A loses its queued job and both of its gateways refuse new reservations. B finishes both queued jobs and a new request on the replacement while its original three workers stay busy. Local checks cover waiting grants, automatic readmission and the shared restart limit.
 
+The [hashmap driver](process/hashmap.rc) exercises [the same program](process/hashmap.nv)
+from source and verified saved code. It checks old snapshots against
+`maps`, long shared prefixes, full-hash collision trees, actor copies,
+inline and offloaded collection, heap and traversal limits, peer progress
+and invalid bytecode. `mk jit-check` also compares interpreter and JIT
+results, reductions, sends and collection counts. For a focused run
+after `mk jit` on 9front use
+
+```rc
+rc tests/process/hashmap.rc `{pwd} /tmp/nervous-hashmap-$pid jit
+```
+
 The [M43 collections driver](process/collections.rc) runs from `tests/run.rc`.
 It checks ordered map updates and deletion, sets, sorting, exact mixed keys,
 actor copies and traversal limits from [the same fixture](process/collections.nv).

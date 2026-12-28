@@ -1,0 +1,31 @@
+--- a/lib/exec.c
++++ b/lib/exec.c
+@@ -4,6 +4,7 @@
+ #include "../include/nvbc.h"
+ #include "../include/nvvm.h"
+ #include "../include/nvexec.h"
++#include "retain.h"
+ #ifdef NVAVLJIT
+ #include "../include/nvavljit.h"
+ #define Probe(e, idx, bits) ((e)->module == nvjitprobes.image && (nvjitprobes.flags[idx] & (bits)))
+@@ -1973,6 +1974,11 @@
+ 			if(rc < 0) return fault(e,"out_of_memory");
+ 			e->state = NvExit; return NvExit;
+ 		case Oprint: case Oeprint:
++			if(insn->op == Oeprint){
++				retainmark(e, nvtermint(regs[insn->b]));
++				if(fixedatom(&cachedok, &v) < 0) return fault(e,"bad_constant");
++				regs[insn->a] = v; setpc(e, pc+1); break;
++			}
+ 			if(e->host == nil || (insn->op == Oprint ? e->host->print == nil : e->host->eprint == nil))
+ 				return fault(e,"bad_process_context");
+ 			hosterr[0] = 0;
+@@ -2298,7 +2304,7 @@
+ 
+ 	if(!e->gcpending)
+ 		return;
+-	rc = nvexeccollect(e, e->gcneed);
++	rc = retaingc(e, e->gcneed);
+ 	e->gcpending = 0;
+ 	e->gcretry = rc == 0 ? 1 : rc == NvTermlimit ? 2 : 3;
+ }

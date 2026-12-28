@@ -1,0 +1,21 @@
+#!/bin/rc
+# Set up from the project root using a new directory below /tmp/nervous.
+rfork en
+w=$1
+d=$2
+for(f in /env/nervous_*) rm -f $f
+nervous_gcstress=0
+nervous_gcoffload=0
+rc bench/map-build/hamt/setup.rc $w bench/map-build/hamt || exit prepare
+cp $d/retain.h $w/tree/lib &&
+cp $d/^(retain.diff retain.nv) $w/tree || exit copy
+cd $w/tree || exit tree
+patch -p 1 retain.diff >../probe.log >[2=1] || {cat ../probe.log; exit probe}
+sed 's/^import maps;/import hamt;/;s/maps\./hamt./g' retain.nv >hretain.nv
+for(f in retain hretain)
+    ./nervous -L lib -c $f.nv >../images/$f.nvb || exit $f
+# Only the measurement runner gets the probe. Leave the compiler alone.
+libs=lib/^(alloc bcread bytecode gc patbc pattern process port sched value verify vm)^.7
+7c -FTVw -DNVAVLJIT -o probe.7 lib/exec.c &&
+7l -o profiler bench.7 probe.7 avl.7 new.7 arch.7 $libs || exit build
+sha1sum -2 256 ../images/*retain.nvb lib/exec.c lib/hashmap.h lib/retain.h

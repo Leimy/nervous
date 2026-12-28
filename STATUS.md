@@ -2,6 +2,8 @@
 
 ## Current position
 
+[Unordered hash maps](docs/collections.md#unordered-hash-maps) are available through `import hashmap;`. Normal tuple tracing and local message copying preserve historical versions. Both 9front architectures passed the [regressions](tests/process/hashmap.rc) and JIT checks. [Compare retained memory](bench/map-build/hamt-retention/README.md).
+
 [M46 resident services](milestones/46-resident-jobs.md) passed the disconnect and paired build checks. [Paired builds](docs/jobs.md#paired-builds-from-limb) passed all 592 checks on each worker. The service handles one authenticated peer at a time.
 
 [M45 durable jobs](milestones/45-durable-jobs.md) passed its recovery checks. Stable receipts, worker deadlines, recovery, reconciliation, bounded admission and compaction passed across two hosts. [Client and writer protocol](docs/jobs.md)

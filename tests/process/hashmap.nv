@@ -1,0 +1,326 @@
+import hashmap;
+import maps;
+import lists;
+
+fn pair(k) { ${'id, [k, k + 1]} }
+fn make(0, m) { m }
+fn make(n, m) { make(n - 1, hashmap.put(m, pair(n), [n, n + 1])) }
+fn rewrite(0, m) { m }
+fn rewrite(n, m) {
+    next = if n % 2 == 0 { hashmap.remove(m, pair(n)) } else { hashmap.put(m, pair(n), -n) };
+    rewrite(n - 1, next)
+}
+fn verify(0, _, _) { 'ok }
+fn verify(n, a, b) {
+    nn = n + 1;
+    ${'ok, [n, nn]} = hashmap.get(a, pair(n));
+    want = if n % 2 == 0 { 'none } else { ${'ok, -n} };
+    want = hashmap.get(b, pair(n));
+    verify(n - 1, a, b)
+}
+fn sum(_, v, a) { a + v }
+fn peer(p) { receive { 'go => p ! 'ran } }
+fn versions(n) {
+    p = spawn peer(self);
+    before = make(n, hashmap.new());
+    p ! 'go;
+    after_edits = rewrite(n, before);
+    n = hashmap.size(before);
+    half = n / 2;
+    half = hashmap.size(after_edits);
+    want = 0 - half * half;
+    want = hashmap.fold(after_edits, 0, fn sum);
+    'ok = verify(n, before, after_edits);
+    receive { 'ran => 'ok; after 0 => exit 'starved }
+}
+
+// The first three integers have the same 32-bit hash. The two long
+// binaries share a prefix but have different final bytes.
+fn collisions() {
+    a = hashmap.put(hashmap.new(), 0, 'zero);
+    b = hashmap.put(a, 6949403065, 'one);
+    c = hashmap.put(b, 9603838834, 'two);
+    d = hashmap.put(c, 6949403065, 'replacement);
+    'none = hashmap.get(d, 16553241899);
+    e = hashmap.remove(d, 6949403065);
+    f = hashmap.remove(e, 0);
+    g = hashmap.remove(f, 9603838834);
+    'true = hashmap.is_empty(g);
+    ${'ok, 'one} = hashmap.get(c, 6949403065);
+    ${'ok, 'replacement} = hashmap.get(d, 6949403065);
+    ${'ok, 'zero} = hashmap.get(e, 0);
+    ${'ok, 'two} = hashmap.get(f, 9603838834);
+    'none = hashmap.get(e, 6949403065);
+    'missing = hashmap.get(a, 6949403065, 'missing);
+    3 = hashmap.size(hashmap.remove(c, 16553241899));
+    x = "01234567890123456789012345678901234567890123456789012345678901234a";
+    y = "01234567890123456789012345678901234567890123456789012345678901234b";
+    h = hashmap.put(hashmap.put(d, x, 7), y, 8);
+    5 = hashmap.size(h);
+    ${'ok, 7} = hashmap.get(h, x);
+    ${'ok, 8} = hashmap.get(h, y);
+    'ok
+}
+
+fn add_keys([], tree) { tree }
+fn add_keys([k | ks], tree) { add_keys(ks, hashmap.put(tree, k, k)) }
+fn lookup([], _) { 'ok }
+fn lookup([k | ks], tree) {
+    ${'ok, k} = hashmap.get(tree, k);
+    lookup(ks, tree)
+}
+fn types() {
+    id = mkref;
+    x = 23;
+    f = fn(n) { n + x };
+    ks = [1, 1.0, 0.0, -2, 4611686018427387904, -9223372036854775807, self, id, f,
+          [], [1, 2], ${'yes}, ${'yes, [3]}, 'false, 'none, "", "hello"];
+    tree = add_keys(ks, hashmap.new());
+    17 = hashmap.size(tree);
+    'ok = lookup(ks, tree);
+    zero = hashmap.put(tree, -0.0, 'zero);
+    17 = hashmap.size(zero);
+    ${'ok, 'zero} = hashmap.get(zero, 0.0);
+    ${'ok, ${'yes, [3]}} = hashmap.get(zero, ${'yes, [3]});
+    'ok
+}
+
+fn compare(k, v, avl) {
+    ${'ok, v} = maps.get(avl, k);
+    avl
+}
+fn agree(h, a) {
+    size = maps.size(a);
+    size = hashmap.size(h);
+    a = hashmap.fold(h, a, fn compare);
+    'ok
+}
+fn stream(0, _, h, a) { 'ok = agree(h, a); ${h, a} }
+fn stream(n, x, h, a) {
+    y = (x * 1664525 + 1013904223) % 4294967296;
+    k = (y / 256) % 509;
+    key = if k % 2 == 0 { k } else { pair(k) };
+    old = maps.get(a, key);
+    old = hashmap.get(h, key);
+    if y % 5 == 0 {
+        stream(n - 1, y, hashmap.remove(h, key), maps.remove(a, key))
+    } else {
+        stream(n - 1, y, hashmap.put(h, key, n), maps.put(a, key, n))
+    }
+}
+fn random() {
+    ${h, a} = stream(2048, 1234, hashmap.new(), maps.new());
+    ${later, avl} = stream(6144, 777, h, a);
+    'ok = agree(h, a);
+    agree(later, avl)
+}
+fn echo(p) {
+    receive {
+        ${'check, m} => {
+            u = rewrite(64, m);
+            'ok = verify(64, m, u);
+            p ! ${'updated, u}
+        }
+    }
+}
+fn transfer() {
+    m = make(64, hashmap.new());
+    p = spawn echo(self);
+    p ! ${'check, m};
+    receive { ${'updated, u} => verify(64, m, u) }
+}
+fn bad() { hashmap.put(${1, 65535, ${1, 2}}, 0, 2) }
+// 129 equal-length keys used to hit the old flat bucket ceiling.
+fn capped(0, tree) { tree }
+fn capped(n, tree) {
+    key = "0123456789012345678901234567890123456789012345678901234567890123";
+    capped(n - 1, hashmap.put(tree, <<key/binary, n:8>>, n))
+}
+fn limit() { hashmap.size(capped(129, hashmap.new())) }
+
+// Each key has the same length and trailer. The differing bytes occur
+// well after byte 64. A list inside a tuple exercises structural hashing.
+fn prefix(0, b) { b }
+fn prefix(n, b) { prefix(n - 1, <<b/binary, b/binary>>) }
+fn prefixed(b, k) when is_binary(b) { <<b/binary, k:32, 0:64>> }
+fn prefixed(xs, k) { ${'row, xs, k} }
+fn populate(0, _, t) { t }
+fn populate(n, b, t) { populate(n - 1, b, hashmap.put(t, prefixed(b, n), n)) }
+fn probe(0, _, _) { 'ok }
+fn probe(n, b, t) {
+    ${'ok, n} = hashmap.get(t, prefixed(b, n));
+    probe(n - 1, b, t)
+}
+fn test_prefix(b, n) {
+    t = populate(n, b, hashmap.new());
+    n = hashmap.size(t);
+    // All 16 root positions should be occupied. One collision tree
+    // holding the entire set would also return correct lookup results.
+    65535 = hamt_slot(t, 1);
+    key = prefixed(b, 137);
+    updated = hashmap.put(t, key, 'updated);
+    deleted = hashmap.remove(updated, key);
+    'none = hashmap.get(deleted, key);
+    ${'ok, 'updated} = hashmap.get(updated, key);
+    expected = n * (n + 1) / 2 - 137;
+    expected = hashmap.fold(deleted, 0, fn sum);
+    'none = hashmap.get(t, prefixed(b, 0));
+    probe(n, b, t)
+}
+fn prefixes() {
+    b = prefix(6, "0123456789abcdef");
+    'ok = test_prefix(b, 4096);
+    test_prefix(lists.seq(1, 256), 512)
+}
+fn work_limit() {
+    b = prefix(6, "0123456789abcdef");
+    hashmap.size(hashmap.put(hashmap.new(), b, 1))
+}
+
+// Integer fixtures exercise the real full-hash path without switching
+// hashing off. These keys all route to slot zero for all eight levels.
+fn collision_key(i) { i * 4294967296 + (i * 2654435769) % 4294967296 }
+fn fork(0, t) { t }
+fn fork(n, ${_, 1, c}) { fork(n - 1, c) }
+fn audit(${k, _}) { ${0, k, k, 1} }
+fn audit(${h, hi, l, r}) {
+    ${a, first, last, x} = audit(l);
+    ${b, start, hi, y} = audit(r);
+    'true = last < start;
+    'true = a - b < 2 and b - a < 2;
+    height = if a > b { a + 1 } else { b + 1 };
+    h = height;
+    ${h, first, hi, x + y}
+}
+fn check_fork(t, n) {
+    n = hashmap.size(t);
+    ${_, _, _, n} = audit(fork(8, t));
+    'ok
+}
+fn gather(0, _, _, tree) { tree }
+fn gather(n, i, period, tree) {
+    x = (i * 109 + 89) % period;
+    gather(n - 1, x, period, hashmap.put(tree, collision_key(x), x))
+}
+fn ordered(0, t) { t }
+fn ordered(n, t) { ordered(n - 1, hashmap.put(t, collision_key(n - 1), n - 1)) }
+fn discard(0, _, _, tree) { tree }
+fn discard(n, i, period, tree) {
+    x = (i * 109 + 89) % period;
+    k = collision_key(x);
+    ${'ok, x} = hashmap.get(tree, k);
+    next = hashmap.remove(tree, k);
+    'none = hashmap.get(next, k);
+    discard(n - 1, x, period, next)
+}
+fn bucket_test(n) {
+    t = gather(n, 0, n, hashmap.new());
+    'ok = check_fork(t, n);
+    middle = collision_key(n / 2);
+    v = hashmap.put(t, middle, 'changed);
+    n = hashmap.size(v);
+    ${'ok, 'changed} = hashmap.get(v, middle);
+    absent = collision_key(n);
+    'none = hashmap.get(v, absent);
+    v = hashmap.remove(v, absent);
+    half = n / 2;
+    reduced = discard(half, 99, n, t);
+    'ok = check_fork(reduced, half);
+    expected = n * (n - 1) / 2;
+    expected = hashmap.fold(t, 0, fn sum);
+    'true = hashmap.is_empty(discard(n, 0, n, t));
+    ${'ok, 'changed} = hashmap.get(v, middle);
+    'ok
+}
+fn heavy() {
+    t = ordered(4096, hashmap.new());
+    'ok = check_fork(t, 4096);
+    'true = hashmap.is_empty(discard(4096, 7, 4096, t));
+    bucket_test(4096)
+}
+// Boxed keys, identical hashes. Moving a fork across actors must
+// preserve its separator keys as well as the two subtrees.
+fn wrapped(i) { ${'item, [collision_key(i), 0]} }
+fn pack(0, t) { t }
+fn pack(n, t) { pack(n - 1, hashmap.put(t, wrapped(n), n)) }
+fn edit_fork(p) {
+    receive {
+        ${'edit, t} => {
+            u = hashmap.remove(t, wrapped(127));
+            p ! ${'edited, hashmap.put(u, wrapped(256), 'new)}
+        }
+    }
+}
+fn bucket() {
+    'ok = bucket_test(256);
+    t = pack(256, hashmap.new());
+    p = spawn edit_fork(self);
+    p ! ${'edit, t};
+    receive {
+        ${'edited, u} => {
+            255 = hashmap.size(u);
+            'none = hashmap.get(u, wrapped(127));
+            ${'ok, 'new} = hashmap.get(u, wrapped(256));
+            ${'ok, 256} = hashmap.get(t, wrapped(256));
+            ${'ok, 127} = hashmap.get(t, wrapped(127));
+            'ok
+        }
+    }
+}
+fn spine(0, t) { t }
+fn spine(n, t) { spine(n - 1, ${2, 1, t}) }
+fn bad_fork() { hashmap.get(spine(8, ${1, 0, 0, 0}), 0) }
+// Repeated dynamic reads include negative indices, one past the end,
+// and a false value in a valid slot. The JIT must keep bounds checks.
+fn slots(_, 0, _, acc) { acc }
+fn slots(t, n, i, acc) {
+    j = if i > 3 { -1 } else { i + 1 };
+    match hamt_slot(t, i) {
+        'false => slots(t, n - 1, j, acc);
+        x => slots(t, n - 1, j, acc + x)
+    }
+}
+fn slot_checks() {
+    6000 = slots(${1, 2, 'false, 3}, 6000, -1, 0);
+    'false = hamt_slot(${}, -1);
+    'false = hamt_slot(${0}, 2305843009213693951);
+    'ok
+}
+// A single large key costs more than one normal scheduler quantum.
+// The peer must get a turn before the immediate mailbox check.
+fn fair() {
+    key = prefix(13, "0123456789abcdef");
+    empty = hashmap.new();
+    p = spawn peer(self);
+    p ! 'go;
+    'false = hashmap.has(empty, key);
+    receive { 'ran => 'ok; after 0 => exit 'starved }
+}
+fn fill(0, t) { t }
+fn fill(n, t) { fill(n - 1, hashmap.put(t, n, n)) }
+fn bounded() { hashmap.size(fill(1024, hashmap.new())) }
+
+fn api() {
+    a = hashmap.from_list([${0, 'bad}, ${1, 'none}, ${0, 'false}]);
+    2 = hashmap.size(a);
+    'true = hashmap.has(a, 0);
+    'false = hashmap.get(a, 0, 'default);
+    ${'ok, 'none} = hashmap.get(a, 1);
+    'none = hashmap.get(a, 2);
+    'default = hashmap.get(a, 2, 'default);
+    b = hashmap.remove(hashmap.put(a, 6949403065, 9), 6949403065);
+    'true = hashmap.equal(a, b);
+    'true = hashmap.equal(a, hashmap.from_list(hashmap.to_list(b)));
+    'false = hashmap.equal(a, hashmap.put(b, 0, 'none));
+    'false = hashmap.equal(a, hashmap.remove(b, 1));
+    'ok
+}
+
+fn main() {
+    'ok = api();
+    'ok = collisions();
+    'ok = types();
+    'ok = versions(96);
+    'ok = transfer();
+    'ok
+}

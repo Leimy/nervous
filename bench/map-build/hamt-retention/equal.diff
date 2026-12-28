@@ -1,0 +1,23 @@
+--- a/lib/retain.h
++++ b/lib/retain.h
+@@ -68,6 +68,11 @@
+         sysfatal("invalid benchmark phase");
+     rs.phase = phase;
+     if(phase == 1){
++        /* Control only. Start both layouts from compact roots with
++         * exactly 4 MiB of managed capacity. Neither collection is timed. */
++        if(nvexeccollect(e, 0) < 0 || e->heap.words > 262144 ||
++           nvexeccollect(e, 262144-e->heap.words) < 0 || e->heap.cur->cap != 524288)
++            sysfatal("cannot set control capacity");
+         rs.startcount = e->collections;
+         rs.last = e->heap.words;
+         rs.cap0 = e->heap.cur->cap;
+@@ -92,7 +97,7 @@
+     if(phase == 4){
+         fprint(2, "retain %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud %llud\n",
+             rs.elapsed, rs.words, rs.peak, rs.cap0, rs.cap, rs.stack,
+-            rs.collections, rs.gcns, rs.maxns, rs.copied, rs.peaklive, rs.startcount,
++            rs.collections, rs.gcns, rs.maxns, rs.copied, rs.peaklive, rs.startcount-2,
+             rs.live[0], rs.live[1], rs.live[2], rs.after[0], rs.after[1], rs.after[2],
+             rs.probe[0], rs.probe[1], rs.probe[2]);
+         rs.actor = nil;

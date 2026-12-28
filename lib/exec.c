@@ -563,6 +563,8 @@ enum {
 	Tail4cost = 2+1+4,
 };
 
+#include "hashmap.h"
+
 /* Fuse tuple, return and the caller's in-place comparison. An intervening
  * tail call retains both the original caller and its result register. */
 static int
@@ -690,6 +692,8 @@ prepare(NvExec *e, NvInsn *in, uvlong remaining, vlong *integer, int *detail, ch
 	active = 0;
 	why = nil;
 	switch(in->op){
+	case Ohput: case Ohget: case Ohremove: case Ohslot:
+		return hamtop(e, in, retry, integer, err, nerr);
 	case Olistnil:
 		space = 1;
 		break;
@@ -1769,6 +1773,10 @@ run(NvExec *e, uvlong quantum, uvlong used)
 		case Otestint:
 			k = &e->module->konst[insn->b];
 			setpc(e, nvtermkind(regs[insn->a]) == Vint && nvtermint(regs[insn->a]) == k->ival ? pc+1 : insn->c); break;
+		case Ohput: case Ohget: case Ohremove: case Ohslot:
+			regs[insn->a] = (NvTerm)ir;
+			setpc(e, pc+1);
+			break;
 		case Otermcmp:
 			eq = nvtermcomparew(regs[insn->b], regs[insn->c], &e->work);
 			if(eq == NvTermlimit) return fault(e,"system_limit");

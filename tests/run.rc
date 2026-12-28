@@ -92,6 +92,7 @@ alarm 90 rc $testroot/io/counter-restart.rc $root $tmp/counter-restart || exit c
 rc $testroot/io/fmt.rc $root $tmp/fmt || exit formatted-output
 rc $testroot/process/list_terms.rc $root $tmp/lists || exit lists
 rc $testroot/process/collections.rc $root $tmp/collections || exit collections
+rc $testroot/process/hashmap.rc $root $tmp/hashmap || exit hashmap
 rc $testroot/process/functions.rc $root $tmp/functions || exit functions
 rc $testroot/process/iteration.rc $root $tmp/iteration || exit iteration
 rc $testroot/puzzles/run.rc $root $tmp/puzzles || exit puzzles
