@@ -5,6 +5,15 @@
 #include "../platform/darwin/jitmem.h"
 #endif
 
+#ifdef PLAN9PORT
+/* Native Apple Silicon. The shipping runner uses one scheduler. */
+void
+nvjitsync(void)
+{
+	__asm__ volatile("isb" ::: "memory");
+}
+#endif
+
 /* One word per op. Leaf registers map directly onto X0..X17. */
 static u32int
 encode(JitOp *v, int pc)

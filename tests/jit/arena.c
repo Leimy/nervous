@@ -9,6 +9,7 @@ static void *base, *failed, *flushend;
 static ulong mapped;
 #ifdef AMD64
 #define Arch "AMD64"
+static int faildetach;
 #else
 #define Arch "ARM64"
 #endif
@@ -48,7 +49,17 @@ arenaflush(void *addr, ulong size)
 int
 arenadetach(void *addr)
 {
-	if(base == nil || addr != base || segdetach(addr) < 0)
+	if(base == nil || addr != base)
+		sysfatal("bad arena detach address");
+#ifdef AMD64
+	if(faildetach){
+		if(faildetach++ != 1)
+			sysfatal("retried failed detach");
+		werrstr("injected detach failure");
+		return -1;
+	}
+#endif
+	if(segdetach(addr) < 0)
 		sysfatal("bad arena detach: %r");
 	base = nil;
 	return 0;
@@ -83,6 +94,35 @@ expect(void *p, int value)
 	if(base == nil || p == nil || ((uvlong(*)(void))p)() != value)
 		sysfatal("bad code for %d", value);
 }
+
+#ifdef AMD64
+/* Run last. Only the shim knows this mapping survived the failure. */
+static void
+checkdetach(void)
+{
+	void *pin, *a;
+	uchar saved[64];
+
+	pin = nvjitpin();
+	a = block(17, 2);
+	expect(a, 17);
+	memmove(saved, a, sizeof saved);
+	faildetach = 1;
+	nvjitfree(a);
+	if(pin == nil || faildetach != 1)
+		sysfatal("detach with live pin");
+	nvjitfree(pin);
+	if(faildetach != 2 || nvjitroom() != 0 || nvjitpin() != nil)
+		sysfatal("arena reusable after failed detach");
+	if(block(18, 2) != nil || generate(19, 2, JitAvl) != nil ||
+	   memcmp(saved, a, sizeof saved) != 0)
+		sysfatal("wrote code after failed detach");
+	if(segdetach(base) < 0)
+		sysfatal("test mapping cleanup: %r");
+	base = nil;
+	print("ok - AMD64 failed detach disables pins, loops and AVL until exit\n");
+}
+#endif
 
 void
 main(void)
@@ -182,5 +222,8 @@ main(void)
 			sysfatal("arena leak");
 	}
 	print("ok - %s arena: %d loops, %d reserved lookups, 8 lifetimes, failed attach and flush, partial release\n", Arch, n, Maxavlsites);
+#ifdef AMD64
+	checkdetach();
+#endif
 	exits(nil);
 }

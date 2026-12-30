@@ -27,7 +27,8 @@ static void *pin;
 static int nworker;
 static struct {
 	uvlong steps;
-	uchar pad[120];
+	int synced;
+	uchar pad[116];
 } workers[NvMaxsched];
 static int matches(NvFunc*);
 static void *publish(NvFunc*);
@@ -93,6 +94,7 @@ nvavlstop(int stats)
 	for(i = 0; i < nworker; i++){
 		descents += workers[i].steps;
 		workers[i].steps = 0;
+		workers[i].synced = 0;
 	}
 	nworker = 0;
 	nvjitfree(pin);
@@ -216,6 +218,11 @@ nvavlwalk(NvExec *e, NvFunc *f, NvTerm *regs, uvlong budget)
 	span.node = regs[1];
 	span.key = regs[2];
 	span.limit = budget / 12;
+	/* All shared templates were published together before rfork. */
+	if(pin && !workers[id].synced){
+		nvjitsync();
+		workers[id].synced = 1;
+	}
 	n = ((uvlong(*)(Span*))site->text)(&span);
 	if(n == 0)
 		return 0;

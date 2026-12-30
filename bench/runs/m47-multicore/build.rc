@@ -11,6 +11,7 @@ mk jit &&
 7c -FTVw -o $out/avl.7 lib/avljit.c &&
 7c -FTVw -o $out/loop.7 lib/loopjit.c &&
 7c -FTVw -o $out/arch.7 lib/jitarm64.c &&
-7l -o $out/measure $out/^(measure exec avl loop arch)^.7 lib/^(alloc bcread bytecode gc patbc pattern process port sched value verify vm)^.7 || exit build
+7a -o $out/sync.7 lib/jitsync.v8.s &&
+7l -o $out/measure $out/^(measure exec avl loop arch sync)^.7 lib/^(alloc bcread bytecode gc patbc pattern process port sched value verify vm)^.7 || exit build
 7c -FTVw -Iinclude -DDIAG -o $out/diag.7 $d/measure.c &&
-7l -o $out/diag $out/^(diag exec avl loop arch)^.7 lib/^(alloc bcread bytecode gc patbc pattern process port sched value verify vm)^.7 || exit diag
+7l -o $out/diag $out/^(diag exec avl loop arch sync)^.7 lib/^(alloc bcread bytecode gc patbc pattern process port sched value verify vm)^.7 || exit diag

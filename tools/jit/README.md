@@ -7,6 +7,15 @@ On 9front ARM64, enable the JIT or run `mk jit-check` only on a kernel containin
 On AMD64 the emitter reserves a 4 KiB page before the code. This keeps
 the entire flush inside the segment even on the older kernel tested on
 zombie. Both 9front backends call segflush before the first invocation.
+This synchronizes instruction visibility. It does not make the code
+read-only. Use the interpreter or a prelinked build if the deployment
+requires strict write/execute separation.
+
+On AMD64, if the final segdetach fails, the backend reports the error
+and disables further pins and code generation for the process lifetime.
+It cannot safely assume the old address still belongs to the arena.
+Execution falls back to the interpreter. At most one 388 KiB mapping
+(including the leading page) can be retained until process exit.
 
 From the project root on 9front:
 
@@ -57,6 +66,33 @@ the first block intact and closes the second slot for this image.
 This applies only to the shared loop JIT. Set `nervous_callbackvariants=0`
 to keep one specialization or `nervous_callbackjit=0` to disable
 callback inlining.
+
+The compiling scheduler finishes the code and its metadata before
+publishing the site state. On 9front it calls `coherence()` before the
+atomic exchange, including when it releases the compiler lock. Readers
+use `agetl` before following the second callback pointer. This orders
+shared data. Instruction cache maintenance still uses `segflush`.
+
+On ARM64, a scheduler also executes an instruction synchronization
+barrier (ISB) after selecting a shared block and before first entering
+it. [Arm explains why the executing core needs this step](https://developer.arm.com/community/arm-community-blogs/b/architectures-and-processors-blog/posts/caches-self-modifying-code-working-with-threads).
+Each scheduler tracks the primary and second callback separately.
+The scheduler that receives a migrating actor uses its own record.
+All shared AVL templates are published before fork, so a single ISB
+on that scheduler's first AVL entry covers the whole set. AMD64 uses
+an empty hook. Single-scheduler entry skips these checks.
+
+This relies on one execution thread per scheduler, normal context
+synchronization when the OS moves a thread between CPUs, and immutable
+blocks until join. Shutdown discards the records. Reusing or patching
+a live block would require a new publication and synchronization scheme.
+On 9front, custom ARM64 builds linking the JIT directly must assemble
+`lib/jitsync.v8.s` with `7a` and link the resulting object. `mk jit`
+does this automatically.
+
+`mk jit-check` exercises both callbacks in opposite orders on two
+scheduler processes, checks native updates on the reader, and counts
+first-use hooks across repeated calls and AVL lookups.
 
 Run the following command with `sum_first` and `map_first`. Each returns
 `'ok`. Look for `JIT callbacks 2 sites` and committed `JIT updates`.
@@ -591,7 +627,9 @@ This experimental target neither builds nor installs a kernel. The optional prel
 On both architectures the [arena test](../../tests/jit/arena.c) redirects the
 segment calls in its own backend object. It checks failed attachment,
 first and later flush failures, a cross-page retry, capacity, partial
-release and repeated teardown. The [mixed fixture](../../tests/jit/arena.inc)
+release and repeated teardown. On AMD64 it also injects a failed final
+detach and checks both code producers and the shared pin path. The
+[mixed fixture](../../tests/jit/arena.inc)
 runs both publication orders. Each must publish more than five
 loop sites and report both native loop batches and AVL descents.
 The driver checks answers and reduction totals against the interpreter.

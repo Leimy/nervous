@@ -128,13 +128,18 @@ O=7
 if(~ $objtype amd64)O=6
 CC=$O^c
 LD=$O^l
+syncobj=()
+if(~ $objtype arm64){
+	syncobj=$work/sync.7
+	7a -o $syncobj lib/jitsync.v8.s || fail sync
+}
 $CC -FTVw -Iinclude -o $work/grants.$O tests/jit/grants.c &&
 $CC -FTVw -DNVAVLJIT -o $work/exec.$O lib/exec.c &&
 $CC -FTVw -o $work/avl.$O lib/avljit.c &&
 $CC -FTVw -o $work/arch.$O lib/jit$objtype.c &&
 $CC -FTVw -Ilib -Iinclude -DNVJITTEST -o $work/loop.$O tests/jit/selector.c &&
 $CC -FTVw -Iinclude -o $work/direct.$O tests/jit/direct.c &&
-$LD -o $work/grants $work/^(grants direct exec avl loop arch)^.$O lib/^(bcread bytecode gc value verify vm)^.$O || fail oracle-build
+$LD -o $work/grants $work/^(grants direct exec avl loop arch)^.$O $syncobj lib/^(bcread bytecode gc value verify vm)^.$O || fail oracle-build
 ./nervous -c tests/jit/selector.nv >$work/select.nvb || fail selector-compile
 image=$work/select.nvb
 compare small 489216

@@ -112,7 +112,8 @@ static int grids, spills, reloads, callbacks, callbacksites;
 typedef struct Warm Warm;
 typedef struct Batch Batch;
 struct Warm {
-	int hits, callback;
+	ushort hits, synced; /* hot at 64; one sync bit per immutable variant */
+	int callback;
 };
 struct Batch {
 	uvlong count, work, words, updates, pauses, resumes;
@@ -132,6 +133,19 @@ struct Shared {
 };
 static Shared *shared;
 enum { Cold, Ready, Rejected, Dual, Sealed };
+
+/* Readers acquire state without taking the compiler lock. On 9front
+ * ARM64 aswapl fences only after its store. Order all preceding writes
+ * before exposing a site or releasing the compiler to the next writer.
+ * The hosted exchange is already sequentially consistent. */
+static void
+releaseword(Along *word, long value)
+{
+#ifndef PLAN9PORT
+	coherence();
+#endif
+	aswapl(word, value);
+}
 
 static int
 sharedstart(NvModule *m, int n)
@@ -3705,9 +3719,9 @@ secondloop(Shared *s, Warm *w, NvFunc *f, NvInsn *in, NvTerm *r, int key)
 				free(alt);
 			}
 		}
-		aswapl(&s->state, state);
+		releaseword(&s->state, state);
 	}
-	aswapl(&compiling, 0);
+	releaseword(&compiling, 0);
 	if(state == Dual && s->other->callback == key)
 		return s->other;
 	return nil;
@@ -3742,9 +3756,9 @@ sharedloop(int fn, Batch *b, NvFunc *f, NvInsn *in, NvTerm *r)
 				site->callback = w->callback;
 			compileloop(site, f, in, r);
 			state = site->text ? Ready : Rejected;
-			aswapl(&s->state, state);
+			releaseword(&s->state, state);
 		}
-		aswapl(&compiling, 0);
+		releaseword(&compiling, 0);
 	}
 	if(state == Rejected)
 		return nil;
@@ -3767,15 +3781,17 @@ nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resum
 {
 	LoopSite *site;
 	uvlong cost;
-	int id, retry;
+	int id, retry, fn, bit;
 	Batch *counts;
+	Warm *w;
 
 	retry = e->loopresume;
 	e->loopresume = 0;
 	*resume = in->a;
 	if(!eligible(e, budget))
 		return 0;
-	site = &sites[f-module->func];
+	fn = f-module->func;
+	site = sites+fn;
 	counts = &solo;
 	id = 0;
 	if(workers){
@@ -3783,9 +3799,18 @@ nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resum
 		if(id < 0 || id >= nworker)
 			return 0;
 		counts = workers+id;
-		site = sharedloop(f-module->func, counts, f, in, r);
+		site = sharedloop(fn, counts, f, in, r);
 		if(!site)
 			return 0;
+		/* Acquire the selected publication before synchronizing fetch.
+		 * Both blocks are immutable until join. Warm belongs to this
+		 * scheduler, never to the migrating actor or to the arena. */
+		w = counts->warm+fn;
+		bit = site == sites+fn ? 1 : 2;
+		if(!(w->synced & bit)){
+			nvjitsync();
+			w->synced |= bit;
+		}
 	}else if(site->text == nil){
 		if(site->hits >= Hot)
 			return 0;

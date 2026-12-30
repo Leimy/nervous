@@ -10,6 +10,15 @@ nervous_callbackjit=1
 nervous_callbackvariants=1
 ./nervous -L lib -c tests/jit/multicore.nv >$w/multi.nvb || fail compile
 if(~ $objtype arm64 amd64){
+    # Observe Ready -> Dual from another process using the real shared arena.
+    o=7
+    if(~ $objtype amd64)o=6
+    syncobj=()
+    if(~ $objtype arm64)syncobj=$w/sync.7
+    $o^c -FTVw '-Dnvjitsync=observeavl' -o $w/pubavl.$o lib/avljit.c &&
+    $o^c -FTVw -Ilib -Iinclude -o $w/publication.$o tests/jit/publication.c &&
+    $o^l -o $w/publication $w/^(publication exec pubavl arch)^.$o $syncobj lib/^(bcread bytecode gc value verify vm)^.$o &&
+    $w/publication $w/multi.nvb || fail publication
     # Alternate two independent scheduler contexts across moving GC.
     $w/grants $w/loops.nvb slices migrate >[2]$w/migrate || fail slices
     awk '/^stats: JIT worker / && $5>0 {n++; moved+=$11}

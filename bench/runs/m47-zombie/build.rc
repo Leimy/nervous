@@ -15,6 +15,11 @@ o=$w/bin
 mkdir tree bin checks current || exit directory
 cd tree && tar xf ../src/code.tar || exit unpack
 mk clean && mk nervous || exit mk
+syncobj=()
+if(~ $objtype arm64){
+	syncobj=$o/sync.7
+	7a -o $syncobj lib/jitsync.v8.s || exit sync
+}
 d=bench/runs/m47-multicore
 ./nervous -L lib -c $d/many.nv >$o/many.nvb || exit bytecode
 awk -f $w/audit.awk lib/sched.c >$o/watched.c &&
@@ -27,7 +32,7 @@ $O^c -FTVw -DNVAVLJIT -o $o/exec.$O lib/exec.c &&
 $O^c -FTVw -o $o/avl.$O lib/avljit.c &&
 $O^c -FTVw -o $o/loop.$O lib/loopjit.c &&
 $O^c -FTVw -o $o/arch.$O lib/jit$objtype.c &&
-$O^l -o $o/qlguard $o/^(guard measure exec avl loop arch cpu)^.$O lib/^(alloc bcread bytecode gc patbc pattern process port value verify vm)^.$O || exit link
+$O^l -o $o/qlguard $o/^(guard measure exec avl loop arch cpu)^.$O $syncobj lib/^(alloc bcread bytecode gc patbc pattern process port value verify vm)^.$O || exit link
 cp $w/^(snapshot.rc capture.acid) $o && cd $o || exit copy
 nervous_loopjit=0
 nervous_avljit=0

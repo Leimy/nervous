@@ -13,6 +13,10 @@ fn build {
 		$CC $CFLAGS -o $work/arch.$O lib/jit$objtype.c &&
 		$CC $CFLAGS -o $work/loopjit.$O lib/loopjit.c || exit compile
 		objects=()
+		if(~ $objtype arm64){
+			7a -o $work/sync.7 lib/jitsync.v8.s || exit sync
+			objects=$work/sync.7
+		}
 		for(f in $OFILES){
 			switch($f){
 			case cmd/nervous/main.$O; f=$work/main.$O

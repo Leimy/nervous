@@ -59,6 +59,7 @@ fn again(xs, a) {
     98688 = lists.foldl(xs, 0, times(3));
     9.0 = lists.foldl([1.0, 2.0], 0, times(3));
     256 = hashmap.size(b);
+    263168 = probe(2048, tree(256, intmap.new()), 0);
     ${'ok, 'old} = hashmap.get(a, 128);
     ${'ok, 'new} = hashmap.get(b, 128);
     'ok

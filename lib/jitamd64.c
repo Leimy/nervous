@@ -250,6 +250,7 @@ enum {
 };
 static uchar *arena;
 static ulong top, live, navl;
+static int detachfailed;
 
 /* With several schedulers the arena must exist before rfork(RFMEM).
  * The shared compiler serializes subsequent appends. Single-scheduler
@@ -259,6 +260,8 @@ ensurearena(void)
 {
 	void *p;
 
+	if(detachfailed)
+		return 0;
 	if(arena == nil){
 		p = segattach(SG_CEXEC, "memory", nil, Page+Codebytes);
 		if(p == (void*)-1)
@@ -288,6 +291,8 @@ nvjitpin(void)
 ulong
 nvjitroom(void)
 {
+	if(detachfailed)
+		return 0;
 	return Codebytes - top - (Maxavlsites-navl)*Avlspan;
 }
 
@@ -296,8 +301,14 @@ releasecode(void)
 {
 	if(live != 0 || arena == nil)
 		return;
-	if(segdetach(arena) == 0)
-		arena = nil;
+	/* Detach takes an address, not a handle. On error we cannot
+	 * assume it is still ours to overwrite or detach again. */
+	if(segdetach(arena) < 0){
+		detachfailed = 1;
+		fprint(2, "nervous: JIT disabled after segdetach failure: %r\n");
+		return;
+	}
+	arena = nil;
 	top = navl = 0;
 }
 
@@ -350,6 +361,12 @@ build(Code *c, JitOp *ops, int n, int kind)
 		navl++;
 	live++;
 	return text;
+}
+
+/* Fresh immutable code on AMD64 needs no ARM instruction barrier. */
+void
+nvjitsync(void)
+{
 }
 
 int
