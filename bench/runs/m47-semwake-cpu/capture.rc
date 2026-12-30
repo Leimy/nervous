@@ -1,0 +1,59 @@
+#!/bin/rc
+# From the Nervous root on a 10-CPU 9vz ARM64 system.
+rfork e
+if(! ~ $#* 1 || ! ~ $1 smoke full)exit 'usage: rc bench/runs/m47-semwake-cpu/capture.rc smoke|full'
+if(! ~ $objtype arm64)exit arm64
+d=bench/runs/m47-semwake-cpu
+w=/tmp/nervous/placement-$pid
+if(! test -d /tmp/nervous)mkdir /tmp/nervous || exit base
+mkdir $w && mkdir $w/logs || exit directory
+echo results $w
+cp $d/^(layout.c placement.c) $w && cd $w || exit copy
+7c -I/sys/src/9/vz64 layout.c &&
+7c -FTVw placement.c && 7l -o placement placement.7 layout.7 || exit build
+echo $sysname $objtype $terminal >logs/host
+cat /dev/sysstat >>logs/host
+n=64
+orders=(abhcgdfe bcadhegf cdbeafhg decfbgah efdgchba fgehdacb ghfaebdc hagbfced)
+# Rotate the eight treatments. Each source/target pair shares a seed.
+pairs=(0:2 1:6 3:4 5:8 0:1 7:9 8:5 4:0)
+if(~ $1 smoke){
+	n=8
+	orders=(abcdefgh)
+}
+r=0
+for(order in $orders){
+	r=`{echo $r | awk '{print $1+1}'}
+	p=`{echo $pairs($r) | tr : ' '}
+	arms=`{echo $order | awk '{for(i=1;i<=8;i++)print substr($1,i,1)}'}
+	if(! ~ $#arms 8 || ! ~ $#p 2)exit order
+	for(a in $arms){
+		switch($a){
+		case a
+			opt=(compute -1 -1)
+		case b
+			opt=(yield -1 -1)
+		case c
+			opt=(compute $p(1) $p(1))
+		case d
+			opt=(yield $p(1) $p(1))
+		case e
+			opt=(compute $p)
+		case f
+			opt=(yield $p)
+		case g
+			opt=(hot $p)
+		case h
+			opt=(watch -1 -1)
+		case *
+			exit arm
+		}
+		tag=$r^-$a
+		echo running $tag
+		./placement $opt(1) $n $r $opt(2) $opt(3) >logs/$tag >[2=1] || exit sample
+		grep -s '^complete '^$n^'$' logs/$tag || exit incomplete
+	}
+	echo done $r $order $p >>logs/order
+}
+rm placement placement.7 layout.7 placement.c layout.c || exit cleanup
+echo complete $w

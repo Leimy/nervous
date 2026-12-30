@@ -1,0 +1,42 @@
+#!/bin/rc
+# Non-timed positive control. Build a third executable and arrange one
+# finite, legal wait chain before any dispatch. Never touch qlstock.
+rfork e
+o=$1
+d=bench/runs/m47-qlock
+awk '
+/^#include "watch.h"/{print; print "static Along seen[2];";next}
+/take\(&s->lock,0,1\);/{print; print "\tif(sc!=nil && sc->index==2) aswapl(&seen[1],1);"; gate++;next}
+/joinwatch\(sc\);/ {
+	print
+	print "\tif(sc->index == 0){"
+	print "\t\ttake(object[1],1,0);"
+	print "\t\taswapl(&seen[0],1);"
+	print "\t\tsleep(2500);"
+	print "\t\tdrop(object[1],1,0);"
+	print "\t}else{"
+	print "\t\twhile(!agetl(&seen[sc->index == 2 ? 0 : 1])) sleep(1);"
+	print "\t\tlockrt(s,sc);"
+	print "\t\tunlockrt(s);"
+	print "\t}"
+	n++
+	next
+}
+{print}
+END {if(gate!=1 || n!=1)exit 1}
+' $o/watched.c >$o/control.c || exit inject
+7c -FTVw -Iinclude -I$d -o $o/control.7 $o/control.c &&
+7l -o $o/qlcheck $o/^(measure exec avl loop arch)^.7 lib/^(alloc bcread bytecode gc patbc pattern process port value verify vm)^.7 $o/control.7 || exit compile
+cp $d/capture.acid $o/ || exit copy
+cd $o || exit directory
+./qlcheck many.nvb folds 4 1 >positive.log >[2=1] &
+p=$apid
+sleep 1
+if(grep -s 'qlcheck many.nvb folds 4 1' /proc/$p/args)
+	acid $p qlcheck <capture.acid >positive.txt >[2=1]
+wait $p
+grep -s 'lane 2 pid .* action 2 held 0x00000001' positive.txt &&
+grep -s 'lock 0 owner 3 .* locked 1 .* queue 0x' positive.txt &&
+grep -s 'lock 1 owner 1 .* locked 1 .* queue 0x' positive.txt &&
+grep -s '^4 folds 0 .* 6444023808$' positive.log || exit capture
+echo 'ok - gate and shard queues captured before successful completion'

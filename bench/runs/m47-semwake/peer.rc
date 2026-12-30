@@ -1,0 +1,15 @@
+#!/bin/rc
+# Invoked through rcpu by capture.rc. Work only in a new private directory.
+rfork e
+if(! ~ $#* 2 || ! ~ $2 smoke full)exit arguments
+echo $1 | awk 'NF==1 && $1 ~ /^[0-9]+$/ {ok=1} END{exit !ok}' || exit pid
+w=/tmp/nervous/semwake-^$1
+home=/mnt/term^$w
+if(! test -d /tmp/nervous)mkdir /tmp/nervous || exit base
+mkdir $w && cd $w || exit directory
+cp $home/local/^(semwake.c run.rc) . || exit transfer
+rc run.rc $2 >run.log >[2=1] || exit run
+cat run.log
+tar cf results.tar logs run.log && cp results.tar $home/peer.tar &&
+cmp results.tar $home/peer.tar || exit collect
+cd /tmp && rm -r $w || exit cleanup

@@ -23,10 +23,64 @@ The example prints 1920 on stdout. On the supported configuration, stderr includ
 nervous_avljit=1 ./nervous-jit -s -p 1 -X /tmp/boxed.nvb main
 ```
 
+## Multicore on 9front
+
+Run this on AMD64 or on ARM64 with the segflush fix described above.
+After `mk jit`, the test should return 136. Check for positive loop
+batches and AVL descents. An answer alone also passes on fallback.
+
+```rc
+nervous_gcstress=0 nervous_multijit=1 nervous_loopjit=1 nervous_avljit=1 ./nervous-jit -p 4 -s -L lib -r tests/jit/multicore.nv race
+```
+
+With two or more schedulers, `nervous_multijit=1` allows either compiler
+to share code. Each still needs its own switch. Without this opt-in,
+or on an unsupported backend, multicore execution stays interpreted.
+One scheduler keeps its existing settings. Saved bytecode is unchanged.
+
+The shared loop path starts at a verified recur backedge. It handles
+guarded callbacks, including supported allocating hash map updates.
+The AVL compiler can publish matching lookup templates at startup.
+Adaptive calls, linked children, recursive returns, tuple helper
+compilation, pair promotion and entry or return probes stay on the
+single-scheduler path. Ordinary GC, including offloaded collection,
+can run between native batches. Trace, GC stress and explicit heap or
+work limits select the interpreter.
+
+A shared loop that inlines a callback can publish a second guarded
+block for a different hot function in the same retained register.
+For example, concurrent callers of `lists.foldl` can use both an
+arithmetic callback and a callback that updates a hash map. The
+blocks share the existing code and compilation budgets. A third
+callback uses the interpreter. A failed second compilation leaves
+the first block intact and closes the second slot for this image.
+This applies only to the shared loop JIT. Set `nervous_callbackvariants=0`
+to keep one specialization or `nervous_callbackjit=0` to disable
+callback inlining.
+
+Run the following command with `sum_first` and `map_first`. Each returns
+`'ok`. Look for `JIT callbacks 2 sites` and committed `JIT updates`.
+Both entries check that later calls read fresh captures and the original
+map still holds its old values.
+
+```rc
+nervous_gcstress=0 nervous_multijit=1 nervous_loopjit=1 ./nervous-jit -p 4 -s -L lib -r tests/jit/multicore.nv sum_first
+```
+
+With `-s`, each `JIT worker` row attributes committed batches and reductions
+to a scheduler. A migration means the actor last committed a batch on
+another scheduler. A migrated resume also consumed a saved retry on this
+batch. These are subsets of runtime activity. The AVL line reports
+actual descents independently of its prepublished sites.
+
+[Publication and lifetime](../../milestones/47-multicore-jit.md) |
+[Scaling and Erlang comparison](../../bench/runs/m47-multicore/README.md) |
+[Paired 9front results](../../bench/runs/m47-zombie/shared/README.md)
+
 ## Shared code arena
 
-On ARM64 and AMD64 with one scheduler the loop and AVL compilers
-share one executable segment. Either switch works independently.
+On 9front ARM64 and AMD64 the loop and AVL compilers share one
+executable segment. Either switch works independently.
 To exercise both, run Hill Climbing on a large grid.
 
 ```rc
@@ -38,7 +92,10 @@ Check the loop batches and AVL descents in the two statistics lines.
 Small inputs may finish before a site becomes hot. There is no
 additional arena switch.
 
-The first publication reserves a fixed amount of virtual address space.
+One scheduler reserves the segment on first publication. In multicore
+mode the compilers attach it before the scheduler processes fork with
+`RFMEM`. Each participating compiler holds a reference until join, even
+if the first flush fails. Failure to attach leaves that compiler off.
 The loop compiler admits blocks by emitted size rounded up to 64 bytes.
 Each of eight unpublished AVL lookups has 128 bytes held for it on ARM64
 or 1 KiB on AMD64. This leaves 95 KiB and 376 KiB respectively available
@@ -190,7 +247,7 @@ tagged loop can commit a prefix before a tuple or list allocation while
 its register layout still matches the VM. This saves the resume PC and
 live terms before the executor runs the instruction and handles any GC. No raw binary
 pointer crosses a yield. Tracing, forced collection, explicit heap or work
-limits and multiple schedulers bypass this compiler.
+limits bypass this compiler. See the [multicore subset](#multicore-on-9front).
 
 [Implementation and measurements](../../milestones/35-arm64-loop-jit.md)
 
@@ -468,15 +525,16 @@ The target needs a verified argument entry and a straight-line return
 using small integer literals, moves, checked addition, subtraction
 or multiplication, or simply returning an input. Registers must fit the
 bounded allocator. The caller must have room for the ordinary frame.
-Allocating, branching or effectful helpers continue through dispatch.
+A supported final `hashmap.put` or `hashmap.remove` can also use a guarded
+update loop. A failed preparation returns to the interpreter at a committed
+header. Other allocating, branching or effectful helpers use dispatch.
 For `apply` the loop charges the call, full unpack sequence, body and
 return within the existing quantum. A tagged loop calling an eligible
 leaf directly through `callregs` uses the same compiler. The verifier
 already resolved the target and the call skips the unpack sequence,
 so that path has no closure check or unpack charge. Setting
 `nervous_callbackjit=0` turns off both kinds of leaf inlining. The normal
-JIT exclusions for tracing, stress, explicit limits and multiple
-schedulers apply.
+JIT exclusions for tracing, stress and explicit limits apply.
 
 On AMD64 the compiler emits the callback body inside the caller's
 loop using the existing operations, including the private slots for
@@ -519,16 +577,16 @@ heap limits still select ordinary dispatch. See [M36](../../milestones/36-native
 The regular build and install produce the standard interpreter. On ARM64 and AMD64 the separate `nervous-jit` executable requires all of the following before it publishes an AVL walk:
 
 - The environment value `nervous_avljit=1`.
-- One Nervous scheduler.
-- A hot verified bytecode shape matching the two-child lookup recurrence. No function name selects it.
+- One scheduler, or the [multicore opt-in](#multicore-on-9front) on 9front ARM64 or AMD64.
+- A verified bytecode shape matching the two-child lookup recurrence. On one scheduler the site must also get hot. No function name selects it.
 
-Other architectures build an interpreter-only `nervous-jit`. On either supported architecture, zero AVL sites and zero descents mean the AVL walk stayed interpreted. Tracing, forced GC and finite work limits bypass the native walk. Boxed keys, tuple mismatches, hits, misses and short remaining budgets return control to the interpreter. Ordinary GC and scheduler yields see the committed VM registers and the original reduction charge.
+Other architectures build an interpreter-only `nervous-jit`. On either supported architecture, zero descents mean no tree edge was traversed natively. Tracing, forced GC and finite work limits bypass the native walk. Boxed keys, tuple mismatches, hits, misses and short remaining budgets return control to the interpreter. Ordinary GC and scheduler yields see the committed VM registers and the original reduction charge.
 
 This experimental target neither builds nor installs a kernel. The optional prelinked build remains available separately via `mk native`.
 
 ## Verification
 
-`mk jit-check` compares the stock interpreter and both settings of the optional executable using identical saved bytecode. It checks integer-key hits and misses, boxed keys, forced collections, reduction counts, single-scheduler peer progress during a deep traversal, and fallback with two schedulers. On both backends it requires positive native activity for eligible enabled runs and zero for the controls. The shared AVL leaf in `lib/avljit.c` specializes tuple field offsets after validating the instruction sequence. The original ARM64 sketch is in `walk.s`.
+`mk jit-check` compares the stock interpreter and both settings of the optional executable using identical saved bytecode. It checks integer-key hits and misses, boxed keys, forced collections, reduction counts, single-scheduler peer progress during a deep traversal, and fallback with two schedulers. The [multicore checks](../../tests/jit/multicore.rc) exercise two and four schedulers plus forced migration between slices. On both backends it requires positive native activity for eligible enabled runs and zero for the controls. The shared AVL leaf in `lib/avljit.c` specializes tuple field offsets after validating the instruction sequence. The original ARM64 sketch is in `walk.s`.
 
 On both architectures the [arena test](../../tests/jit/arena.c) redirects the
 segment calls in its own backend object. It checks failed attachment,

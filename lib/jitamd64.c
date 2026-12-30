@@ -240,7 +240,7 @@ encode(Code *c, JitOp *v, JitOp *limit)
 	return 1;
 }
 
-/* Loop and AVL sites share one single-scheduler lifetime. Keep one
+/* Loop and AVL sites share one append-only arena. Keep one
  * leading page mapped for older kernels which round a flush down by
  * an extra page. Pack variable-length code without moving live sites. */
 enum {
@@ -250,6 +250,38 @@ enum {
 };
 static uchar *arena;
 static ulong top, live, navl;
+
+/* With several schedulers the arena must exist before rfork(RFMEM).
+ * The shared compiler serializes subsequent appends. Single-scheduler
+ * compilation can still attach lazily on the first eligible block. */
+static int
+ensurearena(void)
+{
+	void *p;
+
+	if(arena == nil){
+		p = segattach(SG_CEXEC, "memory", nil, Page+Codebytes);
+		if(p == (void*)-1)
+			return 0;
+		arena = p;
+	}
+	return 1;
+}
+
+/* Each compiler holds its own reference through scheduler join, even
+ * if its first publication fails and there are no live blocks yet. */
+void*
+nvjitpin(void)
+{
+#ifdef PLAN9PORT
+	return nil;
+#else
+	if(!ensurearena())
+		return nil;
+	live++;
+	return arena;
+#endif
+}
 
 /* Hold space for each unpublished AVL lookup. A successful publication
  * consumes its actual span and releases any unused allowance to loops. */
@@ -274,7 +306,7 @@ build(Code *c, JitOp *ops, int n, int kind)
 {
 	int i, end;
 	u32int delta;
-	uchar *base, *text;
+	uchar *text;
 	ulong span, offset;
 
 	for(i = BX; i <= R15; i++)
@@ -303,12 +335,8 @@ build(Code *c, JitOp *ops, int n, int kind)
 			return nil;
 	}else if(kind != JitLoop || span > nvjitroom())
 		return nil;
-	if(arena == nil){
-		base = segattach(SG_CEXEC, "memory", nil, Page+Codebytes);
-		if(base == (void*)-1)
-			return nil;
-		arena = base;
-	}
+	if(!ensurearena())
+		return nil;
 	text = arena+Page+top;
 	memmove(text, c->buf, c->n);
 	/* Start on a page boundary even when the block straddles pages. */

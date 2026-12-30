@@ -107,7 +107,107 @@ static uvlong completed, suspended, nested;
 static uvlong updates, batches, reductions, pauses, resumes, builtwords;
 static int grids, spills, reloads, callbacks, callbacksites;
 
-/* These default-on controls apply only inside the opt-in single-scheduler JIT. */
+/* A scheduler samples a hot callback privately. One compiler publishes
+ * a fully initialized, flushed site. No scheduler waits for it. */
+typedef struct Warm Warm;
+typedef struct Batch Batch;
+struct Warm {
+	int hits, callback;
+};
+struct Batch {
+	uvlong count, work, words, updates, pauses, resumes;
+	uvlong returned, handoffs, rematches, migrations, shifted;
+	Warm *warm;
+	uchar pad[64];
+};
+static Batch solo, *workers;
+static int nworker;
+static void *arenaref;
+static Along compiling;
+static int variants;
+typedef struct Shared Shared;
+struct Shared {
+	Along state;
+	LoopSite *other; /* read only after acquiring Dual */
+};
+static Shared *shared;
+enum { Cold, Ready, Rejected, Dual, Sealed };
+
+static int
+sharedstart(NvModule *m, int n)
+{
+	int i;
+
+	arenaref = nvjitshare(n);
+	if(!arenaref)
+		return 0;
+	workers = mallocz(n*sizeof *workers, 1);
+	shared = mallocz(m->nfunc*sizeof *shared, 1);
+	if(workers && shared){
+		for(i = 0; i < n; i++){
+			workers[i].warm = mallocz(m->nfunc*sizeof(Warm), 1);
+			if(!workers[i].warm)
+				break;
+		}
+		if(i == n){
+			nworker = n;
+			return 1;
+		}
+		while(i)
+			free(workers[--i].warm);
+	}
+	free(workers);
+	workers = nil;
+	free(shared);
+	shared = nil;
+	nvjitfree(arenaref);
+	arenaref = nil;
+	return 0;
+}
+
+/* No reader remains. Include single-scheduler batches in the same
+ * aggregate diagnostics as the other single-scheduler compilers. */
+static void
+finishbatches(int stats)
+{
+	int i;
+	Batch *b;
+
+	for(i = 0; i < (workers ? nworker : 1); i++){
+		b = workers ? workers+i : &solo;
+		if(workers && stats)
+			fprint(2, "stats: JIT worker %d %llud batches, %llud reductions, %llud migrations, %llud migrated resumes\n",
+				i, b->count, b->work, b->migrations, b->shifted);
+		batches += b->count;
+		reductions += b->work;
+		builtwords += b->words;
+		updates += b->updates;
+		pauses += b->pauses;
+		resumes += b->resumes;
+		returned += b->returned;
+		handoffs += b->handoffs;
+		rematches += b->rematches;
+		free(b->warm);
+	}
+	memset(&solo, 0, sizeof solo);
+	free(workers);
+	workers = nil;
+	if(shared){
+		for(i = 0; i < module->nfunc; i++)
+			if(shared[i].other){
+				nvjitfree(shared[i].other->text);
+				free(shared[i].other);
+			}
+		free(shared);
+		shared = nil;
+	}
+	variants = 0;
+	nworker = 0;
+	nvjitfree(arenaref);
+	arenaref = nil;
+}
+
+/* These controls apply only inside the opt-in JIT. */
 static int
 enabled(char *name)
 {
@@ -156,8 +256,6 @@ nvloopstart(NvModule *m, int schedulers)
 	char *flag;
 	int i;
 
-	if(schedulers != 1)
-		return;
 	flag = getenv("nervous_loopjit");
 	if(flag != nil && strcmp(flag, "1") == 0){
 		/* Keep probe state with the sites, outside the immutable module. */
@@ -167,6 +265,24 @@ nvloopstart(NvModule *m, int schedulers)
 			/* A recursive walk branches inside one block and uses
 			 * the actor stack. Only cross-block calls need Jcallleaf. */
 			callbacks = enabled("nervous_callbackjit");
+			if(schedulers != 1){
+				if(!sharedstart(m, schedulers)){
+					free(sites);
+					sites = nil;
+					module = nil;
+					callbacks = 0;
+				}else{
+					variants = callbacks && enabled("nervous_callbackvariants");
+					/* Only recur probes. Entry caches, call chains, pair
+					 * promotion and post-call compilation remain private
+					 * to the single-scheduler mode. */
+					nvjitprobes.flags = (uchar*)(sites+m->nfunc);
+					memset(nvjitprobes.flags, JitTryLoop, m->nfunc);
+					nvjitprobes.image = m;
+				}
+				free(flag);
+				return;
+			}
 			selfcalls = enabled("nervous_direct");
 			direct = selfcalls && nvjitcanlink();
 			rebuild = direct && enabled("nervous_rebuild");
@@ -201,6 +317,7 @@ nvloopstop(int stats)
 {
 	int i;
 
+	finishbatches(stats);
 	nvjitprobes.image = nil;
 	nvjitprobes.flags = nil;
 	freepairs(stats);
@@ -1598,21 +1715,33 @@ arithmetic(Compiler *c, Path *p, int op, int a, int b, int d)
 	return 1;
 }
 
+/* Keep only the register and function number. A later call can have
+ * a different environment, even when the function is the same. */
+static int
+callbackkey(NvTerm *r, int i)
+{
+	vlong id;
+
+	if(nvtermkind(r[i]) != Vfun)
+		return 0;
+	id = nvtermint(NvBoxptr(r[i])[1]);
+	if(id>>16 != module->generation || (id&65535) >= module->nfunc)
+		return 0;
+	return (i<<16) | (id&65535);
+}
+
 /* Sample the same loop-carried function twice at warmup. Dynamic guards
  * below are still required on every visit. Different actors can share
  * the same loop and a single actor can change callbacks mid-loop. */
 static int
 candidate(NvTerm *r, int keep)
 {
-	int i;
-	vlong id;
+	int i, key;
 
 	for(i = 1; i <= keep && i < Regs; i++){
-		if(nvtermkind(r[i]) != Vfun)
-			continue;
-		id = nvtermint(NvBoxptr(r[i])[1]);
-		if(id>>16 == module->generation && (id&65535) < module->nfunc)
-			return (i<<16) | (id&65535);
+		key = callbackkey(r, i);
+		if(key)
+			return key;
 	}
 	return 0;
 }
@@ -2366,6 +2495,8 @@ compile(LoopSite *site, NvFunc *f, CallSite *chain)
 		if(site->text != nil){
 			published++;
 			callbacksites += c->hasapply;
+			if(!c->hasapply)
+				site->callback = 0;
 			if(c->prefixes)
 				site->unpack = -1;
 			grids += c->grids;
@@ -3303,7 +3434,7 @@ selectloop(NvExec *e, int fn)
  * No collector or yield can run here. A guard, space miss or short grant
  * resumes bytecode at the last committed header, with all roots live. */
 static uvlong
-runupdates(LoopSite *site, NvExec *e, NvTerm *r, NvTerm *snap, uvlong budget)
+runupdates(LoopSite *site, NvExec *e, NvTerm *r, NvTerm *snap, uvlong budget, Batch *counts)
 {
 	uvlong start, left, after, work;
 	NvTerm *next;
@@ -3322,21 +3453,21 @@ runupdates(LoopSite *site, NvExec *e, NvTerm *r, NvTerm *snap, uvlong budget)
 		for(i = 1; i <= site->keep; i++)
 			snap[i] = next[i];
 		left = after;
-		updates++;
+		counts->updates++;
 	}
 	if(left == start)
 		return 0;
 	memmove(r+1, snap+1, site->keep*sizeof *r);
 	work = e->work.count + start-left;
 	e->work.count = work%NvWorkunit;
-	batches++;
-	reductions += work/NvWorkunit;
+	counts->count++;
+	counts->work += work/NvWorkunit;
 	return work/NvWorkunit;
 }
 
 static uvlong
 execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
-	uvlong budget, int *resume, int canreturn)
+	uvlong budget, int *resume, int canreturn, Batch *counts)
 {
 	NvTerm snapshot[Snapwords];
 	NvChunk *chunk;
@@ -3355,7 +3486,7 @@ execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 			return 0;
 	memmove(snapshot+1, r+1, site->keep*sizeof *r);
 	if(site->update)
-		return runupdates(site, e, r, snapshot, budget);
+		return runupdates(site, e, r, snapshot, budget, counts);
 	snapshot[Regs] = 0;
 	if(site->suspendpc)
 		snapshot[Attempts] = 0;
@@ -3419,7 +3550,7 @@ execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 		chunk->top += used;
 		e->heap.words += used;
 		e->heap.exhausted = 0;
-		builtwords += used;
+		counts->words += used;
 	}
 	/* Zero denotes a header, one a return. Prefix PCs are stored
 	 * plus one and always follow a nonempty sequence. */
@@ -3428,13 +3559,13 @@ execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 	else if(snapshot[Regs] == 1){
 		*resume = -1;
 		r[1] = snapshot[1];
-		returned++;
+		counts->returned++;
 	}else if(snapshot[Regs]){
 		*resume = snapshot[Regs]-1;
 		if(snapshot[Regs+1] & 1){
-			handoffs++;
+			counts->handoffs++;
 			if(snapshot[Regs+1] & 2)
-				rematches++;
+				counts->rematches++;
 		}else
 			for(i = 1; i < Regs; i++)
 				if(snapshot[Regs+1] & (1<<i))
@@ -3449,10 +3580,10 @@ execute(LoopSite *site, NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r,
 	if(shortgrant && e->sched != nil){
 		if(!park)
 			e->loopresume = (in-f->insn)+1;
-		pauses++;
+		counts->pauses++;
 	}
-	batches++;
-	reductions += cost;
+	counts->count++;
+	counts->work += cost;
 	return cost;
 }
 
@@ -3517,12 +3648,127 @@ runself(LoopSite *site, NvExec *e, NvFunc *f, NvTerm *r, uvlong budget)
 	return cost;
 }
 
+static void
+compileloop(LoopSite *site, NvFunc *f, NvInsn *in, NvTerm *r)
+{
+	int i;
+
+	if(!trycompile())
+		return;
+	site->pc = in->a;
+	site->keep = in->b;
+	for(i = 1; i <= site->keep; i++)
+		if((r[i]&NvTagmask) != NvTagint && !(i == 1 && nvtermkind(r[i]) == Vbin))
+			site->tagged = 1;
+	for(i = site->pc; i < f->ninsn; i++)
+		if(f->insn[i].op == Otestlist || f->insn[i].op == Otestarity ||
+		   f->insn[i].op == Ocons || f->insn[i].op == Olistnil || f->insn[i].op == Otuple ||
+		   (f->insn[i].op == Obinbyteat && f->insn[i].b != 1))
+			site->tagged = 1;
+	compile(site, f, nil);
+}
+
+/* A warm site never changes. On a repeated miss, publish at most one
+ * separate block with its own guards, frame requirement and update exit.
+ * Only the winning compiler spends an arena attempt. Failed compilation
+ * seals this slot, leaving the first block usable. No waiter spins. */
+static LoopSite*
+secondloop(Shared *s, Warm *w, NvFunc *f, NvInsn *in, NvTerm *r, int key)
+{
+	LoopSite *alt;
+	int state;
+
+	if(w->callback != key){
+		w->callback = key;
+		w->hits = 1;
+		return nil;
+	}
+	if(w->hits < Hot-1){
+		w->hits++;
+		return nil;
+	}
+	if(!acasl(&compiling, 0, 1))
+		return nil;
+	state = agetl(&s->state);
+	if(state == Ready){
+		state = Sealed;
+		alt = mallocz(sizeof *alt, 1);
+		if(alt){
+			alt->callback = key;
+			compileloop(alt, f, in, r);
+			if(alt->text && alt->callback){
+				s->other = alt;
+				state = Dual;
+			}else{
+				if(alt->text)
+					nvjitfree(alt->text);
+				free(alt);
+			}
+		}
+		aswapl(&s->state, state);
+	}
+	aswapl(&compiling, 0);
+	if(state == Dual && s->other->callback == key)
+		return s->other;
+	return nil;
+}
+
+/* Read only the publication word until the compiler has flushed and
+ * published the corresponding code. Warmup samples are scheduler-local.
+ * Every selected block still guards the full closure at the apply. */
+static LoopSite*
+sharedloop(int fn, Batch *b, NvFunc *f, NvInsn *in, NvTerm *r)
+{
+	Shared *s;
+	LoopSite *site;
+	Warm *w;
+	int state, key;
+
+	s = shared+fn;
+	site = sites+fn;
+	w = b->warm+fn;
+	state = agetl(&s->state);
+	if(state == Cold){
+		if(w->hits < Hot-1){
+			if(++w->hits == Hot-1 && callbacks)
+				w->callback = candidate(r, in->b);
+			return nil;
+		}
+		if(!acasl(&compiling, 0, 1))
+			return nil;
+		state = agetl(&s->state);
+		if(state == Cold){
+			if(w->callback && w->callback == candidate(r, in->b))
+				site->callback = w->callback;
+			compileloop(site, f, in, r);
+			state = site->text ? Ready : Rejected;
+			aswapl(&s->state, state);
+		}
+		aswapl(&compiling, 0);
+	}
+	if(state == Rejected)
+		return nil;
+	if(!variants || !site->callback)
+		return site;
+	if(in->a != site->pc || in->b != site->keep)
+		return nil;
+	key = callbackkey(r, site->callback>>16);
+	if(key == site->callback)
+		return site;
+	if(!key || state == Sealed)
+		return nil;
+	if(state == Dual)
+		return s->other->callback == key ? s->other : nil;
+	return secondloop(s, w, f, in, r, key);
+}
+
 uvlong
 nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resume, int entering)
 {
 	LoopSite *site;
 	uvlong cost;
-	int i, retry;
+	int id, retry;
+	Batch *counts;
 
 	retry = e->loopresume;
 	e->loopresume = 0;
@@ -3530,7 +3776,17 @@ nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resum
 	if(!eligible(e, budget))
 		return 0;
 	site = &sites[f-module->func];
-	if(site->text == nil){
+	counts = &solo;
+	id = 0;
+	if(workers){
+		id = nvjitworker(e);
+		if(id < 0 || id >= nworker)
+			return 0;
+		counts = workers+id;
+		site = sharedloop(f-module->func, counts, f, in, r);
+		if(!site)
+			return 0;
+	}else if(site->text == nil){
 		if(site->hits >= Hot)
 			return 0;
 		if(++site->hits < Hot){
@@ -3540,19 +3796,7 @@ nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resum
 		}
 		if(site->callback && site->callback != candidate(r, in->b))
 			site->callback = 0;
-		if(!trycompile())
-			goto rejected;
-		site->pc = in->a;
-		site->keep = in->b;
-		for(i = 1; i <= site->keep; i++)
-			if((r[i]&NvTagmask) != NvTagint && !(i == 1 && nvtermkind(r[i]) == Vbin))
-				site->tagged = 1;
-		for(i = site->pc; i < f->ninsn; i++)
-			if(f->insn[i].op == Otestlist || f->insn[i].op == Otestarity ||
-			   f->insn[i].op == Ocons || f->insn[i].op == Olistnil || f->insn[i].op == Otuple ||
-			   (f->insn[i].op == Obinbyteat && f->insn[i].b != 1))
-				site->tagged = 1;
-		compile(site, f, nil);
+		compileloop(site, f, in, r);
 		if(site->text == nil)
 			goto rejected;
 	}
@@ -3561,9 +3805,17 @@ nvlooprun(NvExec *e, NvFunc *f, NvInsn *in, NvTerm *r, uvlong budget, int *resum
 			return 0;
 		return runself(site, e, f, r, budget);
 	}
-	cost = execute(site, e, f, in, r, budget, resume, e->nframe > 1);
+	cost = execute(site, e, f, in, r, budget, resume, e->nframe > 1, counts);
+	if(workers && cost){
+		if(e->loopowner && e->loopowner != id+1){
+			counts->migrations++;
+			if(retry)
+				counts->shifted++;
+		}
+		e->loopowner = id+1;
+	}
 	if(retry && cost)
-		resumes++;
+		counts->resumes++;
 	if(entering == 1 && cost)
 		entries++;
 	if(entering == 2 && cost)
@@ -3586,7 +3838,7 @@ nvloopentry(NvExec *e, NvFunc *f, int arity)
 	NvInsn *in;
 	int pc, self;
 
-	if(sites == nil || module != e->module || arity < 1 || arity >= Regs)
+	if(workers || sites == nil || module != e->module || arity < 1 || arity >= Regs)
 		return nil;
 	site = &sites[f-module->func];
 	if(site->entry == 0){
@@ -3628,7 +3880,7 @@ nvlooptail(NvExec *e, NvFunc *f, NvTerm arg, uvlong budget)
 	NvInsn *v;
 	int n, i;
 
-	if(!eligible(e, budget))
+	if(workers || !eligible(e, budget))
 		return nil;
 	site = &sites[f-module->func];
 	if(site->text == nil || site->unpack < 0)
@@ -3702,7 +3954,7 @@ nvloopafter(NvExec *e, NvFunc *f, NvTerm *r, int pc, int dst, uvlong budget, int
 		if(r[i] == NvNil)
 			return 0;
 	in = f->insn+site->entry-1;
-	cost = execute(site, e, f, in, r, budget, resume, 0);
+	cost = execute(site, e, f, in, r, budget, resume, 0, &solo);
 	if(cost == 0)
 		return 0;
 	continued++;
@@ -3715,7 +3967,7 @@ nvloopafter(NvExec *e, NvFunc *f, NvTerm *r, int pc, int dst, uvlong budget, int
 	 * even when the parent itself has a compiled return. */
 	site = &sites[f-module->func];
 	if(cost < budget && site->text && !site->selfpc && !nvloopready(e, f, in))
-		cost += execute(site, e, f, in, r, budget-cost, resume, 0);
+		cost += execute(site, e, f, in, r, budget-cost, resume, 0, &solo);
 	return cost;
 }
 

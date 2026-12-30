@@ -1,0 +1,52 @@
+#!/bin/rc
+# Run from private build root after guard-check. Second argument names output.
+rfork e
+if(! ~ $#* 2 || ! ~ $1 smoke full)exit usage
+w=`{pwd}
+d=$w/$2
+mkdir $d && mkdir $d/logs || exit directory
+echo $sysname $objtype >$d/host
+wc -l /dev/sysstat >>$d/host
+cp bin/many.nvb $d && cd bin || exit bin
+for(f in /env/nervous_*)rm -f $f
+nervous_gcstress=0
+nervous_gcoffload=0
+windowus=0
+orders=(124 241 412 421 214 142)
+waves=16
+if(~ $1 smoke){
+	orders=(124)
+	waves=4
+}
+r=0
+for(order in $orders){
+	r=`{echo $r|awk '{print $1+1}'}
+	ps=`{echo $order|awk '{for(i=1;i<=3;i++)print substr($1,i,1)}'}
+	if(! ~ $#ps 3)exit order
+	modes=(0 1)
+	if(~ $r 2 4 6)modes=(1 0)
+	for(p in $ps)for(jit in $modes){
+		nervous_loopjit=$jit
+		nervous_avljit=$jit
+		nervous_multijit=$jit
+		levels=(0)
+		if(! ~ $p 1){
+			levels=(0 1)
+			if(~ $r 2 4 6)levels=(1 0)
+		}
+		for(detail in $levels)for(job in folds builds services){
+			tag=$r^-$p^-$jit^-$detail^-$job
+			echo $tag >$w/active
+			./qlguard many.nvb $job $p $waves 3000 $w/current normal >$d/logs/$tag >[2=1] || {
+				echo failed $tag >[1=2]
+				exit watched
+			}
+			if(~ $detail 1)mv samples $d/logs/$tag^.bin || exit samples
+			echo $tag >>$d/watch.log
+			cat $w/current/progress >>$d/watch.log && rm $w/current/progress || exit progress
+		}
+	}
+	echo done $r $order
+}
+rm $w/active || exit cleanup
+echo complete $sysname $2

@@ -1,0 +1,48 @@
+#!/bin/rc
+# 0 = matched control, 1 = user records, 2 = user plus kernel events.
+rfork e
+if(! ~ $objtype arm64)exit architecture
+if(! ~ $#* 1 || ! ~ $1 smoke full)exit 'usage: rc bench/runs/m47-cpu/capture.rc smoke|full'
+mode=$1
+d=bench/runs/m47-cpu
+q=bench/runs/m47-qlock
+w=/tmp/nervous/residency-$pid
+if(! test -d /tmp/nervous)mkdir /tmp/nervous || exit base
+mkdir $w || exit directory
+echo results $w
+mkdir $w/tree $w/bin $w/current $w/logs $w/checks || exit mkdir
+for(f in /env/nervous_*)rm -f $f
+tar cf $w/src.tar include lib cmd mkfile tools/jit bench/runs/^(m47-multicore m47-spin) $d $q || exit archive
+cd $w/tree && tar xf ../src.tar || exit tree
+@{mk clean && mk nervous && rc $d/build.rc $w/bin} >../build.log >[2=1] || exit build
+cd $w/bin || exit bin
+nervous_loopjit=1
+nervous_avljit=1
+nervous_multijit=1
+nervous_gcstress=0
+nervous_gcoffload=0
+windowus=0
+detail=0
+rc $w/tree/$q/guard-check.rc $w/checks || exit check
+orders=(012 210 120 021 201 102 102 201 021 120 210 012)
+if(~ $mode smoke)orders=(012)
+r=0
+for(block in $orders){
+	r=`{echo $r | awk '{print $1+1}'}
+	order=`{echo $block | awk '{for(i=1;i<=3;i++)print substr($1,i,1)}'}
+	if(! ~ $#order 3)exit order
+	for(job in folds services)for(detail in $order){
+		tag=$r^-$job^-$detail
+		echo $tag >$w/active
+		./qlguard many.nvb $job 4 100 3000 $w/current normal >$w/logs/$tag >[2=1] || {
+			echo failed $tag in $w >[1=2]
+			exit watched
+		}
+		if(! ~ $detail 0)mv samples $w/logs/$tag^.bin || exit samples
+		echo $tag >>$w/watch.log
+		cat $w/current/progress >>$w/watch.log && rm $w/current/progress || exit progress
+	}
+	echo done $r $block
+}
+cd $w && rm current active && rm -r tree bin && rm src.tar || exit cleanup
+echo complete $w

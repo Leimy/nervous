@@ -1,5 +1,9 @@
 # Tests
 
+[M47](../milestones/47-multicore-jit.md) runs under `mk jit-check` on 9front ARM64 and AMD64. [Arena tests](jit/arena.c) check two independent pins across first-flush failure and release. The [multicore driver](jit/multicore.rc) checks shared loops, allocating callbacks, AVL, peer progress, offloaded collection and fallback. A separate grant oracle moves paused actors across two scheduler contexts and compares each live frame with the interpreter. Read the [kernel prerequisite](../tools/jit/README.md) first.
+
+[M47 progress watchdog](../bench/runs/m47-qlock/README.md#optional-progress-watchdog) checks for a stalled four-scheduler run on ARM64 9front. Run `rc bench/runs/m47-qlock/capture.rc check` to verify lock ownership and stack capture against a forced stall and a slow, progressing workload.
+
 The [M46 test](io/resident-jobs.rc) runs one writer through two connections from source and saved bytecode. The [LAN version](io/hybrid-peer/resident.rc) cuts the real TCP connection with one active callback and three waiting jobs. It checks the offline journal on zombie before a second client can connect. [Run with `-resident`](../milestones/46-resident-jobs.md#reproduce) for just this trial. The default run and `-jobs` include it.
 
 The [paired build check](../bench/runs/m46-jobs/paired.md) runs manually outside this suite. It builds the suite itself on two independent workers.

@@ -1,0 +1,3 @@
+variants	pairs	with_competitor	peer_finishes_ms	peer_max_finish_ms	probe_n	probe_p99_us	probe_max_us	probe_ms	busy_n	busy_p99_us	busy_max_us	busy_ms	median_p99_us
+1	32	2	60.29855	141.0902	316732	0.36202	606.5645	0	1806	40.99164	606.5645	0	0.27263
+2	32	1	63.20109	71.44003	316688	0.30541	48.9278	0	573	11.62783	48.9278	0	0.27189

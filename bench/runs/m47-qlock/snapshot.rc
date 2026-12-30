@@ -1,0 +1,25 @@
+#!/bin/rc
+# Only inspect registered members of the workload's private note group.
+rfork e
+d=$1
+pass=$2
+root=$3
+shift 3
+mkdir $d/$pass || exit directory
+out=$d/$pass
+if(! ~ $root `{cat /proc/$root/noteid})exit root
+ok=yes
+acid $root qlguard <capture.acid >$out/locks >[2=1] || ok=no
+for(p in $*){
+	if(~ $p 0 || ! ~ $root `{cat /proc/$p/noteid}){
+		echo 'unavailable scheduler' $p >>$out/missing
+		ok=no
+	}
+	if not {
+		cat /proc/$p/status >$out/status.$p || ok=no
+		echo 'stk()' | acid $p qlguard >$out/stack.$p >[2=1] || ok=no
+		grep -s 'schedproc\(|nvmachinerun\(' $out/stack.$p || ok=no
+	}
+}
+if(! ~ $ok yes)exit partial
+echo complete >$out/done

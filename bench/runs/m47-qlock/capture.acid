@@ -1,0 +1,32 @@
+defn showlane(x)
+{
+	local r;
+	r = rec+128*x;
+	print("lane ", x\D, " pid ", *(r+4)\D, " action ", *(r+8)\D, " held ", *(r+12)\X, " tag ", *(r+16)\Y, " claims ", *(r+24)\Y, "\n");
+}
+defn showlock(x)
+{
+	local q,h,i;
+	q = *(object+8*x)\Y;
+	print("lock ", x\D, " owner ", *(holds+128*x)\D, " at ", q\Y);
+	if q != 0 then {
+		h = *(q+16)\Y;
+		print(" locked ", *(q+8)\D, " tail ", *(q+24)\Y, " queue");
+		i=0;
+		while h!=0 && i<4 do {
+			print(" ",h\Y);
+			h=*(h+8)\Y;
+			i=i+1;
+		}
+	}
+	print("\n");
+}
+showlane(0)
+showlane(1)
+showlane(2)
+showlane(3)
+showlock(0)
+showlock(1)
+showlock(2)
+showlock(3)
+showlock(4)

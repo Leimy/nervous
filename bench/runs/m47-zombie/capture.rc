@@ -1,0 +1,41 @@
+#!/bin/rc
+# From the Nervous root on limb. See README.md for package.py.
+rfork e
+if(~ $#* 3 && ~ $1 peer && ~ $sysname zombie){
+	w=/tmp/nervous/m47pair-$2
+	mode=$3
+	src=/mnt/term^$w
+	mkdir $w && mkdir $w/src && cd $w || exit peer
+	cp $src/src/code.tar src && cp $src/harness.tar.gz . || exit inputs
+}
+if not {
+	if(! ~ $#* 3 || ! ~ $1 smoke full || ! ~ $sysname limb)
+		exit 'usage: rc bench/runs/m47-zombie/capture.rc smoke|full peer-address harness.tar.gz'
+	mode=$1
+	w=/tmp/nervous/m47pair-$pid
+	src=$w
+	if(! test -d /tmp/nervous)mkdir /tmp/nervous || exit base
+	mkdir $w && mkdir $w/src $w/result || exit mkdir
+	echo results $w
+	cp $3 $w/harness.tar.gz && cp bench/runs/m47-zombie/capture.rc $w || exit copy
+	tar cf $w/src/code.tar include lib cmd mkfile tools/jit bench/runs/^(m47-multicore m47-spin m47-qlock m47-cpu) || exit archive
+	cd /tmp || exit tmp
+	alarm 900 rcpu -h $2 -c /bin/rc /mnt/term^$w/capture.rc peer $pid $mode >$w/peer.log >[2=1] || {cat $w/peer.log; exit remote}
+	cat $w/peer.log || exit log
+	cd $w || exit dir
+}
+if(! ~ $mode smoke full)exit mode
+gunzip <harness.tar.gz | tar x || exit unpack
+rc build.rc >build.log >[2=1] || {tail -10 build.log; exit build}
+rc run.rc $mode full >full.log >[2=1] || {tail -5 full.log; exit failed}
+grep '^ok -|^slow run |^built ' build.log >full/checks || exit checks
+cp full.log full/orders || exit orders
+tar cf result.tar full && gzip -1 <result.tar >results.tgz || exit pack
+cp results.tgz $src/result/$sysname.tgz && cmp results.tgz $src/result/$sysname.tgz || exit return
+echo complete $sysname $w
+if(~ $sysname zombie){
+	cd /tmp && rm -r $w || exit cleanup
+}
+if not {
+	rm -r tree bin checks current src full && rm result.tar results.tgz || exit cleanup
+}

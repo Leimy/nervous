@@ -4,6 +4,8 @@ The checkout on limb (9front/arm64) is `/usr/dave/work/nervous`. M35 covers the 
 
 ## Last acceptance
 
+- **M47 shared JIT on 9front ARM64 and AMD64.** [Opt in](tools/jit/README.md#multicore-on-9front) with separate switches for shared code, loops and AVL. Zombie passed 598 regular and 239 JIT checks. Limb passed 255 JIT checks. [Two guarded callbacks](bench/runs/m47-callbacks/amd64/README.md) remove the warmup-order penalty in mixed folds. [Paired watchdog runs](bench/runs/m47-zombie/shared/README.md) compare one, two and four schedulers.
+
 - **Unordered hash maps.** Import [hashmap](docs/collections.md#unordered-hash-maps) with `-L lib` for persistent unordered dictionaries. Ordered `maps` is unchanged. Rebuild before running saved programs using the [new instructions](docs/bytecode.md#hash-map-instructions). The full suites passed 597 checks on each host. `mk jit-check` passed 175 on limb and 159 on zombie in the isolated hashmap build. [Focused checks](tests/process/hashmap.rc)
 
 - **M46 resident jobs.** [Run the example](docs/jobs.md#keeping-a-writer-online) or [repeat the LAN trial](milestones/46-resident-jobs.md#reproduce). With limb disconnected, zombie finished four jobs on the original writer. A fresh client verified all four results with no new journal records. The service currently accepts one authenticated peer at a time.

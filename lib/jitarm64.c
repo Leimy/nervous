@@ -52,9 +52,8 @@ nvjitcanlink(void)
 	return 1;
 }
 
-/* The loop and AVL backends are single-scheduler only. Both can
- * publish during a run and release their references at shutdown.
- * Keep absolute call targets stable until the last release. */
+/* Keep addresses stable until all schedulers join. The shared compiler
+ * serializes appends. Published blocks are never overwritten. */
 enum {
 	Codealign = 64,
 	Codebytes = 96*1024,
@@ -62,6 +61,28 @@ enum {
 };
 static uchar *arena;
 static ulong top, live, navl;
+
+/* RFMEM shares a memory segment present at rfork. Attaching it later
+ * would leave sibling schedulers without the mapping. Hold a reference
+ * even if the first compilation or segflush fails. */
+void*
+nvjitpin(void)
+{
+#ifdef PLAN9PORT
+	return nil;
+#else
+	void *p;
+
+	if(arena == nil){
+		p = segattach(SG_CEXEC, "memory", nil, Codebytes);
+		if(p == (void*)-1)
+			return nil;
+		arena = p;
+	}
+	live++;
+	return arena;
+#endif
+}
 
 /* Hold space for each unpublished AVL lookup. A successful publication
  * consumes its actual span and releases any unused allowance to loops. */

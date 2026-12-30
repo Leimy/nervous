@@ -1,0 +1,35 @@
+#!/bin/rc
+# Run the ownership-audited workloads from capture.rc. On failure leave
+# the active run, source and exact linked executable for inspection.
+rfork e
+w=$1
+ms=$2
+count=(80 56 35)
+if(~ $3 smoke)count=(1 1 1)
+mkdir $w/current || exit directory
+fn series {
+	tag=$1
+	job=$2
+	answer=$3
+	mkdir $w/logs/$tag || exit mkdir
+	for(i in `{seq 1 $4}){
+		echo $tag $i >$w/active
+		log=$w/logs/$tag/$i
+		./qlguard many.nvb $job 4 100 $ms $w/current normal >$log >[2=1] || {
+			echo failed $tag $i 'see' $log $w/current >[1=2]
+			exit watched
+		}
+		awk '/^4 / {if($3!=n || $5!=answer)exit 1; n++}
+		     /^audit / {owners++; waits+=$5; posts+=$6}
+		     /^stats: JIT worker / {workers++; native+=$7}
+		     /^totals / {done++}
+		     END{if(n!=100 || done!=1 || owners!=4 || waits!=posts || workers!=4 || !native)exit 1}' 'answer='^$answer $log || exit validation
+		echo $tag $i >>$w/watch.log
+		cat $w/current/progress >>$w/watch.log && rm $w/current/progress || exit logs
+	}
+	echo passed $job $4
+}
+series w1 folds 6444023808 $count(1)
+series w2 services 202113024 $count(2)
+series w3 builds 65536 $count(3)
+rm $w/current && rm $w/active || exit cleanup

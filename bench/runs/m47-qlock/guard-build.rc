@@ -1,0 +1,54 @@
+#!/bin/rc
+# Add progress reporting to the private ownership build only.
+rfork e
+o=$1
+d=bench/runs/m47-qlock
+m=bench/runs/m47-multicore
+awk '
+/^#include "watch.h"/ {
+	print
+	print "extern int forcestall;"
+	print "void registerlane(int, int);"
+	print "void progress(int, uvlong);"
+	print "static Along gateheld, shardheld;"
+	h++
+	next
+}
+/take\(&s->lock,0,1\);/ {
+	print
+	print "\tif(forcestall && sc!=nil && sc->index==2) aswapl(&gateheld,1);"
+	g++
+	next
+}
+/joinwatch\(sc\);/ {
+	print
+	print "\tregisterlane(sc->index, getpid());"
+	print "\tif(forcestall){"
+	print "\t\tif(sc->index==0){"
+	print "\t\t\ttake(object[1],1,0);"
+	print "\t\t\taswapl(&shardheld,1);"
+	print "\t\t\tsleep(30000);"
+	print "\t\t\tdrop(object[1],1,0);"
+	print "\t\t}else{"
+	print "\t\t\twhile(!agetl(sc->index==2 ? &shardheld : &gateheld)) sleep(1);"
+	print "\t\t\tlockrt(s,sc);"
+	print "\t\t\tunlockrt(s);"
+	print "\t\t}"
+	print "\t}"
+	j++
+	next
+}
+/sc->reductions \+= e->reductions - before;/ {
+	print
+	print "\tprogress(sc->index,sc->reductions);"
+	r++
+	next
+}
+{print}
+END{if(h!=1 || g!=1 || j!=1 || r!=1)exit 1}
+' $o/watched.c >$o/guarded.c || exit inject
+7c -FTVw -Iinclude -I$d -o $o/guarded.7 $o/guarded.c &&
+7c -FTVw -Iinclude '-Dmain=workload' -o $o/job.7 $m/measure.c &&
+7c -FTVw -o $o/guard.7 $d/guard.c &&
+7l -o $o/qlguard $o/^(guard job exec avl loop arch)^.7 lib/^(alloc bcread bytecode gc patbc pattern process port value verify vm)^.7 $o/guarded.7 || exit build
+cp $d/^(snapshot.rc capture.acid) $o || exit script

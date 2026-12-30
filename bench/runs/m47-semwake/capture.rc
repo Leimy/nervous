@@ -1,0 +1,25 @@
+#!/bin/rc
+# Run from the repository root. Optional second argument is an rcpu host.
+rfork e
+if(! ~ $#* 1 2 || ! ~ $1 smoke full)exit 'usage: rc bench/runs/m47-semwake/capture.rc smoke|full [peer]'
+d=bench/runs/m47-semwake
+w=/tmp/nervous/semwake-$pid
+if(! test -d /tmp/nervous)mkdir /tmp/nervous || exit base
+mkdir $w && mkdir $w/local || exit directory
+echo results $w
+cp $d/^(semwake.c run.rc peer.rc) $w/local || exit copy
+if(~ $#* 2){
+	cd /tmp || exit tmp
+	alarm 270 rcpu -h $2 -c /bin/rc /mnt/term^$w/local/peer.rc $pid $1 >$w/remote.log >[2=1] || {
+		cat $w/remote.log >[1=2]
+		exit peer
+	}
+	cat $w/remote.log && rm $w/remote.log || exit log
+	cd $w && mkdir peer && @{cd peer && tar xf ../peer.tar} || exit unpack
+	rm peer.tar || exit archive
+}
+cd $w/local || exit local
+rc run.rc $1 >run.log >[2=1] || exit run
+cat run.log
+rm semwake semwake.[67] semwake.c run.rc peer.rc || exit cleanup
+echo complete $w

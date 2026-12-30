@@ -742,8 +742,29 @@ nervous_avljit=1 ./nervous-jit -s -p 1 -L lib -r tests/jit/boxed.nv main
 .EE
 The example returns 1920. On either supported architecture, the AVL JIT
 statistics line reports sites and completed native tree descents.
-An unset switch, multiple schedulers, and forced
-GC use the interpreter. Other architectures build the stock launcher.
+An unset switch or forced GC keeps this walk interpreted.
+Other architectures build the stock launcher.
+.PP
+To share code across schedulers on 9front AMD64 or ARM64, enable
+nervous_multijit in addition to the desired compiler switches.
+The ARM64 kernel requirement above still applies.
+.EX
+nervous_gcstress=0 nervous_multijit=1 nervous_loopjit=1 nervous_avljit=1 ./nervous-jit -p 4 -s -L lib -r tests/jit/multicore.nv race
+.EE
+This example returns 136. Either compiler can be enabled independently.
+Without nervous_multijit=1, multiple schedulers interpret.
+With the switch set, each enabled compiler pins the shared segment
+before the scheduler processes fork and releases it after they join.
+One scheduler ignores the additional switch.
+The shared path supports recur loops, guarded callbacks, eligible
+hash map updates and AVL walks. Each shared loop can inline up to
+two callback targets, with fresh captures and identity checks on each use.
+Other targets use bytecode. Set nervous_callbackvariants=0 to keep
+one target, or nervous_callbackjit=0 to disable callback inlining.
+Direct call chains and adaptive selection
+still require one scheduler. Each JIT worker line shows committed batches,
+reductions, changes of scheduler between batches and the subset of
+changes that resumed a paused loop.
 Run
 .B mk jit-check
 to check answers, reduction accounting, fairness and fallback.

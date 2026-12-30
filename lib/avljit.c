@@ -5,6 +5,8 @@
 #include "../include/nvvm.h"
 #include "../include/nvexec.h"
 #include "../include/nvavljit.h"
+#include "../include/nvproc.h"
+#include "../include/nvsched.h"
 #include "jitcode.h"
 
 enum { Hot = 1024, Maxsites = Maxavlsites, Header = 3, Arity = 6 };
@@ -20,7 +22,36 @@ struct Span {
 	uvlong limit;
 };
 
-/* One CLI machine, one scheduler. Collectors never enter this module. */
+/* One CLI machine. Only the dispatching scheduler may execute a leaf. */
+static void *pin;
+static int nworker;
+static struct {
+	uvlong steps;
+	uchar pad[120];
+} workers[NvMaxsched];
+static int matches(NvFunc*);
+static void *publish(NvFunc*);
+
+int
+nvjitworker(NvExec *e)
+{
+	return e->sched ? ((NvSched*)e->sched)->index : -1;
+}
+
+void*
+nvjitshare(int n)
+{
+	char *s;
+	int on;
+
+	if(n < 2 || n > NvMaxsched)
+		return nil;
+	s = getenv("nervous_multijit");
+	on = s && strcmp(s, "1") == 0;
+	free(s);
+	return on ? nvjitpin() : nil;
+}
+
 static NvModule *module;
 static Site *sites;
 static int published;
@@ -30,17 +61,27 @@ void
 nvavlstart(NvModule *m, int schedulers)
 {
 	char *flag;
-	int requested;
+	int requested, i;
 
-	if(schedulers != 1)
-		return;
 	flag = getenv("nervous_avljit");
 	requested = flag != nil && strcmp(flag, "1") == 0;
 	free(flag);
-	if(requested){
-		sites = mallocz(m->nfunc * sizeof *sites, 1);
-		if(sites != nil)
-			module = m;
+	if(!requested || (schedulers != 1 && (pin = nvjitshare(schedulers)) == nil))
+		return;
+	sites = mallocz(m->nfunc * sizeof *sites, 1);
+	if(!sites){
+		nvjitfree(pin);
+		pin = nil;
+		return;
+	}
+	module = m;
+	/* These bounded fixed templates need no operand sample. Publish once
+	 * before workers fork. The table stays read-only until they join. */
+	if(pin){
+		nworker = schedulers;
+		for(i = 0; i < m->nfunc && published < Maxsites; i++)
+			if(matches(m->func+i) && (sites[i].text = publish(m->func+i)) != nil)
+				published++;
 	}
 }
 
@@ -49,6 +90,13 @@ nvavlstop(int stats)
 {
 	int i;
 
+	for(i = 0; i < nworker; i++){
+		descents += workers[i].steps;
+		workers[i].steps = 0;
+	}
+	nworker = 0;
+	nvjitfree(pin);
+	pin = nil;
 	if(stats)
 		fprint(2, "stats: AVL JIT %d sites, %llud descents\n", published, descents);
 	if(sites != nil){
@@ -143,13 +191,19 @@ nvavlwalk(NvExec *e, NvFunc *f, NvTerm *regs, uvlong budget)
 	Site *site;
 	Span span;
 	uvlong n, visits;
+	int id;
 
 	if(sites == nil || e->module != module || budget < 12 || e->guardfail >= 0 ||
 	   e->traceon || e->gcstress || e->gcpending || e->work.max ||
 	   e->work.count >= NvWorkunit)
 		return 0;
 	site = &sites[f-module->func];
-	if(site->text == nil){
+	id = 0;
+	if(pin){
+		id = nvjitworker(e);
+		if(!site->text || id < 0 || id >= nworker || e->heap.maxwords || e->gcretry)
+			return 0;
+	}else if(site->text == nil){
 		if(site->hits >= Hot || ++site->hits < Hot || published >= Maxsites || !matches(f))
 			return 0;
 		site->text = publish(f);
@@ -170,7 +224,10 @@ nvavlwalk(NvExec *e, NvFunc *f, NvTerm *regs, uvlong budget)
 	regs[0] = NvNil;
 	regs[1] = span.node;
 	memset(regs+3, 0, (f->nreg-3) * sizeof *regs);
-	descents += n;
+	if(pin)
+		workers[id].steps += n;
+	else
+		descents += n;
 	visits = e->work.count + n;
 	e->work.count = visits % NvWorkunit;
 	/* First step enters at the arity test; its atom test was charged. */

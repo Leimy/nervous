@@ -1,0 +1,28 @@
+#!/bin/rc
+# Scratch copy only. Stock scheduler and driver are built first.
+rfork e
+d=bench/runs/m47-qlock
+o=$1
+rc bench/runs/m47-multicore/build.rc $o || exit stock
+cp $o/measure $o/qlstock || exit copy
+awk '
+/^#include/ {sub(/\.\.\/include\//,""); print; if(/nvsched.h/){ print "#include \"watch.h\""; n++ }; next}
+{
+ n+=sub(/qlock\(&s->lock\);/,"take(\\&s->lock,0,1);")
+ n+=sub(/qlock\(&s->sched\[i\]->lock\);/,"take(\\&s->sched[i]->lock,i+1,1);")
+ n+=sub(/qlock\(&dest->lock\);/,"take(\\&dest->lock,dest->index+1,0);")
+ n+=sub(/qunlock\(&s->lock\);/,"drop(\\&s->lock,0,1);")
+ n+=sub(/qunlock\(&s->sched\[i\]->lock\);/,"drop(\\&s->sched[i]->lock,i+1,1);")
+ n+=sub(/qunlock\(&sc->lock\);/,"drop(\\&sc->lock,sc->index+1,0);")
+}
+/^schedproc\(/ {proc=1}
+proc && /while\(agetl\(&s->stopping\)/ {print "\tjoinwatch(sc);"; n++; proc=0}
+/^nvmachinerun\(/ {machine=1}
+machine && /s->needsreset = 1;/ {print "\twatch(s);";n++}
+machine && /stopdevices\(s,1\);/ {print "\treportwatch();";n++}
+{print}
+END{if(n!=10)exit 1}
+' lib/sched.c >$o/watched.c || exit inject
+7c -FTVw -Iinclude -I$d -o $o/watched.7 $o/watched.c &&
+7l -o $o/qlwatch $o/^(measure exec avl loop arch)^.7 lib/^(alloc bcread bytecode gc patbc pattern process port value verify vm)^.7 $o/watched.7 || exit watch
+7c -FTVw -o $o/gates.7 $d/gates.c && 7l -o $o/gates $o/gates.7 || exit gates

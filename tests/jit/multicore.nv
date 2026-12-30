@@ -1,0 +1,77 @@
+import lists;
+import hashmap;
+import intmap;
+
+// All workers enter the same fold site. Some change code, others only
+// change their captures. A wrong callback or stale capture changes the sum.
+fn fill(value) { fn(x, t) { hashmap.put(t, x, value) } }
+fn other(x, t) { hashmap.put(t, x, x) }
+fn tree(0, t) { t }
+fn tree(n, t) { tree(n - 1, intmap.put(t, n, n)) }
+fn probe(0, _, acc) { acc }
+fn probe(n, t, acc) {
+    k = n % 256 + 1;
+    ${'ok, k} = intmap.get(t, k);
+    probe(n - 1, t, acc + k)
+}
+fn compute(parent, id) {
+    xs = lists.seq(1, 1024);
+    a = lists.foldl(xs, hashmap.new(), fill(${'saved, id}));
+    b = lists.foldl(xs, a, fn other);
+    ${'ok, ${'saved, id}} = hashmap.get(a, 512);
+    ${'ok, 512} = hashmap.get(b, 512);
+    263168 = probe(2048, tree(256, intmap.new()), 0);
+    parent ! ${'done, id}
+}
+fn launch(0) { 'ok }
+fn launch(n) {
+    spawn compute(self, n);
+    launch(n - 1)
+}
+fn collect(0, total) { total }
+fn collect(n, total) {
+    receive {
+        ${'done, value} => collect(n - 1, total + value);
+        _ => exit 'wrong_result
+    }
+}
+fn race() { launch(16); collect(16, 0) }
+
+// The same fold alternates between arithmetic and an allocating primitive.
+// Change captures, keep the old map across collections and exercise a
+// third eligible target after both guarded slots have been filled.
+fn times(k) { fn(x, sum) { sum + x * k } }
+fn subtract(x, sum) { sum - x }
+fn sum_first() {
+    xs = lists.seq(1, 256);
+    65792 = lists.foldl(xs, 0, times(2));
+    again(xs, lists.foldl(xs, hashmap.new(), fill('old)))
+}
+fn map_first() {
+    xs = lists.seq(1, 256);
+    a = lists.foldl(xs, hashmap.new(), fill('old));
+    65792 = lists.foldl(xs, 0, times(2));
+    again(xs, a)
+}
+fn again(xs, a) {
+    -32896 = lists.foldl(xs, 0, fn subtract);
+    b = lists.foldl(xs, a, fill('new));
+    98688 = lists.foldl(xs, 0, times(3));
+    9.0 = lists.foldl([1.0, 2.0], 0, times(3));
+    256 = hashmap.size(b);
+    ${'ok, 'old} = hashmap.get(a, 128);
+    ${'ok, 'new} = hashmap.get(b, 128);
+    'ok
+}
+
+// A branch cannot be inlined as a straight-line callback. After this
+// rejection both the original variant and ordinary calls must still work.
+fn positive(x, s) { if x > 0 { s + x } else { s } }
+fn declined() {
+    xs = lists.seq(1, 256);
+    65792 = lists.foldl(xs, 0, times(2));
+    32896 = lists.foldl(xs, 0, fn positive);
+    -32896 = lists.foldl(xs, 0, fn subtract);
+    98688 = lists.foldl(xs, 0, times(3));
+    'ok
+}

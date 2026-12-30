@@ -132,6 +132,7 @@ struct NvExec {
 	 * once on redispatch. PC and all roots stay in ordinary frames. */
 	int loopresume;
 	uchar loopretry, loopshift; /* optional allocation cooldown, in adaptive entries */
+	uchar loopowner; /* last scheduler to commit a shared batch, index+1 */
 	uchar branchpending; /* second reduction of a successful ordering branch at a quantum boundary */
 	/*
 	 * D076: binary pattern-match state. binsubj is the register index of

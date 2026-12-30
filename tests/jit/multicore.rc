@@ -1,0 +1,98 @@
+#!/bin/rc
+rfork e
+w=$1
+fn fail { echo 'multicore JIT failed' $* 'in' $w >[1=2]; exit multi }
+nervous_multijit=1
+nervous_loopjit=1
+nervous_avljit=1
+nervous_gcstress=0
+nervous_callbackjit=1
+nervous_callbackvariants=1
+./nervous -L lib -c tests/jit/multicore.nv >$w/multi.nvb || fail compile
+if(~ $objtype arm64 amd64){
+    # Alternate two independent scheduler contexts across moving GC.
+    $w/grants $w/loops.nvb slices migrate >[2]$w/migrate || fail slices
+    awk '/^stats: JIT worker / && $5>0 {n++; moved+=$11}
+        END{if(n!=2 || !moved)exit 1}' $w/migrate || fail migration
+    echo ok - paused native batches resumed after migration
+}
+fn run {
+    image=$1
+    entry=$2
+    echo $3 >$w/expected
+    shift 3
+    ./nervous-jit -s -p $p $* -X $w/$image.nvb $entry >$w/got >[2]$w/shared || fail run $entry
+    cmp $w/got $w/expected || fail answer $entry
+    if(~ $objtype arm64 amd64 && ~ $nervous_multijit 1 && ~ $"* '' '-o 1'){
+        awk -v 'p='$p '/^stats: JIT worker / {n++; b+=$5; r+=$7}
+            /^stats: loop JIT / {count=$6; cost=$8}
+            END{if(n!=p || !b || b!=count || r!=cost)exit 1}' $w/shared || fail totals $entry
+        if(~ $entry race){
+            grep -s '^stats: AVL JIT .* [1-9][0-9]* descents' $w/shared || fail avl
+            grep -s '^stats: JIT callbacks 2 sites$' $w/shared || fail publication
+            grep -s '^stats: JIT updates [1-9]' $w/shared || fail no-updates
+        }
+    }
+    if not {
+        grep -s '^stats: loop JIT .* 0 batches, 0 reductions' $w/shared || fail fallback $entry
+    }
+    echo ok - multicore JIT $entry -p $p $*
+}
+for(p in 2 4){
+    nervous_multijit=0 run multi race 136
+    run multi race 136
+    run multi race 136 -o 1
+    if(~ $objtype arm64 amd64){
+        # Exercise each pre-fork reference without the other compiler.
+        nervous_loopjit=0 ./nervous-jit -s -p $p -X $w/multi.nvb race >$w/got >[2]$w/shared || fail avl-only
+        cmp $w/got $w/expected &&
+        grep -s '^stats: AVL JIT .* [1-9][0-9]* descents' $w/shared &&
+        grep -s '^stats: loop JIT .* 0 batches, 0 reductions' $w/shared || fail avl-only
+        nervous_avljit=0 ./nervous-jit -s -p $p -X $w/multi.nvb race >$w/got >[2]$w/shared || fail loop-only
+        cmp $w/got $w/expected &&
+        grep -s '^stats: AVL JIT 0 sites, 0 descents' $w/shared &&
+        grep -s '^stats: loop JIT .* [1-9][0-9]* batches,' $w/shared || fail loop-only
+        echo ok - independent shared compilers -p $p
+    }
+    run updates fair '''ok'
+    run updates captures '''ok' -G
+    run updates captures '''ok' -H 65536
+    run updates captures '''ok' -w 256
+}
+
+# With one active actor, the work is deterministic even across multiple
+# scheduler processes. Check actual native coverage as well as answers.
+fn variants {
+    entry=$1
+    shift
+    echo '''ok' >$w/expected
+    for(mode in stock single dual){
+        bin=./nervous-jit
+        if(~ $mode stock)bin=./nervous
+        nervous_callbackvariants=1
+        if(~ $mode single)nervous_callbackvariants=0
+        $bin -s -p $p $* -X $w/multi.nvb $entry >$w/got >[2]$w/$mode.stats || fail run $entry $mode
+        cmp $w/got $w/expected || fail answer $entry $mode
+        awk '/^stats: dispatches / {print $5; n++} END{exit n!=1}' $w/$mode.stats >$w/$mode.cost || fail stats
+        cmp $w/stock.cost $w/$mode.cost || fail reductions $entry $mode
+        if(~ $objtype arm64 amd64 && ! ~ $mode stock && ~ $"* '' '-o 1'){
+            want=1
+            if(~ $mode dual && ! ~ $entry declined)want=2
+            awk -v 'want='$want '/^stats: JIT callbacks / && $4==want {ok=1}
+                /^stats: JIT admission / && $4<=512 && !$6 {bounded=1}
+                END{exit !(ok && bounded)}' $w/$mode.stats || fail sites $entry $mode
+            if(~ $want 2 || ~ $entry map_first)
+                grep -s '^stats: JIT updates [1-9]' $w/$mode.stats || fail updates $entry $mode
+        }
+        if not if(grep -s '^stats: JIT callbacks [1-9]' $w/$mode.stats)fail fallback $entry $mode
+    }
+    echo ok - shared callback variants $entry -p $p $*
+}
+for(p in 2 4){
+    variants sum_first
+    variants map_first
+    variants declined
+    variants map_first -o 1
+    variants sum_first -G
+    variants map_first -H 65536
+}

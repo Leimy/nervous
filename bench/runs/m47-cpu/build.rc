@@ -1,0 +1,50 @@
+#!/bin/rc
+# Scratch tree only. Start with the private lock and progress driver.
+rfork e
+o=$1
+q=bench/runs/m47-qlock
+d=bench/runs/m47-cpu
+m=bench/runs/m47-multicore
+rc $q/build.rc $o && rc $q/guard-build.rc $o || exit watchdog
+awk '
+/result = rendezvous\(tag,val\);/ {
+	print "\tresult = timedmeet(r->lane,r->action,tag,val);"
+	n++
+	next
+}
+{print}
+END{if(n!=1)exit 1}
+' $q/watch.h >$o/owners.h || exit owners
+awk '
+/^#include "watch.h"/ {
+	print "#include \"window.h\""
+	print "#include \"residency.h\""
+	print "#include \"owners.h\""
+	a++
+	next
+}
+/^	watch\(s\);/ {print "\tsetupwindow(); prepareprobe();"; b++}
+/^	registerlane\(sc->index,/ {print; print "\tbeginprobe(sc);"; c++; next}
+/^	rc = semacquire\(sc->sem, 1\);/ {print "\trc = timedidle(sc);"; d++; next}
+/^	if\(sc->index != 0\)$/ && c {print "\tendprobe(sc);"; e++}
+/^	progress\(sc->index,/ {print; print "\tcheckpoint(sc->index);"; m++; next}
+/^	reportwatch\(\);/ {print "\treportwindows(s); dumpprobe();"; f++}
+/semrelease\(s->sched\[owner\]->sem, 1\);/ {print "\t\tpostcredit(from,s->sched[owner],7);"; g++; next}
+/^			semrelease\(s->sched\[i\]->sem, 1\);/ {print "\t\t\tpostcredit(sc->index,s->sched[i],6);"; h++; next}
+/^		semrelease\(s->sched\[i\]->sem, 1\);/ {
+	print "\t\tpostcredit(*localrec ? ((Record*)*localrec)->lane : -1,s->sched[i],8);"
+	j++
+	next
+}
+{print}
+END{if(m!=1 || a!=1 || b!=1 || c!=1 || d!=1 || e!=1 || f!=1 || g!=1 || h!=1 || j!=1)exit 1}
+' $o/guarded.c >$o/cpu.c || exit hooks
+awk '
+/^enum .*Maxtrials/ {print "void draintrace(void);"}
+{print}
+/^    ticks\[marks/ {print "    if(!(marks%2)) draintrace();"; n++}
+END {if(n!=1)exit 1}
+' $m/measure.c >$o/measurecpu.c &&
+7c -FTVw -Iinclude '-Dmain=workload' -o $o/measurecpu.7 $o/measurecpu.c &&
+7c -FTVw -Iinclude -I$d -Ibench/runs/m47-spin -I$o -o $o/cpu.7 $o/cpu.c &&
+7l -o $o/qlguard $o/^(guard measurecpu exec avl loop arch)^.7 lib/^(alloc bcread bytecode gc patbc pattern process port value verify vm)^.7 $o/cpu.7 || exit link

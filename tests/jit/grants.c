@@ -33,20 +33,21 @@ compare(NvExec *a, NvExec *b, int q)
 	}
 }
 
-// Interleave two different headers on one scheduler. At each actual yield,
+// Interleave two different headers on one scheduler or rotate them after each slice. At each actual yield,
 // step the interpreter by exactly the work committed by the JIT and compare
 // every frame, including the uncharged fractional work and the next PC.
 static void
-slices(NvModule *m, NvTerm arg)
+slices(NvModule *m, NvTerm arg, int migrate)
 {
 	static char *name[] = {"slice_points", "slice_wide"};
-	static NvSched sc;
+	static NvSched sc[2];
 	NvExec ref[2], jit[2], *a, *b;
 	int i, pass, turn, q, retry, state, done, overlap, tiny, collected;
 	int paused[2];
 	uvlong start, used;
 	char err[128];
 
+	sc[1].index = 1;
 	collected = overlap = tiny = 0;
 	for(pass=0; pass<5; pass++){
 		for(i=0; i<2; i++){
@@ -71,7 +72,7 @@ slices(NvModule *m, NvTerm arg)
 				continue;
 			retry = b->loopresume;
 			q = retry && pass==1 ? 1 : 127;
-			b->sched = &sc;
+			b->sched = &sc[migrate ? (turn/2)%2 : 0];
 			b->traceon = retry && pass==2;
 			b->gcstress = retry && pass==3;
 			b->countedloops = !(retry && pass==4);
@@ -323,7 +324,7 @@ main(int argc, char **argv)
 	if(m==nil || nvverify(m,err,sizeof err)<0) sysfatal("verify: %s",err);
 	nvheapinit(&h,0);
 	arg=nvtuple(&h,nil,0);
-	nvloopstart(m,1);
+	nvloopstart(m,strcmp(argv[3],"migrate")==0 ? 2 : 1);
 	if(strcmp(argv[2],"accessor")==0 || strcmp(argv[2],"tail4")==0 || strcmp(argv[2],"slices")==0 || strcmp(argv[2],"direct")==0 || strcmp(argv[2],"selector")==0){
 		if(strcmp(argv[2],"accessor")==0)
 			accessgrants(m,arg);
@@ -334,7 +335,7 @@ main(int argc, char **argv)
 		else if(strcmp(argv[2],"direct")==0)
 			directgrants(m,arg,strcmp(argv[3],"grid")==0);
 		else
-			slices(m,arg);
+			slices(m,arg,strcmp(argv[3],"migrate")==0);
 		nvloopstop(1);
 		nvmodulefree(m);
 		nvheapfree(&h);

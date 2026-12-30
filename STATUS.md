@@ -2,6 +2,8 @@
 
 ## Current position
 
+[M47 multicore JIT](milestones/47-multicore-jit.md) is in progress. Shared loop and AVL code passed on limb and zombie with two and four schedulers. [Paired scaling results](bench/runs/m47-zombie/shared/README.md) include GC, migration and wake measurements. The feature remains opt-in.
+
 [Unordered hash maps](docs/collections.md#unordered-hash-maps) are available through `import hashmap;`. Normal tuple tracing and local message copying preserve historical versions. Both 9front architectures passed the [regressions](tests/process/hashmap.rc) and JIT checks. [Compare retained memory](bench/map-build/hamt-retention/README.md).
 
 [M46 resident services](milestones/46-resident-jobs.md) passed the disconnect and paired build checks. [Paired builds](docs/jobs.md#paired-builds-from-limb) passed all 592 checks on each worker. The service handles one authenticated peer at a time.
@@ -93,11 +95,14 @@ M32 adds immutable lists, list patterns, and local actor delivery. [M32 acceptan
 | 44 Bounded services | acceptance passed | M41, M43 | [Local and remote worker admission](milestones/44-bounded-services.md) |
 | 45 Durable jobs | acceptance passed | M41, M44 | [Recovering submissions and interrupted workers](milestones/45-durable-jobs.md) |
 | 46 Resident job services | complete | M33, M45 | [Separate connection and writer lifetimes](milestones/46-resident-jobs.md) |
+| 47 Multicore JIT | in progress | M35, M38, M39 | [Shared code on limb and zombie](milestones/47-multicore-jit.md) |
 
 ## Task ledger
 
 | Task | Milestone / role | State | Dependencies | Write set and objective |
 |---|---|---|---|---|
+| Shared callbacks | M47 / coordinator | passed on limb and zombie | Two guarded callbacks per shared loop | [Mixed services, warmup order and peer latency](bench/runs/m47-callbacks/README.md) |
+| Shared JIT | M47 / coordinator | passed on limb and zombie | ARM64 and AMD64 JIT, scheduler shards | [Publication, migration and fixed-work scaling](milestones/47-multicore-jit.md) |
 | Resident writer | M46 / coordinator | passed on limb and zombie | Authenticated streams and M45 | [Queue progress between sessions](milestones/46-resident-jobs.md), [LAN record](bench/runs/m46-jobs/resident.txt) |
 | Durable worker deadlines | M45 / coordinator | passed on limb and zombie | D109 and durable retry policy | [Execution deadlines](docs/jobs.md#worker-deadlines), [LAN evidence](bench/runs/m45-jobs/deadlines.txt) |
 | Bounded durable queues | M45 / coordinator | passed on limb and zombie | Reconciliation and persistent receipts | [Compaction](docs/jobs.md#queue-limits-and-compaction), [LAN evidence](bench/runs/m45-jobs/queue.txt) |

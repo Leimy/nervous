@@ -1,0 +1,84 @@
+#!/bin/rc
+# Private 9front build. Supply a second argument only for a previously
+# captured local control binary. No control binary is checked into git.
+rfork e
+if(! ~ $objtype arm64)exit architecture
+fn usage {
+	echo 'usage: rc bench/runs/m47-qlock/capture.rc {smoke|full [old-directory]|check|-w idle-ms smoke|full}' >[1=2]
+	exit usage
+}
+guard=()
+if(~ $1 -w){
+	if(! ~ $#* 3 || ! ~ $3 smoke full)usage
+	echo $2 | awk 'NF==1 && $1 ~ /^[0-9]+$/ && $1>=200 && $1<=60000 {good=1} END{exit !good}' || usage
+	guard=$2
+	shift 2
+}
+if(! ~ $#* 1 2 || ! ~ $1 smoke full check)usage
+if(~ $1 check){
+	if(! ~ $#* 1)usage
+	guard=500
+}
+d=bench/runs/m47-qlock
+w=/tmp/nervous/qlock-$pid
+if(! test -d /tmp/nervous)mkdir /tmp/nervous || exit parent
+mkdir $w || exit dir
+echo results $w
+mkdir $w/tree $w/bin $w/logs || exit mkdir
+for(f in /env/nervous_*)rm -f $f
+nervous_multijit=1
+nervous_loopjit=1
+nervous_avljit=1
+nervous_gcstress=0
+nervous_gcoffload=0
+tar cf $w/src.tar include lib cmd mkfile tools/jit bench/runs/m47-multicore $d || exit copy
+cd $w/tree && tar xf ../src.tar || exit unpack
+@{mk clean && mk nervous && rc $d/build.rc $w/bin} >../build.log >[2=1] || exit build
+if(~ $#guard 1){
+	rc $d/guard-build.rc $w/bin >>../build.log >[2=1] || exit guard-build
+	cd $w/bin || exit bin
+	if(~ $1 check){
+		rc $w/tree/$d/guard-check.rc $w || exit check
+	}
+	if not {
+		rc $w/tree/$d/guard-run.rc $w $guard $1 || exit stress
+	}
+	cd $w && rm -r tree bin && rm src.tar || exit cleanup
+	echo complete $w
+	exit ''
+}
+rc $d/check.rc $w/bin || exit check
+cd $w/bin || exit bin
+fn series {
+	tag=$1
+	mkdir $w/logs/$tag || exit mkdir
+	for(i in `{seq 1 $4}){
+		echo $tag $i >$w/active
+		./$2 many.nvb $3 4 100 $5 >$w/logs/$tag/$i >[2=1] || exit run
+	}
+	echo $tag $4
+}
+if(~ $1 smoke){
+	series stock qlstock folds 1
+	series watched qlwatch folds 1
+}
+if not {
+	series s1 qlstock folds 180
+	series s2 qlstock services 160
+	series s3 qlstock folds 120
+	series s4 qlstock builds 90
+	series w1 qlwatch folds 80
+	series w2 qlwatch services 56
+	series w3 qlwatch builds 35
+	if(~ $#* 2){
+		cmp $2/many.nvb many.nvb && cp $2/cwall . || exit old
+		series r1 cwall folds 100 0
+	}
+}
+for(m in 1 0){
+	./gates 150000 $m 0 || exit standalone
+	./gates 800 $m 1 || exit wired
+}
+cp positive.log positive.txt ../ || exit evidence
+cd $w && rm -r tree bin && rm src.tar || exit cleanup
+echo complete $w

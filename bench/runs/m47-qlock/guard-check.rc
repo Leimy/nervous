@@ -1,0 +1,64 @@
+#!/bin/rc
+# Run in the private binary directory. Use the same 500 ms threshold
+# for a blocked lock chain and a deliberately paced three-wave run.
+rfork e
+out=$1
+mkdir $out/stall $out/slow || exit directory
+fn fail {echo 'watchdog check failed' $* 'in' $out >[1=2];exit watchdog}
+
+x=$out/stall
+if(./qlguard many.nvb folds 4 1 500 $x stall >$x/log >[2=1])fail missed
+grep -s '^watchdog joined$' $x/progress &&
+awk '/^stall / && $3 >= 500 {n++} END{exit n!=1}' $x/progress || fail timeout
+for(pass in before after){
+	d=$x/$pass
+	test -f $d/done || fail incomplete $pass
+	# Match PIDs, lock addresses and queue tags against the live stacks.
+	awk '
+	/lane [0-3] pid/ {
+		sub(/^.*lane /,"")
+		i=$1; pid[i]=$3; action[i]=$5; held[i]=$7; tag[i]=$9; n++
+	}
+	/lock [01] owner/ {
+		sub(/^.*lock /,"")
+		k=$1; owner[k]=$3; addr[k]=$5; locked[k]=$7
+		for(i=11;i<=NF;i++)waiter[k,$i]++
+	}
+	END{
+		if(n!=4 || owner[0]!=3 || owner[1]!=1 || locked[0]!=1 || locked[1]!=1 ||
+		   held[0]!="0x00000002" || held[2]!="0x00000001" || action[0]!=0)exit 1
+		for(i=0;i<4;i++){
+			if(!pid[i] || seen[pid[i]]++)exit 1
+			k=(i==2 || i==0) ? 1 : 0
+			if(i && (action[i]!=k+1 || waiter[k,tag[i]]!=1))exit 1
+			a=addr[k]; sub(/^0x0*/,"0x",a)
+			print i,pid[i],a,tag[i]
+		}
+	}' $d/locks >$d/chain || fail ownership $pass
+	for(i in 0 1 2 3){
+		fields=`{grep '^'^$i^' ' $d/chain}
+		p=$fields(2)
+		stack=$d/stack.$p
+		test -s $d/status.$p && grep -s 'schedproc\(' $stack || fail missing $p
+		if(~ $i 0) {
+			grep -s 'sleep\(' $stack || fail holder $p
+		}
+		if not {
+			grep -s 'qlock\(q='^$fields(3)^'\)' $stack &&
+			grep -s 'lockrt\(' $stack || fail waiter $p
+		}
+		if(test -e /proc/$p)fail orphan $p
+	}
+}
+cmp $x/before/chain $x/after/chain || fail changed
+echo ok - forced stall captured twice with owners, queue tags, four stacks and no survivors
+
+x=$out/slow
+./qlguard many.nvb folds 4 3 500 $x slow >$x/log >[2=1] || fail slow
+if(test -d $x/before || test -d $x/after)fail false-alarm
+awk '/^4 folds /{if($3!=n || $5!=6444023808)exit 1; n++; if($4>500000000)longwave++}
+     /^totals / && $5==48 {done++}
+     END{if(n!=3 || done!=1 || longwave<1)exit 1}' $x/log || fail answers
+awk '/^end /{elapsed=$3} /^resets /{resets=$2} /^stall /{bad++}
+     END{print "slow run",elapsed,"ms,",resets,"progress samples";exit bad || elapsed<1500 || resets<3}' $x/progress || fail progress
+echo ok - slow run completed without a watchdog capture

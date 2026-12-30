@@ -95,9 +95,33 @@ main(void)
 	initial = nvjitroom();
 
 	failattach = 1;
-	if(block(1, 2) != nil || base != nil)
+	if(nvjitpin() != nil || block(1, 2) != nil || base != nil)
 		sysfatal("attach failure");
 	failattach = 0;
+
+	/* Simulate the independent AVL and loop references held before
+	 * the scheduler fork. A failed first flush must leave both valid. */
+	a = nvjitpin();
+	b = nvjitpin();
+	if(a == nil || a != b || base != a || nvjitroom() != initial)
+		sysfatal("shared arena pin");
+	failflush = 1;
+	if(block(1, 2) != nil || base != a || nvjitroom() != initial)
+		sysfatal("lost pinned mapping on first flush");
+	nvjitfree(a);
+	if(base != b)
+		sysfatal("premature unpin");
+	failflush = 0;
+	text[0] = block(9, 2);
+	expect(text[0], 9);
+	nvjitfree(text[0]);
+	if(base != b)
+		sysfatal("lost last pin");
+	nvjitfree(b);
+	if(base != nil || nvjitroom() != initial)
+		sysfatal("pinned arena leak");
+	print("ok - %s shared arena survives failed first flush and partial release\n", Arch);
+
 	failflush = 1;
 	if(block(2, 2) != nil || base != nil)
 		sysfatal("first flush failure");

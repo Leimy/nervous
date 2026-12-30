@@ -1,0 +1,16 @@
+#!/bin/rc
+rfork e
+if(! ~ $objtype arm64)exit arm64
+d=bench/runs/m47-multicore
+out=$1
+if(! test -d $out)exit directory
+mk jit &&
+./nervous -L lib -c $d/many.nv >$out/many.nvb &&
+7c -FTVw -Iinclude -o $out/measure.7 $d/measure.c &&
+7c -FTVw -DNVAVLJIT -o $out/exec.7 lib/exec.c &&
+7c -FTVw -o $out/avl.7 lib/avljit.c &&
+7c -FTVw -o $out/loop.7 lib/loopjit.c &&
+7c -FTVw -o $out/arch.7 lib/jitarm64.c &&
+7l -o $out/measure $out/^(measure exec avl loop arch)^.7 lib/^(alloc bcread bytecode gc patbc pattern process port sched value verify vm)^.7 || exit build
+7c -FTVw -Iinclude -DDIAG -o $out/diag.7 $d/measure.c &&
+7l -o $out/diag $out/^(diag exec avl loop arch)^.7 lib/^(alloc bcread bytecode gc patbc pattern process port sched value verify vm)^.7 || exit diag

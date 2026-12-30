@@ -1,6 +1,7 @@
 #!/bin/rc
 # Run in the project root after mk jit. Artifacts survive only on failure.
 rfork e
+nervous_multijit=0
 work=/tmp/nervous-avl-check-$pid
 mkdir $work || exit scratch
 fn fail { echo 'AVL JIT check failed:' $* 'in' $work >[1=2]; exit jit-check }
@@ -79,6 +80,7 @@ check boxed main 1920
 rc tests/jit/loop.rc $work || fail loops
 rc tests/jit/callbacks.rc $work || fail callbacks
 rc tests/jit/updates.rc $work || fail updates
+rc tests/jit/multicore.rc $work || fail multicore
 rc tests/jit/recursive.rc $work || fail recursive
 rc tests/jit/tail4.rc $work || fail tail4
 rc tests/jit/accessor.rc $work || fail accessor

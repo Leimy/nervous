@@ -1,8 +1,10 @@
+void *nvjitshare(int);
+int nvjitworker(NvExec*);
 void nvavlstart(NvModule*, int);
 void nvavlstop(int);
 int nvavlowns(NvModule*, NvFunc*);
 uvlong nvavlwalk(NvExec*, NvFunc*, NvTerm*, uvlong);
-/* One byte per function in the active single-scheduler loop JIT.
+/* One byte per function. Frozen before rfork in the shared loop JIT.
  * A bit permits a probe. Only the slow path can authorize execution. */
 enum {
 	JitTryLoop = 1, JitTryEntry = 2, JitTryCall = 4,

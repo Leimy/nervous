@@ -1,5 +1,9 @@
 # Benchmarks
 
+[Multicore ARM64 JIT](runs/m47-multicore/README.md) compares fixed fold, hash map and local client/server workloads on limb with native Erlang at one, two and four schedulers.
+
+[M47 progress watchdog](runs/m47-qlock/README.md#optional-progress-watchdog) checks for a stalled four-scheduler run on ARM64 9front. Run `rc bench/runs/m47-qlock/capture.rc check` to verify lock ownership and stack capture against a forced stall and a slow, progressing workload.
+
 [Bounded worker pool](runs/m44-pool/README.md) measures completed jobs per second, rejection rate, allocation high-water and separate p99 latencies for work and overload replies on limb and zombie.
 
 Compare guarded callbacks on [limb](runs/m43-calls/README.md) and [zombie](runs/m43-calls/amd64-inline/README.md) with the [earlier AMD64 fallback](runs/m43-calls/amd64/README.md). All runs use the same M43 library program.

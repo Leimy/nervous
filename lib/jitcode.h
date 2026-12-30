@@ -20,6 +20,7 @@ struct JitOp {
 	int op, a, b, d;
 };
 
+void *nvjitpin(void); /* pre-fork reference, nil on unsupported backends */
 int nvjitcanlink(void);
 ulong nvjitroom(void); /* aligned bytes still available to loops */
 void *nvjitgenerate(JitOp*, int, int kind);

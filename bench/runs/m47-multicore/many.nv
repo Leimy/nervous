@@ -1,0 +1,83 @@
+// Fixed work at every scheduler count. Each actor builds its own input.
+import lists;
+import hashmap;
+
+fn add(factor) { fn(x, total) { total + x * factor } }
+fn passes(_, _, 0, total) { total }
+fn passes(xs, f, n, total) {
+    passes(xs, f, n - 1, lists.foldl(xs, total, f))
+}
+
+fn calculate() { passes(lists.seq(1, 4096), add(3), 16, 0) }
+fn build() {
+    t = lists.foldl(lists.seq(1, 4096), hashmap.new(), fn(x, map) {
+        hashmap.put(map, (x * 2654435761) % 4294967296, 3 * x)
+    });
+    4096 = hashmap.size(t);
+    1 = found(t, 1);
+    4096 = found(t, 4096);
+    4096
+}
+fn found(t, i) {
+    ${'ok, value} = hashmap.get(t, (i * 2654435761) % 4294967296);
+    expected = 3 * i;
+    expected = value;
+    i
+}
+
+fn server(_, _, 0, total) { total }
+fn server(xs, f, n, total) {
+    receive {
+        ${'request, client} => {
+            next = lists.foldl(xs, total, f);
+            client ! ${'reply, next};
+            server(xs, f, n - 1, next)
+        }
+    }
+}
+fn client(_, 0, total) { total }
+fn client(pid, n, total) {
+    pid ! ${'request, self};
+    receive {
+        ${'reply, next} when next == total + 98688 => client(pid, n - 1, next);
+        _ => exit 'wrong_reply
+    }
+}
+fn start() { server(lists.seq(1, 256), add(3), 128, 0) }
+fn request() { client(spawn start(), 128, 0) }
+
+fn job('fold) { calculate() }
+fn job('map) { build() }
+fn job('service) { request() }
+fn worker(parent, kind) {
+    result = job(kind);
+    parent ! ${'done, result}
+}
+fn launch(0, _) { 'ok }
+fn launch(n, kind) {
+    spawn worker(self, kind);
+    launch(n - 1, kind)
+}
+fn collect(0, _, sum) { sum }
+fn collect(n, expected, sum) {
+    receive {
+        ${'done, expected} => collect(n - 1, expected, sum + expected);
+        _ => exit 'bad_worker
+    }
+}
+fn run(kind, expected) { launch(16, kind); collect(16, expected, 0) }
+fn fold() { run('fold, 402751488) }
+fn maps() { run('map, 4096) }
+fn service() { run('service, 12632064) }
+
+// The dedicated timing driver records these two markers in memory.
+fn repeat(_, _, 0) { 'ok }
+fn repeat(kind, expected, n) {
+    print(0);
+    value = run(kind, expected);
+    print(value);
+    repeat(kind, expected, n - 1)
+}
+fn folds(n) { repeat('fold, 402751488, n) }
+fn builds(n) { repeat('map, 4096, n) }
+fn services(n) { repeat('service, 12632064, n) }
